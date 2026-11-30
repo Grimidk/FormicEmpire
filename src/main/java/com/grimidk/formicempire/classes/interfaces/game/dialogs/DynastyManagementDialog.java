@@ -29,6 +29,8 @@ import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.DynastyColorSwatch;
 import com.grimidk.formicempire.classes.interfaces.ui.styles.UiTableStyles;
@@ -171,6 +173,16 @@ public class DynastyManagementDialog extends ZeroDialog {
     public void showDialog(int tabIndex) {
         setTab(tabIndex);
         super.showDialog();
+    }
+
+    @Override
+    protected List<DialogTutorialPage> buildTutorialPages() {
+        return DialogTutorialCatalog.forDynasty(dynasty, engine, () -> tabbedPane, this::setTab);
+    }
+
+    @Override
+    protected Engine resolveTutorialEngine() {
+        return engine != null ? engine : super.resolveTutorialEngine();
     }
     
     public boolean isTabOpen(int tabIndex) {

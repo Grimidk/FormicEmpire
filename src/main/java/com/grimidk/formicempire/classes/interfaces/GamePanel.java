@@ -29,6 +29,10 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.infrasctructure.registries.WorldSpaces;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
+import com.grimidk.formicempire.classes.interfaces.game.TriggerTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.TriggerTutorialCatalog.ActionTarget;
+import com.grimidk.formicempire.classes.interfaces.game.TriggerTutorialCatalog.HudTarget;
+import com.grimidk.formicempire.classes.interfaces.game.TutorialSpotlightOverlay.SpotlightStep;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.*;
 import com.grimidk.formicempire.classes.interfaces.game.gamepanels.*;
 import com.grimidk.formicempire.classes.interfaces.ui.styles.UiScrollBarStyles;
@@ -140,6 +144,12 @@ public class GamePanel extends ZeroGamePanel {
         worldPanel = new WorldPanel();
         alertPanel = new AlertPanel();
         alertPanel.setAlertClickListener(this::handleAlertClick);
+        alertPanel.setAlertActionListener(this::handleAlertAction);
+        alertPanel.setAlertDismissListener(key -> {
+            if (alertManager != null) {
+                alertManager.dismissAlert(key);
+            }
+        });
         miniMapPanel = new MiniMapPanel(frame.getEngine(), this::openMapDialogFromMiniMap);
         musicPanel = new MusicPanel(frame.getEngine());
         gameAreaPanel = new GameAreaPanel();
@@ -775,6 +785,7 @@ public class GamePanel extends ZeroGamePanel {
         Engine engine = frame.getEngine();
         Colony colony = getColonyFromEngine(engine);
         if (colony == null || !colony.belongsToPlayerDynasty()) return;
+        clearUnlockNudge(ActionTarget.HATCH_RATES);
         
         if (hatchDialog != null && hatchDialog.isShowing()) {
             hatchDialog.dispose();
@@ -792,6 +803,7 @@ public class GamePanel extends ZeroGamePanel {
         Engine engine = frame.getEngine();
         Colony colony = getColonyFromEngine(engine);
         if (colony == null || !colony.belongsToPlayerDynasty()) return;
+        clearUnlockNudge(roleActionForTab(tabType));
         
         if (roleDialog != null && roleDialog.getColony() != colony) {
             roleDialog.dispose();
@@ -836,6 +848,7 @@ public class GamePanel extends ZeroGamePanel {
         Engine engine = frame.getEngine();
         Colony colony = getColonyFromEngine(engine);
         if (colony == null || !colony.belongsToPlayerDynasty()) return;
+        clearUnlockNudge(upgradeActionForTab(tabType));
 
         if (upgradeDialog != null && (!upgradeDialog.isDisplayable() || upgradeDialog.getColony() != colony)) {
             upgradeDialog.dispose();
@@ -863,6 +876,7 @@ public class GamePanel extends ZeroGamePanel {
         Engine engine = frame.getEngine();
         Colony colony = getColonyFromEngine(engine);
         if (colony == null || !colony.belongsToPlayerDynasty()) return;
+        clearUnlockNudge(ActionTarget.ABILITIES);
         
         if (abilitiesDialog != null && abilitiesDialog.isShowing()) {
             abilitiesDialog.dispose();
@@ -890,6 +904,9 @@ public class GamePanel extends ZeroGamePanel {
         if (colony == null || !colony.belongsToPlayerDynasty()) {
             return;
         }
+        if (tab == CritterManagementDialog.TAB_HUNTS) {
+            clearUnlockNudge(ActionTarget.HUNTS);
+        }
         if (critterManagementDialog != null && critterManagementDialog.isShowing()) {
             critterManagementDialog.selectTab(tab);
             critterManagementDialog.toFront();
@@ -913,6 +930,82 @@ public class GamePanel extends ZeroGamePanel {
         if ("HUNT".equals(alertKey) || "HUNT_OK".equals(alertKey) || "HUNT_FAIL".equals(alertKey)) {
             showCritterManagementDialog(CritterManagementDialog.TAB_HUNTS);
         }
+    }
+
+    private void handleAlertAction(AlertPanel.Alert alert) {
+        if (alert == null || alert.key == null) {
+            return;
+        }
+        if (alert.key.startsWith("UNLOCK:")) {
+            try {
+                ActionTarget target = ActionTarget.valueOf(alert.key.substring("UNLOCK:".length()));
+                if (alertManager != null) {
+                    alertManager.dismissAlert(alert.key);
+                }
+                openActionTarget(target);
+            } catch (IllegalArgumentException ignored) {
+            }
+            return;
+        }
+        if (alert.targetColonyId > 0) {
+            Engine engine = frame.getEngine();
+            Dynasty playerDynasty = resolvePlayerDynasty(engine);
+            if (playerDynasty != null) {
+                Colony current = getColonyFromEngine(engine);
+                for (Colony candidate : playerDynasty.getColonies()) {
+                    if (candidate != null && candidate.getId() == alert.targetColonyId) {
+                        if (candidate != current) {
+                            handleGoToColony(candidate);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        switch (alert.key) {
+            case "RESEARCH" -> showResearchDialog();
+            case "BUILD", "SUCC" -> showBuildDialog();
+            case "HUNT", "HUNT_OK", "HUNT_FAIL" -> showCritterManagementDialog(CritterManagementDialog.TAB_HUNTS);
+            case "INVASION", "INVASION_OK", "INVASION_FAIL" ->
+                    showCritterManagementDialog(CritterManagementDialog.TAB_INVASIONS);
+            case "WAR" -> showWarDialog();
+            case "TRADE" -> showTradeDialog();
+            case "REBEL", "DYN", "PROMO" -> showDynastyDialog();
+            case "NUPTIAL" -> {
+                Colony colony = getColonyFromEngine(frame.getEngine());
+                if (colony != null && colony.hasUpgrade(GameUnlocks.ABILITY_ABILITY)) {
+                    showAbilitiesDialog();
+                } else {
+                    showMapDialog();
+                }
+            }
+            case "STARVE", "DEAD", "COMP" -> showRoleManagementDialog(0);
+            case "DISASTER" -> {
+            }
+            case "DEATH", "WARN", "FAIL", "AUTO", "INFO" -> showStatsDialogTab(StatsDialog.TAB_COLONY_LOG);
+            default -> {
+            }
+        }
+    }
+
+    private void showStatsDialogTab(int tabIndex) {
+        Engine engine = frame.getEngine();
+        Colony colony = getColonyFromEngine(engine);
+        if (colony == null || colony.getDynasty() == null) {
+            return;
+        }
+        if (statsDialog != null && statsDialog.isShowing()) {
+            statsDialog.selectTab(tabIndex);
+            statsDialog.toFront();
+            statsDialog.liveUpdate();
+            return;
+        }
+        if (statsDialog != null) {
+            statsDialog.dispose();
+        }
+        statsDialog = new StatsDialog(frame, colony, engine);
+        statsDialog.selectTab(tabIndex);
+        statsDialog.showDialog();
     }
 
     private void showInvasionBattleDialog(Colony colony, int alertId) {
@@ -978,6 +1071,7 @@ public class GamePanel extends ZeroGamePanel {
     }
 
     private void openMapDialog(World world) {
+        clearUnlockNudge(ActionTarget.WORLD_MAP);
         Engine engine = frame.getEngine();
         if (mapDialog != null && (mapDialog.getOwner() != frame || mapDialog.getWorld() != world)) {
             mapDialog.dispose();
@@ -1028,6 +1122,7 @@ public class GamePanel extends ZeroGamePanel {
         Engine engine = frame.getEngine();
         Dynasty playerDynasty = resolvePlayerDynasty(engine);
         if (playerDynasty == null) return;
+        clearUnlockNudge(ActionTarget.DYNASTY);
 
         if (dynastyDialog != null && dynastyDialog.getDynasty() != playerDynasty) {
             dynastyDialog.dispose();
@@ -1064,6 +1159,7 @@ public class GamePanel extends ZeroGamePanel {
         if (playerDynasty == null) {
             return;
         }
+        clearUnlockNudge(ActionTarget.WARS);
 
         if (dynastyDialog != null && dynastyDialog.getDynasty() != playerDynasty) {
             dynastyDialog.dispose();
@@ -1134,6 +1230,7 @@ public class GamePanel extends ZeroGamePanel {
         Engine engine = frame.getEngine();
         Dynasty playerDynasty = resolvePlayerDynasty(engine);
         if (playerDynasty == null) return;
+        clearUnlockNudge(dynastyActionForTab(tabIndex));
 
         if (dynastyDialog != null && dynastyDialog.getDynasty() != playerDynasty) {
             dynastyDialog.dispose();
@@ -1164,6 +1261,7 @@ public class GamePanel extends ZeroGamePanel {
         Engine engine = frame.getEngine();
         Dynasty playerDynasty = resolvePlayerDynasty(engine);
         if (playerDynasty == null) return;
+        clearUnlockNudge(ActionTarget.TRADE);
 
         if (dynastyDialog != null && dynastyDialog.getDynasty() != playerDynasty) {
             dynastyDialog.dispose();
@@ -1196,6 +1294,7 @@ public class GamePanel extends ZeroGamePanel {
         if (playerDynasty == null) {
             return;
         }
+        clearUnlockNudge(ActionTarget.DIPLOMACY);
 
         if (dynastyDialog != null && dynastyDialog.getDynasty() != playerDynasty) {
             dynastyDialog.dispose();
@@ -1253,6 +1352,190 @@ public class GamePanel extends ZeroGamePanel {
         helpDialog.showDialog();
     }
 
+    public void showHelpDialog(int tabIndex) {
+        if (helpDialog != null && helpDialog.isShowing()) {
+            helpDialog.selectTab(tabIndex);
+            helpDialog.toFront();
+            return;
+        }
+        if (helpDialog != null) {
+            helpDialog.dispose();
+        }
+        helpDialog = new HelpPanel.HelpDialog(frame);
+        helpDialog.selectTab(tabIndex);
+        helpDialog.showDialog();
+    }
+
+    public Component resolveHudTarget(HudTarget target) {
+        if (target == null) {
+            return null;
+        }
+        return switch (target) {
+            case VIEWPORT -> gameScrollPane;
+            case COLONY_PANEL -> colonyPanel;
+            case WORLD_PANEL -> worldPanel;
+            case ALERT_PANEL -> alertPanel;
+            case MINIMAP_PANEL -> miniMapPanel;
+            case CONTROL_BAR -> controlPanel;
+            case MENU_BUTTON -> controlPanel != null ? controlPanel.getMenuButton() : null;
+        };
+    }
+
+    public void openActionTarget(ActionTarget target) {
+        if (target == null || target == ActionTarget.NONE) {
+            return;
+        }
+        clearUnlockNudge(target);
+        switch (target) {
+            case ROLES_WORKER -> showRoleManagementDialog(RoleManagementDialog.TAB_WORKER);
+            case ROLES_SOLDIER -> showRoleManagementDialog(RoleManagementDialog.TAB_SOLDIER);
+            case ROLES_MAJOR -> showRoleManagementDialog(RoleManagementDialog.TAB_MAJOR);
+            case ROLES_PRINCESS -> showRoleManagementDialog(RoleManagementDialog.TAB_PRINCESS);
+            case ROLES_QUEEN -> showRoleManagementDialog(RoleManagementDialog.TAB_QUEEN);
+            case HATCH_RATES -> showHatchRateDialog();
+            case RESEARCH -> showResearchDialog();
+            case BUILD -> showBuildDialog();
+            case ASSIMILATION -> showAssimilationDialog();
+            case SYNERGY -> showSynergyDialog();
+            case ABILITIES -> showAbilitiesDialog();
+            case HUNTS -> showCritterManagementDialog(CritterManagementDialog.TAB_HUNTS);
+            case DYNASTY -> showDynastyDialog();
+            case TRADE -> showTradeDialog();
+            case DIPLOMACY -> showDiplomacyDialog();
+            case WARS -> showWarDialog();
+            case WORLD_MAP -> showMapDialog();
+            default -> {
+            }
+        }
+    }
+
+    public void markActionNew(ActionTarget target) {
+        if (controlPanel != null && target != null && target != ActionTarget.NONE) {
+            controlPanel.markActionNew(target);
+        }
+    }
+
+    public void clearUnlockNudge(ActionTarget target) {
+        if (target == null || target == ActionTarget.NONE) {
+            return;
+        }
+        if (controlPanel != null) {
+            controlPanel.clearActionNew(target);
+        }
+        if (alertManager != null) {
+            String key = TriggerTutorialCatalog.unlockAlertKey(target);
+            if (key != null) {
+                alertManager.dismissAlert(key);
+            }
+        }
+    }
+
+    public void postUnlockAlert(ActionTarget target, String title, String message, ImageIcon icon, boolean persistent) {
+        if (alertManager == null) {
+            return;
+        }
+        String key = TriggerTutorialCatalog.unlockAlertKey(target);
+        if (key == null) {
+            return;
+        }
+        String rowText = LanguageStrings.format(
+                persistent ? LanguageStrings.SPOTLIGHT_UNLOCK_NUDGE_FMT : LanguageStrings.SPOTLIGHT_UNLOCK_ALERT_FMT,
+                title);
+        String tooltip = message != null && !message.isBlank() ? title + ": " + message : rowText;
+        alertManager.postUnlockAlert(key, rowText, tooltip, icon, persistent);
+    }
+
+    public void startTutorialSpotlightTour() {
+        List<SpotlightStep> steps = List.of(
+                new SpotlightStep(
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_VIEWPORT_TITLE),
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_VIEWPORT_BODY),
+                        null,
+                        "Z",
+                        () -> gameScrollPane,
+                        null, null, null, null, null),
+                new SpotlightStep(
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_COLONY_TITLE),
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_COLONY_BODY),
+                        GameConstants.CLASS_WORKER.getIcon(),
+                        "Q - T / P",
+                        () -> colonyPanel,
+                        null, null, null, null, null),
+                new SpotlightStep(
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_WORLD_TITLE),
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_WORLD_BODY),
+                        GameConstants.WEATHER_CLEAR.getIcon(),
+                        null,
+                        () -> worldPanel,
+                        null, null, null, null, null),
+                new SpotlightStep(
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_ALERTS_TITLE),
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_ALERTS_BODY),
+                        GameConstants.REPUTATION_NEUTRAL.getIcon(),
+                        null,
+                        () -> alertPanel,
+                        null, null, null, null, null),
+                new SpotlightStep(
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_MINIMAP_TITLE),
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_MINIMAP_BODY),
+                        GameConstants.ROLE_EXPLORER.getIcon(),
+                        "M",
+                        () -> miniMapPanel,
+                        null, null, null, null, null),
+                new SpotlightStep(
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_CONTROLS_TITLE),
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_CONTROLS_BODY),
+                        GameConstants.ICON_SPEED_PLAY,
+                        "Space / + / -",
+                        () -> controlPanel,
+                        null, null, null, null, null),
+                new SpotlightStep(
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_MENU_TITLE),
+                        LanguageStrings.get(LanguageStrings.SPOTLIGHT_TOUR_MENU_BODY),
+                        GameConstants.ICON_SOCIAL_HELP,
+                        "ESC / G",
+                        () -> controlPanel != null ? controlPanel.getMenuButton() : null,
+                        null, null, null, null, null));
+        frame.startSpotlightTour(steps);
+    }
+
+    private static ActionTarget roleActionForTab(int tabType) {
+        return switch (tabType) {
+            case RoleManagementDialog.TAB_SOLDIER -> ActionTarget.ROLES_SOLDIER;
+            case RoleManagementDialog.TAB_MAJOR -> ActionTarget.ROLES_MAJOR;
+            case RoleManagementDialog.TAB_PRINCESS -> ActionTarget.ROLES_PRINCESS;
+            case RoleManagementDialog.TAB_QUEEN -> ActionTarget.ROLES_QUEEN;
+            default -> ActionTarget.ROLES_WORKER;
+        };
+    }
+
+    private static ActionTarget upgradeActionForTab(int tabType) {
+        return switch (tabType) {
+            case UpgradeDialog.TAB_BUILD -> ActionTarget.BUILD;
+            case UpgradeDialog.TAB_ASSIMILATION -> ActionTarget.ASSIMILATION;
+            case UpgradeDialog.TAB_SYNERGY -> ActionTarget.SYNERGY;
+            default -> ActionTarget.RESEARCH;
+        };
+    }
+
+    private static ActionTarget dynastyActionForTab(int tabIndex) {
+        return switch (tabIndex) {
+            case DynastyManagementDialog.TAB_TRADE -> ActionTarget.TRADE;
+            case DynastyManagementDialog.TAB_DIPLOMACY -> ActionTarget.DIPLOMACY;
+            case DynastyManagementDialog.TAB_WARS -> ActionTarget.WARS;
+            default -> ActionTarget.DYNASTY;
+        };
+    }
+
+    public void refreshHelpDialogIfOpen() {
+        if (helpDialog != null) {
+            helpDialog.markDirty();
+            if (helpDialog.isShowing()) {
+                helpDialog.refreshFromDiscoveryChange();
+            }
+        }
+    }
+
     private void handleGoToColony(Colony target) {
         Engine engine = frame.getEngine();
         if (engine == null || engine.getWorld() == null) return;
@@ -1272,7 +1555,8 @@ public class GamePanel extends ZeroGamePanel {
                     updateGameAreaSize();
                     centerOverworldScroll();
 
-                    if (triggerManager != null) {
+                    if (triggerManager != null && target != null && target.belongsToPlayerDynasty()) {
+                        triggerManager.setPlayerColony(target);
                     }
                     break;
                 }
@@ -1288,6 +1572,10 @@ public class GamePanel extends ZeroGamePanel {
 
     // --- Cleanup Methods ---
     public boolean handleEscapeKey() {
+        if (frame.isSpotlightActive()) {
+            frame.dismissSpotlight();
+            return true;
+        }
         Engine engine = frame.getEngine();
         if (engine == null || !engine.isEscapeKeyGameActions() || !engineStarted) {
             return false;
@@ -1402,6 +1690,10 @@ public class GamePanel extends ZeroGamePanel {
     }
 
     private void cleanupSession() {
+        frame.dismissSpotlightSilently();
+        if (controlPanel != null) {
+            controlPanel.clearAllNewBadges();
+        }
         cancelLoadWorker();
         uninstallPlusSpeedKeyDispatcher();
         disposeAllDialogs();
@@ -1430,6 +1722,7 @@ public class GamePanel extends ZeroGamePanel {
         WarCreatureCombatService.clearAll();
         if (eng != null) {
             eng.pauseEngine();
+            eng.flushGlossaryDiscoveries();
             eng.setCheatRevealMap(false);
             eng.setWorld(null);
         }
@@ -1638,10 +1931,14 @@ public class GamePanel extends ZeroGamePanel {
                     if (engine.getMusicService() != null) {
                         engine.getMusicService().enterSession();
                     }
+                    if (!spectator) {
+                        engine.getGlossaryDiscoveryService().syncFromWorld(world);
+                        engine.flushGlossaryDiscoveries();
+                    }
                     if (spectator) {
                         SwingUtilities.invokeLater(() -> openMapDialog(world));
-                    } else if (isNewWorld) {
-                        HelpPanel.showTutorialDialog(frame);
+                    } else if (isNewWorld && !engine.isSkipTutorials()) {
+                        SwingUtilities.invokeLater(GamePanel.this::startTutorialSpotlightTour);
                     }
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -1806,6 +2103,9 @@ public class GamePanel extends ZeroGamePanel {
         } else {
             statusIndicator.setBackground(AssetStyles.FONT_COLOR_SUCCESS);
             statusLabel.setText(LanguageStrings.get(LanguageStrings.UI_RUNNING));
+        }
+        if (alertManager != null) {
+            alertManager.setGamePaused(paused);
         }
     }
 

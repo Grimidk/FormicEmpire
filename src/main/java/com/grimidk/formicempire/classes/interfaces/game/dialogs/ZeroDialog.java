@@ -1,16 +1,24 @@
 package com.grimidk.formicempire.classes.interfaces.game.dialogs;
 
-import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
-import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
+import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.audio.SfxService;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.registries.SoundEffects;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
+import com.grimidk.formicempire.classes.interfaces.game.TutorialSpotlightOverlay;
+import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
+import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public abstract class ZeroDialog extends JDialog {
@@ -20,6 +28,9 @@ public abstract class ZeroDialog extends JDialog {
     private final String titleKey;
     private final JButton closeButton;
     private boolean hideOnClose;
+    private TutorialSpotlightOverlay tutorialOverlay;
+    private JButton tutorialReplayButton;
+    private boolean tutorialControlsPrepared;
 
     public ZeroDialog(JFrame owner, String titleKey, Dimension preferredSize) {
         this((Window) owner, titleKey, preferredSize);
@@ -67,6 +78,24 @@ public abstract class ZeroDialog extends JDialog {
                 this::handleEscapeKey);
         
         setFocusable(true);
+
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentShown(ComponentEvent e) {
+                prepareTutorialControls();
+                SwingUtilities.invokeLater(ZeroDialog.this::maybeAutoShowDialogTutorial);
+            }
+
+            @Override
+            public void componentHidden(ComponentEvent e) {
+                dismissTutorialOverlaySilently();
+            }
+
+            @Override
+            public void componentResized(ComponentEvent e) {
+                syncTutorialOverlayBounds();
+            }
+        });
     }
 
     protected void setHideOnClose(boolean hideOnClose) {
@@ -85,6 +114,9 @@ public abstract class ZeroDialog extends JDialog {
     public void refreshTranslations() {
         setTitle(LanguageStrings.get(titleKey));
         closeButton.setText(LanguageStrings.get(LanguageStrings.UI_CLOSE));
+        if (tutorialReplayButton != null) {
+            styleTutorialReplayButton(tutorialReplayButton);
+        }
         refreshDialog();
     }
 
@@ -93,6 +125,12 @@ public abstract class ZeroDialog extends JDialog {
         southPanel.setBackground(AssetStyles.UI_BG_SECONDARY);
         AssetStyles.styleButton(closeButton);
         AssetStyles.applyThemeToContainer(getContentPane());
+        if (tutorialReplayButton != null) {
+            styleTutorialReplayButton(tutorialReplayButton);
+        }
+        if (tutorialOverlay != null) {
+            tutorialOverlay.refreshTheme();
+        }
         refreshDialog();
     }
 
@@ -108,6 +146,10 @@ public abstract class ZeroDialog extends JDialog {
     }
 
     private void handleEscapeKey() {
+        if (isTutorialOverlayVisible()) {
+            tutorialOverlay.dismiss();
+            return;
+        }
         if (consumeEscape()) {
             return;
         }
@@ -117,6 +159,135 @@ public abstract class ZeroDialog extends JDialog {
             return;
         }
         requestClose();
+    }
+
+    @Override
+    public void dispose() {
+        dismissTutorialOverlaySilently();
+        super.dispose();
+    }
+
+    protected List<DialogTutorialPage> buildTutorialPages() {
+        return Collections.emptyList();
+    }
+
+    protected Engine resolveTutorialEngine() {
+        Window owner = getOwner();
+        if (owner instanceof MainFrame mainFrame) {
+            return mainFrame.getEngine();
+        }
+        if (owner != null) {
+            Window root = SwingUtilities.getWindowAncestor(owner);
+            if (root instanceof MainFrame mainFrame) {
+                return mainFrame.getEngine();
+            }
+        }
+        return null;
+    }
+
+    protected void installTutorialReplayButton(JButton button) {
+        addToSouthPanel(button);
+    }
+
+    protected void styleTutorialReplayButton(JButton button) {
+        if (button == null) {
+            return;
+        }
+        button.setText(LanguageStrings.get(LanguageStrings.UI_TUTORIAL));
+        button.setToolTipText(LanguageStrings.get(LanguageStrings.UI_TUTORIAL));
+        AssetStyles.styleButton(button);
+    }
+
+    protected void prepareTutorialControls() {
+        if (tutorialControlsPrepared) {
+            return;
+        }
+        if (buildTutorialPages().isEmpty()) {
+            return;
+        }
+        tutorialControlsPrepared = true;
+        tutorialReplayButton = new JButton();
+        tutorialReplayButton.setFocusable(false);
+        styleTutorialReplayButton(tutorialReplayButton);
+        tutorialReplayButton.addActionListener(e -> replayDialogTutorial());
+        installTutorialReplayButton(tutorialReplayButton);
+    }
+
+    public void maybeAutoShowDialogTutorial() {
+        if (!isShowing()) {
+            return;
+        }
+        Engine engine = resolveTutorialEngine();
+        if (engine == null || engine.isSkipTutorials() || engine.isDisablePopups()) {
+            return;
+        }
+        GlossaryDiscoveryService glossary = engine.getGlossaryDiscoveryService();
+        List<DialogTutorialPage> unseen = DialogTutorialCatalog.selectUnseenUnlockedPages(buildTutorialPages(), glossary);
+        if (unseen.isEmpty()) {
+            return;
+        }
+        if (glossary != null && glossary.markTutorialsSeen(DialogTutorialCatalog.extractPageIds(unseen))) {
+            engine.flushGlossaryDiscoveries();
+        }
+        ensureTutorialOverlay().showDialogTutorial(DialogTutorialCatalog.toSpotlightSteps(unseen), null);
+    }
+
+    public void replayDialogTutorial() {
+        List<DialogTutorialPage> unlocked = DialogTutorialCatalog.selectAllUnlockedPages(buildTutorialPages());
+        if (unlocked.isEmpty()) {
+            return;
+        }
+        Engine engine = resolveTutorialEngine();
+        if (engine != null && engine.getGlossaryDiscoveryService() != null) {
+            GlossaryDiscoveryService glossary = engine.getGlossaryDiscoveryService();
+            if (glossary.markTutorialsSeen(DialogTutorialCatalog.extractPageIds(unlocked))) {
+                engine.flushGlossaryDiscoveries();
+            }
+        }
+        ensureTutorialOverlay().showDialogTutorial(DialogTutorialCatalog.toSpotlightSteps(unlocked), null);
+    }
+
+    public boolean isTutorialOverlayVisible() {
+        return tutorialOverlay != null && tutorialOverlay.isSpotlightVisible();
+    }
+
+    protected void dismissTutorialOverlaySilently() {
+        if (tutorialOverlay != null) {
+            tutorialOverlay.dismissSilently();
+        }
+    }
+
+    private TutorialSpotlightOverlay ensureTutorialOverlay() {
+        if (tutorialOverlay == null) {
+            tutorialOverlay = new TutorialSpotlightOverlay();
+            JLayeredPane layeredPane = getLayeredPane();
+            layeredPane.add(tutorialOverlay, JLayeredPane.MODAL_LAYER);
+            layeredPane.addComponentListener(new ComponentAdapter() {
+                @Override
+                public void componentResized(ComponentEvent e) {
+                    syncTutorialOverlayBounds();
+                }
+
+                @Override
+                public void componentShown(ComponentEvent e) {
+                    syncTutorialOverlayBounds();
+                }
+            });
+        }
+        syncTutorialOverlayBounds();
+        return tutorialOverlay;
+    }
+
+    private void syncTutorialOverlayBounds() {
+        if (tutorialOverlay == null) {
+            return;
+        }
+        JLayeredPane layeredPane = getLayeredPane();
+        if (layeredPane == null) {
+            return;
+        }
+        Dimension size = layeredPane.getSize();
+        tutorialOverlay.setBounds(0, 0, Math.max(0, size.width), Math.max(0, size.height));
     }
 
     protected boolean shouldDelegateEscapeToGamePanel() {
@@ -167,6 +338,7 @@ public abstract class ZeroDialog extends JDialog {
 
     public void showDialog() {
         refreshDialog();
+        prepareTutorialControls();
         normalizeSouthPanelButtons();
 
         disableFocusTraversal(this);

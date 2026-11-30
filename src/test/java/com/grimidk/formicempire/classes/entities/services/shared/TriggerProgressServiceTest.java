@@ -9,9 +9,11 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.world.Hex;
+import com.grimidk.formicempire.classes.entities.world.ResourceSource;
 import com.grimidk.formicempire.classes.entities.world.Tunnel;
 import com.grimidk.formicempire.classes.entities.services.shared.TriggerProgressService.TriggerProgress;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
@@ -159,6 +161,41 @@ class TriggerProgressServiceTest {
             assertEquals(entry.getValue().isUnlocked(), found.isUnlocked());
             assertEquals(entry.getValue().isGateMet(), found.isGateMet());
         }
+    }
+
+    @Test
+    void scoutProgressCountsMeatHarvestAsWellAsPlants() {
+        ResourceSource meat = new ResourceSource(GameConstants.RESOURCE_MEAT, 600, 1000, 0, 0);
+        colony.getLocationService().addSource(colony, meat);
+
+        TriggerProgress scout = TriggerProgressService.find(colony, null, GameUnlocks.ROLE_SCOUT);
+        assertTrue(scout != null);
+        assertEquals(400, scout.getCurrent());
+    }
+
+    @Test
+    void commanderGateRequiresMultiQueenColonyInDynasty() {
+        TriggerProgress before = TriggerProgressService.find(colony, null, GameUnlocks.ROLE_COMMANDER);
+        assertTrue(before != null);
+        assertFalse(before.isGateMet());
+
+        colony.getQueens().add(new Ant(colony, GameConstants.CLASS_QUEEN));
+        colony.getQueens().add(new Ant(colony, GameConstants.CLASS_QUEEN));
+
+        TriggerProgress after = TriggerProgressService.find(colony, null, GameUnlocks.ROLE_COMMANDER);
+        assertTrue(after != null);
+        assertTrue(after.isGateMet());
+    }
+
+    @Test
+    void policeProgressUsesDynastyRankEvenWhenColonyRankIsColony() {
+        colony.setRank(GameConstants.RANK_COLONY);
+        dynasty.setRank(GameConstants.RANK_DUCHY);
+
+        TriggerProgress police = TriggerProgressService.find(colony, null, GameUnlocks.ROLE_POLICE);
+        assertTrue(police != null);
+        assertEquals(GameConstants.RANK_DUCHY.getId(), police.getCurrent());
+        assertEquals(GameConstants.RANK_DUCHY.getId(), police.getRequired());
     }
 
     private static TriggerProgress find(List<TriggerProgress> list, Object upgrade) {

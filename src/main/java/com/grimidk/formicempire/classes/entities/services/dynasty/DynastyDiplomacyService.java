@@ -1788,9 +1788,9 @@ public class DynastyDiplomacyService {
                 int max = Math.min(countAvailableDiplomats(source),
                         Math.min(getMaxDiplomatsForColonyMission(), room));
                 int sent = sendDiplomatsToColony(source, target, max, tradeManager, world);
-                if (sent > 0) {
+                if (sent > 0 && target.isPlayerLoggingTarget()) {
                     int gain = sent * getDiplomatStabilityGainPerAnt();
-                    target.logEvent(ColonyLogPrefixes.AUTOMATION + " "
+                    target.logHistoryOnly(ColonyLogPrefixes.AUTOMATION + " "
                             + LanguageStrings.format(LanguageStrings.LOG_AUTO_DIPLOMAT_COLONY_FMT,
                                     sent, target.getName(), gain));
                 }

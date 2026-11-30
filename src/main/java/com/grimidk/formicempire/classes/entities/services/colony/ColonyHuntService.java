@@ -26,6 +26,7 @@ import com.grimidk.formicempire.classes.infrasctructure.Savefile;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
@@ -348,6 +349,12 @@ public final class ColonyHuntService {
                 worldDay,
                 worldDay + GameNumbers.HUNT_BUG_ESCAPE_DAYS);
         colony.getKnownHuntTargets().add(target);
+        if (colony.isPlayerLoggingTarget() && colony.getDynasty() != null
+                && colony.getDynasty().getOwningWorld() != null
+                && colony.getDynasty().getOwningWorld().getEngine() != null) {
+            colony.getDynasty().getOwningWorld().getEngine().getGlossaryDiscoveryService().discover(
+                    GlossaryDiscoveryService.Category.CRITTER_SPECIES, species.getId());
+        }
         colony.logEvent(ColonyLogPrefixes.HUNT + " "
                 + LanguageStrings.format(LanguageStrings.LOG_HUNT_SCOUT_FOUND_FMT, species.getName()));
     }

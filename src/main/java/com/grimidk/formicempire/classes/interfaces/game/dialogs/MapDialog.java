@@ -24,6 +24,8 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.HexGridMesh;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.HexMapGeometry;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.HexMapOverlays;
@@ -1837,6 +1839,7 @@ public class MapDialog extends ZeroDialog {
             setPreferredSize(getOwner().getSize());
         }
         refreshDialog();
+        prepareTutorialControls();
         normalizeSouthPanelButtons();
         disableFocusTraversal(this);
         if (getOwner() != null && getOwner().isVisible()) {
@@ -1853,6 +1856,41 @@ public class MapDialog extends ZeroDialog {
             mainFrame.applyGameCursors(this);
         }
         setVisible(true);
+    }
+
+    @Override
+    protected List<DialogTutorialPage> buildTutorialPages() {
+        return DialogTutorialCatalog.forWorldMap(this::findPlayerDynasty, () -> mapPanel, () -> legendPanel);
+    }
+
+    @Override
+    protected Engine resolveTutorialEngine() {
+        return resolveEngine();
+    }
+
+    @Override
+    protected void styleTutorialReplayButton(JButton button) {
+        configureMapActionIconButton(
+                button,
+                "/icons/social/Help.png",
+                LanguageStrings.UI_TUTORIAL,
+                LanguageStrings.UI_TUTORIAL,
+                false);
+    }
+
+    @Override
+    protected void installTutorialReplayButton(JButton button) {
+        if (bottomPanel == null || button == null) {
+            return;
+        }
+        if (closeButton != null) {
+            int idx = bottomPanel.getComponentZOrder(closeButton);
+            if (idx >= 0) {
+                bottomPanel.add(button, idx);
+                return;
+            }
+        }
+        bottomPanel.add(button);
     }
 
     @Override

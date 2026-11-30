@@ -33,6 +33,7 @@ import com.grimidk.formicempire.classes.constants.unlocks.Synergy;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.world.Bridge;
 import com.grimidk.formicempire.classes.entities.world.Tunnel;
+import com.grimidk.formicempire.classes.entities.services.colony.ColonyLabourService;
 import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyAiService;
 import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyAutomationService;
 import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyDiplomacyService;
@@ -47,6 +48,7 @@ import com.grimidk.formicempire.classes.entities.services.world.WorldHistoryEven
 import com.grimidk.formicempire.classes.entities.services.world.WorldHistoryEventType;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.infrasctructure.registries.DeathCause;
@@ -822,40 +824,63 @@ public class Dynasty {
         return (int) scaledCost;
     }
     
+    public int countNuptialEligibleColonies(World world) {
+        if (world == null) {
+            return 0;
+        }
+        int count = 0;
+        for (Colony colony : new ArrayList<>(colonies)) {
+            if (findHexForColony(world, colony) != null && ColonyLabourService.meetsNuptialRequirements(colony)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private Hex findHexForColony(World world, Colony colony) {
+        if (world == null || colony == null) {
+            return null;
+        }
+        for (Hex h : world.getHexes()) {
+            if (h.getColony() == colony) {
+                return h;
+            }
+        }
+        return null;
+    }
+
     public void runMassNuptialFlight(World world) {
-        if (!hasUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT)) return;
-        
+        if (!hasUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT) || world == null) return;
+
+        List<Colony> eligible = new ArrayList<>();
+        List<Hex> eligibleHexes = new ArrayList<>();
+        for (Colony colony : new ArrayList<>(colonies)) {
+            Hex hex = findHexForColony(world, colony);
+            if (hex != null && ColonyLabourService.meetsNuptialRequirements(colony)) {
+                eligible.add(colony);
+                eligibleHexes.add(hex);
+            }
+        }
+        if (eligible.isEmpty()) {
+            return;
+        }
+
         int cost = getMassNuptialFlightCost();
         Engine eng = (owningWorld != null ? owningWorld.getEngine() : null);
-        if (eng == null && world != null) {
+        if (eng == null) {
             eng = world.getEngine();
         }
         boolean free = eng != null && eng.isFreeAbilities();
         if (!free && getResearchPoints() < cost) return;
-        
+
         if (!free) {
             addResearchPoints(-cost);
         } else {
             eng.applySandboxTaintToActiveWorld();
         }
-        
-        for (Colony colony : new ArrayList<>(colonies)) {
-            Hex hex = null;
-            for (Hex h : world.getHexes()) {
-                if (h.getColony() == colony) {
-                    hex = h;
-                    break;
-                }
-            }
-            
-            if (hex != null) {
-                boolean hasDrones = !colony.getDrones().isEmpty();
-                boolean hasBreeders = colony.getPrincesses().stream().anyMatch(p -> p.getRole() == GameConstants.ROLE_BREEDER);
-                
-                if (hasDrones && hasBreeders) {
-                    colony.getLabourService().runNuptial(colony, world, hex);
-                }
-            }
+
+        for (int i = 0; i < eligible.size(); i++) {
+            eligible.get(i).getLabourService().runNuptial(eligible.get(i), world, eligibleHexes.get(i));
         }
     }
 
@@ -1848,7 +1873,20 @@ public class Dynasty {
     public void setColor(Color color) { this.color = color; }
     
     public Rank getRank() { return rank; }
-    public void setRank(Rank rank) { this.rank = rank; }
+    public void setRank(Rank rank) {
+        this.rank = rank;
+        GlossaryDiscoveryService glossary = resolveGlossary();
+        if (glossary != null && rank != null) {
+            glossary.discover(GlossaryDiscoveryService.Category.RANK, rank.getId());
+        }
+    }
+
+    private GlossaryDiscoveryService resolveGlossary() {
+        if (!isPlayer || owningWorld == null || owningWorld.getEngine() == null) {
+            return null;
+        }
+        return owningWorld.getEngine().getGlossaryDiscoveryService();
+    }
 
     public int getResearchPoints() { return researchPoints; }
     public void setResearchPoints(int researchPoints) {
@@ -2199,6 +2237,10 @@ public class Dynasty {
             return;
         }
         unlockedUpgrades.add(upgrade);
+        GlossaryDiscoveryService glossary = resolveGlossary();
+        if (glossary != null) {
+            glossary.discoverFromUpgrade(upgrade);
+        }
         applySkillUnlocksForUpgrade(upgrade);
         DynastySynergyService.refreshUnlocked(this);
         if (affectsAntCombatStats(upgrade)) {
@@ -2293,6 +2335,15 @@ public class Dynasty {
     public void completeAssimilation(Assimilation a) { 
         if (a != null && !completedAssimilations.contains(a)) {
             completedAssimilations.add(a);
+            GlossaryDiscoveryService glossary = resolveGlossary();
+            if (glossary != null) {
+                glossary.discover(GlossaryDiscoveryService.Category.ASSIMILATION, a.getId());
+                for (AntSpecies s : GameConstants.getSpecies()) {
+                    if (a.equals(s.getAssimilation())) {
+                        glossary.discover(GlossaryDiscoveryService.Category.ANT_SPECIES, s.getId());
+                    }
+                }
+            }
             recordHistory(WorldHistoryEventType.ASSIMILATION_COMPLETED, LanguageStrings.HISTORY_ASSIMILATION_COMPLETED_FMT,
                     id, -1, -1,
                     WorldHistoryEvent.dynastyArg(id),
@@ -2489,6 +2540,10 @@ public class Dynasty {
     public void discoverHex(Hex hex) {
         if (hex == null) return;
         discoverHex(hex.getQ(), hex.getR());
+        GlossaryDiscoveryService glossary = resolveGlossary();
+        if (glossary != null && hex.getBiome() != null) {
+            glossary.discover(GlossaryDiscoveryService.Category.BIOME, hex.getBiome().getId());
+        }
     }
 
     public void discoverHex(int q, int r) {

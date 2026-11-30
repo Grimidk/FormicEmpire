@@ -1,5 +1,6 @@
 package com.grimidk.formicempire.classes.entities.services.shared;
 
+import com.grimidk.formicempire.classes.constants.dynasty.Rank;
 import com.grimidk.formicempire.classes.constants.unlocks.Upgrade;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
@@ -116,7 +117,7 @@ public final class TriggerProgressService {
                 LanguageStrings.TRIGGER_PROGRESS_METRIC_RANK,
                 colony.hasUpgrade(GameUnlocks.ROLE_POLICE),
                 true,
-                colony.getRank() != null ? colony.getRank().getId() : 0,
+                policeRankId(colony),
                 GameConstants.RANK_DUCHY.getId()));
 
         int colonyCount = dynasty != null ? dynasty.getColonies().size() : 0;
@@ -280,7 +281,7 @@ public final class TriggerProgressService {
                 LanguageStrings.TRIGGER_PROGRESS_METRIC_HEXES,
                 colony.hasUpgrade(GameUnlocks.ROLE_EXPLORER),
                 colony.hasUpgrade(GameUnlocks.TYPE_PRINCESS),
-                dynasty != null ? Math.max(dynasty.getExploredHexCount(), Math.max(0, dynasty.getKnownHexCount() - 7)) : 0,
+                exploredHexProgress(dynasty),
                 GameNumbers.TRIGGER_EXPLORER_MIN_HEXES));
 
         boolean parasiticMiteUnlocked = colony.hasUpgrade(GameUnlocks.ABILITY_PARASITIC_MITE_ALERT);
@@ -304,7 +305,7 @@ public final class TriggerProgressService {
                 LanguageStrings.TRIGGER_PROGRESS_HINT_COMMANDER,
                 LanguageStrings.TRIGGER_PROGRESS_METRIC_WARS,
                 colony.hasUpgrade(GameUnlocks.ROLE_COMMANDER),
-                hasDynasty,
+                hasDynasty && commanderGateMet(colony),
                 warsParticipated,
                 GameNumbers.TRIGGER_COMMANDER_MIN_WARS));
 
@@ -341,13 +342,14 @@ public final class TriggerProgressService {
         return world.getYear() * 12 + world.getMonth();
     }
 
-    private static int plantHarvestProgress(Colony colony) {
-        if (colony.getLocationService() == null || colony.getLocationService().getDiscoveredSources() == null) {
+    public static int plantHarvestProgress(Colony colony) {
+        if (colony == null || colony.getLocationService() == null || colony.getLocationService().getDiscoveredSources() == null) {
             return 0;
         }
         int best = 0;
         for (ResourceSource source : colony.getLocationService().getDiscoveredSources()) {
-            if (source.getResourceType() != GameConstants.RESOURCE_PLANT) {
+            if (source.getResourceType() != GameConstants.RESOURCE_PLANT
+                    && source.getResourceType() != GameConstants.RESOURCE_MEAT) {
                 continue;
             }
             int collected = Math.max(0, source.getInitialQuantity() - source.getQuantity());
@@ -356,6 +358,29 @@ public final class TriggerProgressService {
             }
         }
         return best;
+    }
+
+    public static boolean commanderGateMet(Colony colony) {
+        Dynasty dynasty = colony != null ? colony.getDynasty() : null;
+        return dynasty != null
+                && dynasty.getStatService() != null
+                && dynasty.getStatService().hasMultiQueenColony(dynasty);
+    }
+
+    public static int policeRankId(Colony colony) {
+        if (colony == null) {
+            return 0;
+        }
+        Dynasty dynasty = colony.getDynasty();
+        Rank rank = (dynasty != null && dynasty.getRank() != null) ? dynasty.getRank() : colony.getRank();
+        return rank != null ? rank.getId() : 0;
+    }
+
+    public static int exploredHexProgress(Dynasty dynasty) {
+        if (dynasty == null) {
+            return 0;
+        }
+        return Math.max(dynasty.getExploredHexCount(), Math.max(0, dynasty.getKnownHexCount() - 7));
     }
 
     private static TriggerProgress numeric(

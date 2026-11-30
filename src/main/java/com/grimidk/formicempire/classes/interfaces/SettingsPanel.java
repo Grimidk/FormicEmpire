@@ -55,6 +55,7 @@ public class SettingsPanel extends JPanel {
     private JCheckBox escapeKeyGameActionsCheck;
     private JCheckBox showTooltipsCheck;
     private JCheckBox disablePopupsCheck;
+    private JCheckBox skipTutorialsCheck;
     private JCheckBox fuzzParasiteAntsCheck;
     private JCheckBox overworldAutoRecenterCheck;
 
@@ -73,6 +74,7 @@ public class SettingsPanel extends JPanel {
     private JCheckBox cheatRandomDisasterCheck;
     private JCheckBox cheatRandomWarCheck;
     private JCheckBox cheatRandomWeatherCheck;
+    private JCheckBox cheatRevealGlossaryCheck;
     private JCheckBox animateWorldGenCheck;
     private JCheckBox allowNonOmniAssimilationCheck;
     
@@ -89,8 +91,8 @@ public class SettingsPanel extends JPanel {
     private JSlider musicVolSlider;
     private JSlider sfxVolSlider;
     
-    private JLabel langLabel, autoLabel, arachLabel, pauseFocusLabel, confirmQuitLabel, escapeKeyGameActionsLabel, tooltipsLabel, disablePopupsLabel, overworldAutoRecenterLabel, fuzzParasiteAntsLabel;
-    private JLabel sandboxNoteLabel, turboLabel, showAuditMenuLabel, showFpsCounterLabel, freeAbilitiesLabel, infiniteResearchLabel, instantBuildingsLabel, assimilateAllLabel, allowNonOmniAssimilationLabel, mapEditorEnabledLabel, easyConqueringLabel, instantIntegrationLabel, cheatFogOfWarLabel, cheatRandomDisasterLabel, cheatRandomWarLabel, cheatRandomWeatherLabel, animateWorldGenLabel;
+    private JLabel langLabel, autoLabel, arachLabel, pauseFocusLabel, confirmQuitLabel, escapeKeyGameActionsLabel, tooltipsLabel, disablePopupsLabel, skipTutorialsLabel, overworldAutoRecenterLabel, fuzzParasiteAntsLabel;
+    private JLabel sandboxNoteLabel, turboLabel, showAuditMenuLabel, showFpsCounterLabel, freeAbilitiesLabel, infiniteResearchLabel, instantBuildingsLabel, assimilateAllLabel, allowNonOmniAssimilationLabel, mapEditorEnabledLabel, easyConqueringLabel, instantIntegrationLabel, cheatFogOfWarLabel, cheatRandomDisasterLabel, cheatRandomWarLabel, cheatRandomWeatherLabel, cheatRevealGlossaryLabel, animateWorldGenLabel;
     private JLabel sizeLabel, fsLabel, daylightColorOverlayLabel, weatherColorOverlayLabel, darkModeLabel, frameRateLabel;
     private JLabel masterLabel, musicLabel, sfxLabel;
     private JLabel defaultRoleWorkerLabel, defaultRoleSoldierLabel, defaultRoleMajorLabel, defaultRolePrincessLabel, defaultRoleQueenLabel;
@@ -103,6 +105,7 @@ public class SettingsPanel extends JPanel {
     private JButton resetAudioButton;
     private JButton resetRolesButton;
     private JButton resetSandboxButton;
+    private JButton resetGlossaryButton;
     private JButton resetCheatsButton;
     private JButton resetMapButton;
     private boolean loadedFullScreen;
@@ -490,6 +493,18 @@ public class SettingsPanel extends JPanel {
 
         c.gridy = 6;
         c.gridx = 0;
+        skipTutorialsLabel = new JLabel();
+        skipTutorialsLabel.setFont(AssetStyles.FONT_NORMAL);
+        skipTutorialsLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(skipTutorialsLabel, c);
+
+        skipTutorialsCheck = new JCheckBox();
+        styleCheckBox(skipTutorialsCheck);
+        c.gridx = 1;
+        panel.add(skipTutorialsCheck, c);
+
+        c.gridy = 7;
+        c.gridx = 0;
         c.gridwidth = 2;
         c.anchor = GridBagConstraints.EAST;
         c.insets = new Insets(16, 15, 5, 15);
@@ -641,14 +656,35 @@ public class SettingsPanel extends JPanel {
 
         c.gridy = 11;
         c.gridx = 0;
+        cheatRevealGlossaryLabel = new JLabel();
+        cheatRevealGlossaryLabel.setFont(AssetStyles.FONT_NORMAL);
+        cheatRevealGlossaryLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(cheatRevealGlossaryLabel, c);
+
+        cheatRevealGlossaryCheck = new JCheckBox();
+        styleCheckBox(cheatRevealGlossaryCheck);
+        c.gridx = 1;
+        panel.add(cheatRevealGlossaryCheck, c);
+
+        c.gridy = 12;
+        c.gridx = 0;
         c.gridwidth = 2;
         c.anchor = GridBagConstraints.EAST;
         c.insets = new Insets(16, 15, 5, 15);
+        JPanel cheatButtonsRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        cheatButtonsRow.setOpaque(false);
+        resetGlossaryButton = new JButton();
+        styleButton(resetGlossaryButton);
+        resetGlossaryButton.addActionListener(e -> confirmAndResetGlossaryDiscoveries());
+        setupNavigation(resetGlossaryButton);
+        cheatButtonsRow.add(resetGlossaryButton);
+
         resetCheatsButton = new JButton();
         styleButton(resetCheatsButton);
         resetCheatsButton.addActionListener(e -> resetCheatsTabToDefaults());
         setupNavigation(resetCheatsButton);
-        panel.add(resetCheatsButton, c);
+        cheatButtonsRow.add(resetCheatsButton);
+        panel.add(cheatButtonsRow, c);
 
         return panel;
     }
@@ -833,6 +869,7 @@ public class SettingsPanel extends JPanel {
         mapEditorEnabledCheck.setSelected(false);
         animateWorldGenCheck.setSelected(true);
         allowNonOmniAssimilationCheck.setSelected(false);
+        skipTutorialsCheck.setSelected(false);
     }
 
     private void resetCheatsTabToDefaults() {
@@ -846,6 +883,21 @@ public class SettingsPanel extends JPanel {
         cheatRandomDisasterCheck.setSelected(false);
         cheatRandomWarCheck.setSelected(false);
         cheatRandomWeatherCheck.setSelected(false);
+        cheatRevealGlossaryCheck.setSelected(false);
+    }
+
+    private void confirmAndResetGlossaryDiscoveries() {
+        int res = UiOptionPane.showConfirmDialog(
+                this,
+                LanguageStrings.get(LanguageStrings.SETTINGS_RESET_GLOSSARY_CONFIRM),
+                LanguageStrings.get(LanguageStrings.SETTINGS_RESET_GLOSSARY),
+                JOptionPane.YES_NO_OPTION);
+        if (res != JOptionPane.YES_OPTION) {
+            return;
+        }
+        engine.getGlossaryDiscoveryService().clearAll();
+        engine.saveGlobalSettings();
+        frame.markHelpDirty();
     }
 
     private void resetVideoTabToDefaults() {
@@ -1122,6 +1174,7 @@ public class SettingsPanel extends JPanel {
         escapeKeyGameActionsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_ESCAPE_KEY_GAME_ACTIONS));
         tooltipsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_SHOW_TOOLTIPS));
         disablePopupsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_DISABLE_POPUPS));
+        skipTutorialsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_SKIP_TUTORIALS));
         overworldAutoRecenterLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_OVERWORLD_AUTO_RECENTER));
         fuzzParasiteAntsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_FUZZ_PARASITE_ANTS));
 
@@ -1141,6 +1194,7 @@ public class SettingsPanel extends JPanel {
         cheatRandomDisasterLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_RANDOM_DISASTER));
         cheatRandomWarLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_RANDOM_WAR));
         cheatRandomWeatherLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_RANDOM_WEATHER));
+        cheatRevealGlossaryLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_REVEAL_GLOSSARY));
         animateWorldGenLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_ANIMATE_WORLD_GEN));
         allowNonOmniAssimilationLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_ALLOW_NON_OMNI_ASSIMILATION));
         
@@ -1170,6 +1224,7 @@ public class SettingsPanel extends JPanel {
         resetAudioButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_TAB));
         resetRolesButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_TAB));
         resetSandboxButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_TAB));
+        resetGlossaryButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_GLOSSARY));
         resetCheatsButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_TAB));
         if (resetMapButton != null) {
             resetMapButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_SETUP));
@@ -1218,6 +1273,7 @@ public class SettingsPanel extends JPanel {
         setSettingTooltip(escapeKeyGameActionsLabel, escapeKeyGameActionsCheck, LanguageStrings.SETTINGS_ESCAPE_KEY_GAME_ACTIONS_TT);
         setSettingTooltip(tooltipsLabel, showTooltipsCheck, LanguageStrings.SETTINGS_SHOW_TOOLTIPS_TT);
         setSettingTooltip(disablePopupsLabel, disablePopupsCheck, LanguageStrings.SETTINGS_DISABLE_POPUPS_TT);
+        setSettingTooltip(skipTutorialsLabel, skipTutorialsCheck, LanguageStrings.SETTINGS_SKIP_TUTORIALS_TT);
         setSettingTooltip(overworldAutoRecenterLabel, overworldAutoRecenterCheck, LanguageStrings.SETTINGS_OVERWORLD_AUTO_RECENTER_TT);
         setSettingTooltip(fuzzParasiteAntsLabel, fuzzParasiteAntsCheck, LanguageStrings.SETTINGS_FUZZ_PARASITE_ANTS_TT);
         setSettingTooltip(turboLabel, turboCheck, LanguageStrings.SETTINGS_TURBO_TT);
@@ -1234,6 +1290,7 @@ public class SettingsPanel extends JPanel {
         setSettingTooltip(cheatRandomDisasterLabel, cheatRandomDisasterCheck, LanguageStrings.SETTINGS_CHEAT_RANDOM_DISASTER_TT);
         setSettingTooltip(cheatRandomWarLabel, cheatRandomWarCheck, LanguageStrings.SETTINGS_CHEAT_RANDOM_WAR_TT);
         setSettingTooltip(cheatRandomWeatherLabel, cheatRandomWeatherCheck, LanguageStrings.SETTINGS_CHEAT_RANDOM_WEATHER_TT);
+        setSettingTooltip(cheatRevealGlossaryLabel, cheatRevealGlossaryCheck, LanguageStrings.SETTINGS_CHEAT_REVEAL_GLOSSARY_TT);
         setSettingTooltip(animateWorldGenLabel, animateWorldGenCheck, LanguageStrings.SETTINGS_ANIMATE_WORLD_GEN_TT);
         setSettingTooltip(allowNonOmniAssimilationLabel, allowNonOmniAssimilationCheck, LanguageStrings.SETTINGS_ALLOW_NON_OMNI_ASSIMILATION_TT);
         setSettingTooltip(sizeLabel, sizeCombo, LanguageStrings.SETTINGS_SCREEN_SIZE_TT);
@@ -1280,6 +1337,7 @@ public class SettingsPanel extends JPanel {
         escapeKeyGameActionsCheck.setSelected(engine.isEscapeKeyGameActions());
         showTooltipsCheck.setSelected(engine.isShowTooltips());
         disablePopupsCheck.setSelected(engine.isDisablePopups());
+        skipTutorialsCheck.setSelected(engine.isSkipTutorials());
         overworldAutoRecenterCheck.setSelected(engine.isOverworldAutoRecenter());
         fuzzParasiteAntsCheck.setSelected(engine.isFuzzParasiteAnts());
 
@@ -1297,6 +1355,7 @@ public class SettingsPanel extends JPanel {
         cheatRandomDisasterCheck.setSelected(engine.isCheatRandomDisaster());
         cheatRandomWarCheck.setSelected(engine.isCheatRandomWar());
         cheatRandomWeatherCheck.setSelected(engine.isCheatRandomWeather());
+        cheatRevealGlossaryCheck.setSelected(engine.isCheatRevealGlossary());
         animateWorldGenCheck.setSelected(engine.isAnimateWorldGen());
         allowNonOmniAssimilationCheck.setSelected(engine.isAllowNonOmniAssimilation());
         
@@ -1459,6 +1518,7 @@ public class SettingsPanel extends JPanel {
         engine.setEscapeKeyGameActions(escapeKeyGameActionsCheck.isSelected());
         engine.setShowTooltips(showTooltipsCheck.isSelected());
         engine.setDisablePopups(disablePopupsCheck.isSelected());
+        engine.setSkipTutorials(skipTutorialsCheck.isSelected());
         engine.setOverworldAutoRecenter(overworldAutoRecenterCheck.isSelected());
         engine.setFuzzParasiteAnts(fuzzParasiteAntsCheck.isSelected());
 
@@ -1476,10 +1536,12 @@ public class SettingsPanel extends JPanel {
         engine.setCheatRandomDisaster(cheatRandomDisasterCheck.isSelected());
         engine.setCheatRandomWar(cheatRandomWarCheck.isSelected());
         engine.setCheatRandomWeather(cheatRandomWeatherCheck.isSelected());
+        engine.setCheatRevealGlossary(cheatRevealGlossaryCheck.isSelected());
         engine.setAnimateWorldGen(animateWorldGenCheck.isSelected());
         engine.setAllowNonOmniAssimilation(allowNonOmniAssimilationCheck.isSelected());
         engine.applySandboxTaintToActiveWorld();
         SandboxCheatService.applyEnabledCheats(engine);
+        frame.markHelpDirty();
         if (frame.getGamePanel() != null) {
             frame.getGamePanel().forceControlPanelMenuRefresh();
             frame.getGamePanel().refreshAllGUIData();

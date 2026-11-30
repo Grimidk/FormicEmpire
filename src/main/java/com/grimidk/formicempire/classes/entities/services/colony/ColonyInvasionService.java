@@ -22,6 +22,7 @@ import com.grimidk.formicempire.classes.infrasctructure.Savefile;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.registries.DeathCause;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
@@ -277,6 +278,11 @@ public final class ColonyInvasionService {
                 targetColonyId,
                 deadline);
         colony.getInvasionAlerts().add(alert);
+        World owningWorld = dynasty.getOwningWorld();
+        if (colony.isPlayerLoggingTarget() && owningWorld != null && owningWorld.getEngine() != null) {
+            owningWorld.getEngine().getGlossaryDiscoveryService().discover(
+                    GlossaryDiscoveryService.Category.CRITTER_SPECIES, chosen.getId());
+        }
         String scopeLabel = scope == InvasionAlert.Scope.DYNASTY
                 ? LanguageStrings.get(LanguageStrings.INVASION_SCOPE_DYNASTY)
                 : LanguageStrings.get(LanguageStrings.INVASION_SCOPE_COLONY);

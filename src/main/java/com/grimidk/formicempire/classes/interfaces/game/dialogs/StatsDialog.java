@@ -21,11 +21,14 @@ import com.grimidk.formicempire.classes.entities.services.world.WorldHistoryEven
 import com.grimidk.formicempire.classes.entities.services.world.WorldHistoryEventType;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
+import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogTexts;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.styles.UiTableStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiIconTooltips;
@@ -45,6 +48,8 @@ import javax.swing.table.TableColumnModel;
 
 public class StatsDialog extends ZeroDialog {
 
+    public static final int TAB_COLONY_LOG = 8;
+
     private final Colony colony;
     private final Engine engine;
     private final DynastyStatService dynastyStatsService; 
@@ -61,6 +66,7 @@ public class StatsDialog extends ZeroDialog {
     private JTable ratesTable;
     private JTable deathTable;
     private JTable worldHistoryTable;
+    private JTable colonyLogTable;
     private JComboBox<HistoryFilterOption> worldHistoryFilter;
     private JCheckBox worldHistoryOwnOnly;
 
@@ -72,14 +78,13 @@ public class StatsDialog extends ZeroDialog {
     private JScrollPane localHexScrollPane;
     private JScrollPane ratesScrollPane;
     private JScrollPane deathScrollPane;
+    private JScrollPane colonyLogScrollPane;
 
     public StatsDialog(JFrame owner, Colony colony, Engine engine) {
         super(owner, LanguageStrings.DIALOG_STATS_TITLE, AssetStyles.DEFAULT_DIALOG_SIZE);
         this.colony = colony;
         this.engine = engine;
         this.dynastyStatsService = colony.getDynasty().getStatService();
-        
-        setLayout(new BorderLayout());
         
         // --- Top Toggle Panel ---
         topPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -109,6 +114,7 @@ public class StatsDialog extends ZeroDialog {
         initLocalHexTab();
         initRatesTab();
         initDeathTab();
+        initColonyLogTab();
         
         updateTabTitles();
         refreshDialog();
@@ -123,6 +129,16 @@ public class StatsDialog extends ZeroDialog {
         SwingUtilities.invokeLater(this::layoutAllTables);
 
         registerCloseKey(KeyEvent.VK_X);
+    }
+
+    @Override
+    protected List<DialogTutorialPage> buildTutorialPages() {
+        return DialogTutorialCatalog.forStats(() -> tabbedPane);
+    }
+
+    @Override
+    protected Engine resolveTutorialEngine() {
+        return engine != null ? engine : super.resolveTutorialEngine();
     }
 
     @Override
@@ -150,6 +166,9 @@ public class StatsDialog extends ZeroDialog {
         tabbedPane.setTitleAt(5, LanguageStrings.get(LanguageStrings.STATS_TAB_LOCAL_HEX));
         tabbedPane.setTitleAt(6, LanguageStrings.get(LanguageStrings.STATS_TAB_RATES));
         tabbedPane.setTitleAt(7, LanguageStrings.get(LanguageStrings.STATS_TAB_MORTALITY));
+        if (tabbedPane.getTabCount() > TAB_COLONY_LOG) {
+            tabbedPane.setTitleAt(TAB_COLONY_LOG, LanguageStrings.get(LanguageStrings.STATS_TAB_COLONY_LOG));
+        }
         if (worldHistoryFilter != null) {
             refreshWorldHistoryFilterLabels();
         }
@@ -218,6 +237,19 @@ public class StatsDialog extends ZeroDialog {
                 LanguageStrings.get(LanguageStrings.COL_CAUSE),
                 LanguageStrings.get(LanguageStrings.COL_TOTAL)
         });
+        setTableHeaders(colonyLogTable, new String[]{
+                LanguageStrings.get(LanguageStrings.HISTORY_COL_DATE),
+                LanguageStrings.get(LanguageStrings.COLONY_LOG_COL_COLONY),
+                LanguageStrings.get(LanguageStrings.HISTORY_COL_CATEGORY),
+                LanguageStrings.get(LanguageStrings.HISTORY_COL_EVENT)
+        });
+    }
+
+    public void selectTab(int tabIndex) {
+        if (tabbedPane != null && tabIndex >= 0 && tabIndex < tabbedPane.getTabCount()) {
+            tabbedPane.setSelectedIndex(tabIndex);
+            layoutAllTables();
+        }
     }
 
     private static void setTableHeaders(JTable table, String[] headers) {
@@ -458,6 +490,10 @@ public class StatsDialog extends ZeroDialog {
                 new boolean[]{true, false, false, false});
         AssetStyles.layoutTableColumnsForViewport(deathTable, viewportWidth(deathScrollPane),
                 new boolean[]{true, false});
+        if (colonyLogTable != null) {
+            AssetStyles.layoutTableColumnsForViewport(colonyLogTable, viewportWidth(colonyLogScrollPane),
+                    new boolean[]{false, false, false, true});
+        }
     }
 
     // --- Tab Initialization ---
@@ -604,6 +640,22 @@ public class StatsDialog extends ZeroDialog {
         tabbedPane.addTab(LanguageStrings.get(LanguageStrings.STATS_TAB_MORTALITY), deathScrollPane);
     }
 
+    private void initColonyLogTab() {
+        String[] columns = {
+                LanguageStrings.get(LanguageStrings.HISTORY_COL_DATE),
+                LanguageStrings.get(LanguageStrings.COLONY_LOG_COL_COLONY),
+                LanguageStrings.get(LanguageStrings.HISTORY_COL_CATEGORY),
+                LanguageStrings.get(LanguageStrings.HISTORY_COL_EVENT)
+        };
+        colonyLogTable = new JTable(createIconModel(columns));
+        applyTextColumnRenderer(colonyLogTable, 0, SwingConstants.LEFT);
+        applyTextColumnRenderer(colonyLogTable, 1, SwingConstants.LEFT);
+        applyTextColumnRenderer(colonyLogTable, 2, SwingConstants.LEFT);
+        applyTextColumnRenderer(colonyLogTable, 3, SwingConstants.LEFT);
+        colonyLogScrollPane = createTablePane(colonyLogTable);
+        tabbedPane.addTab(LanguageStrings.get(LanguageStrings.STATS_TAB_COLONY_LOG), colonyLogScrollPane);
+    }
+
     // --- Data Updates ---
 
     @Override
@@ -616,6 +668,7 @@ public class StatsDialog extends ZeroDialog {
         updateLocalHexData();
         updateRatesData();
         updateDeathData();
+        updateColonyLogData();
         layoutAllTables();
     }
 
@@ -1564,5 +1617,87 @@ public class StatsDialog extends ZeroDialog {
         
         model.addRow(new Object[]{LanguageStrings.get(LanguageStrings.STAT_TABLE_SEPARATOR), LanguageStrings.get(LanguageStrings.STAT_TABLE_SEPARATOR)});
         model.addRow(new Object[]{dynastyModeToggle.isSelected() ? LanguageStrings.get(LanguageStrings.STAT_DYNASTY_TOTAL) : LanguageStrings.get(LanguageStrings.STAT_COLONY_TOTAL), totalDeaths});
+    }
+
+    private void updateColonyLogData() {
+        if (colonyLogTable == null) {
+            return;
+        }
+        DefaultTableModel model = (DefaultTableModel) colonyLogTable.getModel();
+        model.setRowCount(0);
+
+        List<Colony.ColonyEvent> events = new ArrayList<>();
+        if (dynastyModeToggle.isSelected() && colony.getDynasty() != null) {
+            for (Colony member : colony.getDynasty().getColonies()) {
+                if (member != null) {
+                    events.addAll(member.getRecentLogHistory());
+                }
+            }
+            events.sort((a, b) -> {
+                int cmp = Integer.compare(b.year(), a.year());
+                if (cmp != 0) return cmp;
+                cmp = Integer.compare(b.month(), a.month());
+                if (cmp != 0) return cmp;
+                cmp = Integer.compare(b.day(), a.day());
+                if (cmp != 0) return cmp;
+                return Integer.compare(b.hour(), a.hour());
+            });
+        } else {
+            events.addAll(colony.getRecentLogHistory());
+        }
+
+        if (events.isEmpty()) {
+            model.addRow(new Object[]{"—", "—", "—", LanguageStrings.get(LanguageStrings.COLONY_LOG_EMPTY)});
+            return;
+        }
+        for (Colony.ColonyEvent event : events) {
+            model.addRow(new Object[]{
+                    event.formatDate(),
+                    event.colonyName(),
+                    formatColonyLogCategory(event.prefix()),
+                    event.body()
+            });
+        }
+    }
+
+    private static String formatColonyLogCategory(String prefix) {
+        String key = switch (prefix) {
+            case ColonyLogPrefixes.DEATH -> LanguageStrings.ALERT_DETAIL_DEATH;
+            case ColonyLogPrefixes.WARNING -> LanguageStrings.ALERT_DETAIL_WARN;
+            case ColonyLogPrefixes.SUCCESS -> LanguageStrings.ALERT_DETAIL_SUCC;
+            case ColonyLogPrefixes.COMPOST -> LanguageStrings.ALERT_DETAIL_COMP;
+            case ColonyLogPrefixes.NUPTIAL -> LanguageStrings.ALERT_DETAIL_NUPTIAL;
+            case ColonyLogPrefixes.TRADE -> LanguageStrings.ALERT_DETAIL_TRADE;
+            case ColonyLogPrefixes.DYNASTY -> LanguageStrings.ALERT_DETAIL_DYN;
+            case ColonyLogPrefixes.WAR -> LanguageStrings.ALERT_DETAIL_WAR;
+            case ColonyLogPrefixes.FAILURE -> LanguageStrings.ALERT_DETAIL_FAIL;
+            case ColonyLogPrefixes.AUTOMATION -> LanguageStrings.ALERT_DETAIL_AUTO;
+            case ColonyLogPrefixes.PROMOTION -> LanguageStrings.ALERT_DETAIL_PROMO;
+            case ColonyLogPrefixes.HUNT -> LanguageStrings.ALERT_DETAIL_HUNT;
+            case ColonyLogPrefixes.HUNT_SUCCESS -> LanguageStrings.ALERT_DETAIL_HUNT_SUCCESS;
+            case ColonyLogPrefixes.HUNT_FAILURE -> LanguageStrings.ALERT_DETAIL_HUNT_FAILURE;
+            case ColonyLogPrefixes.INVASION -> LanguageStrings.ALERT_DETAIL_INVASION;
+            case ColonyLogPrefixes.INVASION_SUCCESS -> LanguageStrings.ALERT_DETAIL_INVASION_SUCCESS;
+            case ColonyLogPrefixes.INVASION_FAILURE -> LanguageStrings.ALERT_DETAIL_INVASION_FAILURE;
+            case ColonyLogPrefixes.DISASTER -> LanguageStrings.ALERT_DETAIL_DISASTER;
+            default -> LanguageStrings.ALERT_DETAIL_INFO;
+        };
+        return LanguageStrings.get(key);
+    }
+
+    int getTabCountForTest() {
+        return tabbedPane.getTabCount();
+    }
+
+    int getSelectedTabIndexForTest() {
+        return tabbedPane.getSelectedIndex();
+    }
+
+    int getColonyLogRowCountForTest() {
+        return colonyLogTable != null ? colonyLogTable.getRowCount() : 0;
+    }
+
+    Object getColonyLogCellForTest(int row, int col) {
+        return colonyLogTable.getValueAt(row, col);
     }
 }

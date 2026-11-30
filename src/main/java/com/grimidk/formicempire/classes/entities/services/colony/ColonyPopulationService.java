@@ -241,9 +241,14 @@ public class ColonyPopulationService {
         
         int agedDeaths = applyBatchDeaths(colony, antsToKill, DeathCause.OLD_AGE);
         
-        if (agedDeaths > 0) {
-            colony.logEvent(ColonyLogPrefixes.DEATH + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_DEATH_OLD_AGE_FMT), agedDeaths));
+        if (agedDeaths > 0 && colony.isPlayerLoggingTarget()) {
+            String msg = ColonyLogPrefixes.DEATH + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_DEATH_OLD_AGE_FMT, agedDeaths);
+            if (agedDeaths >= 50) {
+                colony.logEvent(msg);
+            } else {
+                colony.logHistoryOnly(msg);
+            }
         }
     }
     
@@ -456,9 +461,9 @@ public class ColonyPopulationService {
 
     private void processDeaths(Colony colony, List<Ant> ants, String cause) {
         int count = applyBatchDeaths(colony, ants, cause);
-        if (count > 0) {
+        if (count > 0 && colony.isPlayerLoggingTarget()) {
             colony.logEvent(ColonyLogPrefixes.DEATH + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_DEATH_COUNT_CAUSE_FMT),
+                + LanguageStrings.format(LanguageStrings.LOG_DEATH_COUNT_CAUSE_FMT,
                     count, ColonyLogTexts.localizedDeathCause(cause)));
         }
     }
@@ -510,13 +515,17 @@ public class ColonyPopulationService {
             baseDeaths = 5;
             contaminationLevel = "Small";
         } else {
+            colony.setLastLoggedContaminationLevel(null);
             return;
         }
 
         float mitigation = colony.getStatsService().getContaminationMitigation(colony);
         int finalDeaths = (int) (baseDeaths * mitigation);
         
-        if (finalDeaths <= 0) return;
+        if (finalDeaths <= 0) {
+            colony.setLastLoggedContaminationLevel(null);
+            return;
+        }
 
         List<Ant> victims = new ArrayList<>();
         List<AntClass> killableTypes = Arrays.asList(GameConstants.CLASS_WORKER, GameConstants.CLASS_SOLDIER, GameConstants.CLASS_MAJOR);
@@ -536,7 +545,9 @@ public class ColonyPopulationService {
         }
 
         processDeaths(colony, victims, DeathCause.CONTAMINATION);
-        if (killed > 0) {
+        if (killed > 0 && colony.isPlayerLoggingTarget()
+                && !contaminationLevel.equals(colony.getLastLoggedContaminationLevel())) {
+            colony.setLastLoggedContaminationLevel(contaminationLevel);
             String levelLabel = switch (contaminationLevel) {
                 case "Small" -> LanguageStrings.get(LanguageStrings.LOG_CONTAM_LEVEL_SMALL);
                 case "Medium" -> LanguageStrings.get(LanguageStrings.LOG_CONTAM_LEVEL_MEDIUM);
@@ -544,7 +555,7 @@ public class ColonyPopulationService {
                 default -> contaminationLevel;
             };
             colony.logEvent(ColonyLogPrefixes.INFO + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_CONTAMINATION_LEVEL_FMT), levelLabel));
+                + LanguageStrings.format(LanguageStrings.LOG_CONTAMINATION_LEVEL_FMT, levelLabel));
         }
     }
 
@@ -613,8 +624,10 @@ public class ColonyPopulationService {
         }
 
         colony.setParasiteAnts(colony.getParasiteAnts() + spawnAmount);
-        colony.logEvent(ColonyLogPrefixes.INFO + " "
-            + String.format(LanguageStrings.get(LanguageStrings.LOG_PARASITE_ANT_SPREAD_FMT), spawnAmount));
+        if (colony.isPlayerLoggingTarget()) {
+            colony.logEvent(ColonyLogPrefixes.INFO + " "
+                + LanguageStrings.format(LanguageStrings.LOG_PARASITE_ANT_SPREAD_FMT, spawnAmount));
+        }
     }
 
     public void rankUp(Colony colony) {

@@ -1,6 +1,7 @@
 package com.grimidk.formicempire.classes.infrasctructure.registries;
 
 import com.grimidk.formicempire.classes.constants.unlocks.*;
+import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntSpecies;
 import com.grimidk.formicempire.classes.constants.misc.ResourceType;
 import com.grimidk.formicempire.classes.constants.misc.Tier;
@@ -818,6 +819,61 @@ public final class GameUnlocks {
                 }
                 if (upgrade == ROLE_DEFENDER) {
                         return ASSIMILATION_DOORHEAD;
+                }
+                return null;
+        }
+
+        public static Upgrade getUpgradeForRole(AntRole role) {
+                if (role == GameConstants.ROLE_FORAGER) return ROLE_FORAGER;
+                if (role == GameConstants.ROLE_SCOUT) return ROLE_SCOUT;
+                if (role == GameConstants.ROLE_NURSE) return ROLE_NURSE;
+                if (role == GameConstants.ROLE_FARMER) return ROLE_FARMER;
+                if (role == GameConstants.ROLE_GRAVER) return ROLE_GRAVER;
+                if (role == GameConstants.ROLE_HUNTER) return ROLE_HUNTER;
+                if (role == GameConstants.ROLE_LAYER) return ROLE_LAYER;
+                if (role == GameConstants.ROLE_RANCHER) return ROLE_RANCHER;
+                if (role == GameConstants.ROLE_BUILDER) return ROLE_BUILDER;
+                if (role == GameConstants.ROLE_BREEDER) return ROLE_BREEDER;
+                if (role == GameConstants.ROLE_RESEARCHER) return ROLE_RESEARCHER;
+                if (role == GameConstants.ROLE_ASSISTANT) return ROLE_ASSISTANT;
+                if (role == GameConstants.ROLE_POLICE) return ROLE_POLICE;
+                if (role == GameConstants.ROLE_MINER) return ROLE_MINER;
+                if (role == GameConstants.ROLE_POTTER) return ROLE_POTTER;
+                if (role == GameConstants.ROLE_MILITIA) return ROLE_MILITIA;
+                if (role == GameConstants.ROLE_COURIER) return ROLE_COURIER;
+                if (role == GameConstants.ROLE_ENGINEER) return ROLE_ENGINEER;
+                if (role == GameConstants.ROLE_WARRIOR) return ROLE_WARRIOR;
+                if (role == GameConstants.ROLE_DEFENDER) return ROLE_DEFENDER;
+                if (role == GameConstants.ROLE_BOMBER) return ROLE_BOMBER;
+                if (role == GameConstants.ROLE_CATCHER) return ROLE_CATCHER;
+                if (role == GameConstants.ROLE_ESCORT) return ROLE_ESCORT;
+                if (role == GameConstants.ROLE_BRUTE) return ROLE_BRUTE;
+                if (role == GameConstants.ROLE_CARRIER) return ROLE_CARRIER;
+                if (role == GameConstants.ROLE_ARTILLERY) return ROLE_ARTILLERY;
+                if (role == GameConstants.ROLE_SIEGE) return ROLE_SIEGE;
+                if (role == GameConstants.ROLE_BORER) return ROLE_BORER;
+                if (role == GameConstants.ROLE_CRANE) return ROLE_CRANE;
+                if (role == GameConstants.ROLE_TRANSPORT) return ROLE_TRANSPORT;
+                if (role == GameConstants.ROLE_DIPLOMAT) return ROLE_DIPLOMAT;
+                if (role == GameConstants.ROLE_SPY) return ROLE_SPY;
+                if (role == GameConstants.ROLE_SKYTRANS) return ROLE_SKYTRANS;
+                if (role == GameConstants.ROLE_EXPLORER) return ROLE_EXPLORER;
+                if (role == GameConstants.ROLE_COMMANDER) return ROLE_COMMANDER;
+                if (role == GameConstants.ROLE_CAPTAIN) return ROLE_CAPTAIN;
+                if (role == GameConstants.ROLE_AIR_SUPPORT) return ROLE_AIR_SUPPORT;
+                if (role == GameConstants.ROLE_AIR_BOMBER) return ROLE_AIR_BOMBER;
+                if (role == GameConstants.ROLE_DRONE) return TYPE_PRINCESS;
+                return null;
+        }
+
+        public static AntRole getRoleForUpgrade(Upgrade upgrade) {
+                if (upgrade == null) {
+                        return null;
+                }
+                for (AntRole role : GameConstants.getAntRoles()) {
+                        if (upgrade.equals(getUpgradeForRole(role))) {
+                                return role;
+                        }
                 }
                 return null;
         }

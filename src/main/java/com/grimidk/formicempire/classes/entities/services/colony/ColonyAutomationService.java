@@ -145,8 +145,10 @@ public class ColonyAutomationService {
             Building target = candidates.get(0);
 
             colony.startBuildingProject(target);
-            colony.logEvent(ColonyLogPrefixes.AUTOMATION + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_AUTOMATION_BUILD_FMT), target.getName()));
+            if (colony.isPlayerLoggingTarget()) {
+                colony.logHistoryOnly(ColonyLogPrefixes.AUTOMATION + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_AUTOMATION_BUILD_FMT, target.getName()));
+            }
         }
     }
 
@@ -171,9 +173,11 @@ public class ColonyAutomationService {
         Tunnel tunnel = new Tunnel(currentHex, targetHex, ColonyStatsService.getTunnelWorkRequired(dynasty));
         dynasty.addTunnel(tunnel);
         colony.setCurrentTunnelProject(tunnel);
-        colony.logEvent(ColonyLogPrefixes.AUTOMATION + " "
-            + String.format(LanguageStrings.get(LanguageStrings.LOG_AUTOMATION_TUNNEL_FMT),
-                targetHex.getColony() != null ? targetHex.getColony().getName() : "?"));
+        if (colony.isPlayerLoggingTarget()) {
+            colony.logHistoryOnly(ColonyLogPrefixes.AUTOMATION + " "
+                + LanguageStrings.format(LanguageStrings.LOG_AUTOMATION_TUNNEL_FMT,
+                    targetHex.getColony() != null ? targetHex.getColony().getName() : "?"));
+        }
     }
 
     private Hex findTunnelTarget(Dynasty dynasty, Hex currentHex) {

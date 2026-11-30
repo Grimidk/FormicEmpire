@@ -4,11 +4,14 @@ import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.KeyEvent;
+import java.util.List;
 import java.util.function.BiConsumer;
 
 public final class CritterManagementDialog extends ZeroDialog {
@@ -52,6 +55,16 @@ public final class CritterManagementDialog extends ZeroDialog {
         if (owner instanceof MainFrame mainFrame) {
             mainFrame.applyGameCursors(this);
         }
+    }
+
+    @Override
+    protected List<DialogTutorialPage> buildTutorialPages() {
+        return DialogTutorialCatalog.forCritterManagement(colony, () -> tabbedPane, this::selectTab);
+    }
+
+    @Override
+    protected Engine resolveTutorialEngine() {
+        return engine != null ? engine : super.resolveTutorialEngine();
     }
 
     @Override

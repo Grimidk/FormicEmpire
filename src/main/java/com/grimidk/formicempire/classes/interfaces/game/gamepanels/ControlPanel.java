@@ -9,7 +9,10 @@ import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindi
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.interfaces.HelpPanel;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
+import com.grimidk.formicempire.classes.interfaces.game.TriggerTutorialCatalog.ActionTarget;
 
+import java.util.EnumSet;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.awt.*;
 import java.awt.event.KeyEvent;
@@ -72,6 +75,8 @@ public class ControlPanel extends ZeroGamePanel {
     private JMenuItem showTutorial;
     private JMenuItem showAudit;
     private JMenuItem quitToMenu;
+    private final Set<ActionTarget> newActionTargets = EnumSet.noneOf(ActionTarget.class);
+    private javax.swing.border.Border defaultMenuButtonBorder;
     
     public interface RoleManagementCallback {
         void showDialog(int tabIndex);
@@ -137,6 +142,7 @@ public class ControlPanel extends ZeroGamePanel {
         playPauseButton.setFocusable(false);
         menuButton.setFocusable(false);
         AssetStyles.styleButton(menuButton);
+        defaultMenuButtonBorder = menuButton.getBorder();
         configureIconControlButton(speedUpButton, GameConstants.ICON_SPEED_UP);
         configureIconControlButton(speedDownButton, GameConstants.ICON_SPEED_DOWN);
         configureIconControlButton(playPauseButton, GameConstants.ICON_SPEED_PAUSE);
@@ -220,7 +226,7 @@ public class ControlPanel extends ZeroGamePanel {
         manageWars.setText(LanguageStrings.get(LanguageStrings.MENU_WARS));
         manageWars.setIcon(GameConstants.ICON_STAT_MILITARY_POWER);
         openSettings.setText(LanguageStrings.get(LanguageStrings.UI_SETTINGS));
-        showHelp.setText(LanguageStrings.get(LanguageStrings.UI_HELP));
+        showHelp.setText(LanguageStrings.get(LanguageStrings.MENU_HELP));
         showTutorial.setText(LanguageStrings.get(LanguageStrings.UI_TUTORIAL));
         showAudit.setText(LanguageStrings.get(LanguageStrings.UI_AUDIT));
         quitToMenu.setText(LanguageStrings.get(LanguageStrings.UI_BACK_TO_MENU));
@@ -230,16 +236,20 @@ public class ControlPanel extends ZeroGamePanel {
         if (dynastyMenu != null) {
             dynastyMenu.setText(LanguageStrings.get(LanguageStrings.MENU_GROUP_DYNASTY));
         }
+        refreshMenuBadges();
     }
 
     @Override
     public void refreshTheme() {
         super.refreshTheme();
+        AssetStyles.styleButton(menuButton);
+        defaultMenuButtonBorder = menuButton.getBorder();
         gameMenu.setBackground(AssetStyles.BACKGROUND_COLOR);
         gameMenu.setForeground(AssetStyles.FONT_COLOR);
         for (Component component : gameMenu.getComponents()) {
             styleMenuComponent(component);
         }
+        refreshMenuBadges();
     }
 
     private void styleMenuComponent(Component component) {
@@ -367,7 +377,13 @@ public class ControlPanel extends ZeroGamePanel {
 
         showHelp.addActionListener(e -> showHelpDialogCallback.run());
         
-        showTutorial.addActionListener(e -> HelpPanel.showTutorialDialog(frame));
+        showTutorial.addActionListener(e -> {
+            if (frame.getGamePanel() != null && frame.getGamePanel().isEngineStarted()) {
+                frame.getGamePanel().startTutorialSpotlightTour();
+            } else {
+                HelpPanel.showTutorialDialog(frame, frame.getEngine());
+            }
+        });
 
         showAudit.addActionListener(e -> HelpPanel.showAuditDialog(frame));
         showAudit.setVisible(false);
@@ -490,6 +506,7 @@ public class ControlPanel extends ZeroGamePanel {
                 showWarDialogCallback.run();
             }
         });
+        EdgeTriggeredKeyBindings.bind(inputMap, actionMap, KeyEvent.VK_G, "openHelp", showHelpDialogCallback);
     }
 
     private void addRoleKeyBinding(InputMap im, ActionMap am, String name, int key, int tab) {
@@ -617,5 +634,103 @@ public class ControlPanel extends ZeroGamePanel {
         if (showAudit != null) {
             showAudit.setVisible(visible);
         }
+    }
+
+    public JButton getMenuButton() {
+        return menuButton;
+    }
+
+    public void markActionNew(ActionTarget target) {
+        if (target == null || target == ActionTarget.NONE) {
+            return;
+        }
+        if (newActionTargets.add(target)) {
+            refreshMenuBadges();
+        }
+    }
+
+    public void clearActionNew(ActionTarget target) {
+        if (target == null || target == ActionTarget.NONE) {
+            return;
+        }
+        boolean changed = newActionTargets.remove(target);
+        if (isRoleTarget(target)) {
+            changed |= newActionTargets.removeIf(ControlPanel::isRoleTarget);
+        }
+        if (changed) {
+            refreshMenuBadges();
+        }
+    }
+
+    public void clearAllNewBadges() {
+        if (!newActionTargets.isEmpty()) {
+            newActionTargets.clear();
+            refreshMenuBadges();
+        }
+    }
+
+    private static boolean isRoleTarget(ActionTarget target) {
+        return target == ActionTarget.ROLES_WORKER
+                || target == ActionTarget.ROLES_SOLDIER
+                || target == ActionTarget.ROLES_MAJOR
+                || target == ActionTarget.ROLES_PRINCESS
+                || target == ActionTarget.ROLES_QUEEN;
+    }
+
+    private void refreshMenuBadges() {
+        String badge = " [" + LanguageStrings.get(LanguageStrings.SPOTLIGHT_NEW_BADGE) + "]";
+        boolean rolesNew = newActionTargets.stream().anyMatch(ControlPanel::isRoleTarget);
+        applyBadge(showMap, LanguageStrings.MENU_WORLD_MAP, newActionTargets.contains(ActionTarget.WORLD_MAP), badge);
+        applyBadge(manageRoles, LanguageStrings.MENU_ROLES, rolesNew, badge);
+        applyBadge(manageHatchRates, LanguageStrings.MENU_HATCH_RATES, newActionTargets.contains(ActionTarget.HATCH_RATES), badge);
+        applyBadge(manageResearch, LanguageStrings.MENU_RESEARCH, newActionTargets.contains(ActionTarget.RESEARCH), badge);
+        applyBadge(manageBuilding, LanguageStrings.MENU_BUILD, newActionTargets.contains(ActionTarget.BUILD), badge);
+        applyBadge(manageAssimilation, LanguageStrings.MENU_ASSIMILATION, newActionTargets.contains(ActionTarget.ASSIMILATION), badge);
+        applyBadge(manageSynergy, LanguageStrings.MENU_SYNERGY, newActionTargets.contains(ActionTarget.SYNERGY), badge);
+        applyBadge(manageAbilities, LanguageStrings.MENU_ABILITIES, newActionTargets.contains(ActionTarget.ABILITIES), badge);
+        applyBadge(manageHunts, LanguageStrings.MENU_CRITTER_MANAGEMENT, newActionTargets.contains(ActionTarget.HUNTS), badge);
+        applyBadge(manageDynasty, LanguageStrings.MENU_DYNASTY, newActionTargets.contains(ActionTarget.DYNASTY), badge);
+        applyBadge(manageTrade, LanguageStrings.MENU_TRADE, newActionTargets.contains(ActionTarget.TRADE), badge);
+        applyBadge(manageDiplomacy, LanguageStrings.MENU_DIPLOMACY, newActionTargets.contains(ActionTarget.DIPLOMACY), badge);
+        applyBadge(manageWars, LanguageStrings.MENU_WARS, newActionTargets.contains(ActionTarget.WARS), badge);
+
+        boolean colonyNew = rolesNew
+                || newActionTargets.contains(ActionTarget.HATCH_RATES)
+                || newActionTargets.contains(ActionTarget.RESEARCH)
+                || newActionTargets.contains(ActionTarget.BUILD)
+                || newActionTargets.contains(ActionTarget.ASSIMILATION)
+                || newActionTargets.contains(ActionTarget.SYNERGY)
+                || newActionTargets.contains(ActionTarget.ABILITIES)
+                || newActionTargets.contains(ActionTarget.HUNTS);
+        boolean dynastyNew = newActionTargets.contains(ActionTarget.DYNASTY)
+                || newActionTargets.contains(ActionTarget.TRADE)
+                || newActionTargets.contains(ActionTarget.DIPLOMACY)
+                || newActionTargets.contains(ActionTarget.WARS);
+
+        applyBadge(colonyMenu, LanguageStrings.MENU_GROUP_COLONY, colonyNew, badge);
+        applyBadge(dynastyMenu, LanguageStrings.MENU_GROUP_DYNASTY, dynastyNew, badge);
+
+        if (newActionTargets.isEmpty()) {
+            menuButton.setText(LanguageStrings.get(LanguageStrings.UI_MENU));
+            if (defaultMenuButtonBorder != null) {
+                menuButton.setBorder(defaultMenuButtonBorder);
+            }
+        } else {
+            menuButton.setText(LanguageStrings.get(LanguageStrings.UI_MENU) + badge);
+            javax.swing.border.Border inner = defaultMenuButtonBorder != null
+                    ? defaultMenuButtonBorder
+                    : new javax.swing.border.EmptyBorder(4, 8, 4, 8);
+            menuButton.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(AssetStyles.SPOTLIGHT_RING_COLOR, 2),
+                    inner));
+        }
+    }
+
+    private static void applyBadge(JMenuItem item, String key, boolean isNew, String badge) {
+        if (item == null) {
+            return;
+        }
+        String base = LanguageStrings.get(key);
+        item.setText(isNew ? base + badge : base);
     }
 }

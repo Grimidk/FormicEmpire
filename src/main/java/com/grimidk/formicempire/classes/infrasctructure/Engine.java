@@ -12,6 +12,7 @@ import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.services.shared.SandboxCheatService;
 import com.grimidk.formicempire.classes.infrasctructure.audio.MusicService;
 import com.grimidk.formicempire.classes.infrasctructure.audio.SfxService;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.managers.SaveManager;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
@@ -64,6 +65,9 @@ public class Engine extends Thread {
     private boolean escapeKeyGameActions = true;
     private boolean showTooltips = true;
     private boolean disablePopups = false;
+    private boolean skipTutorials = false;
+    private boolean cheatRevealGlossary = false;
+    private final GlossaryDiscoveryService glossaryDiscoveryService = new GlossaryDiscoveryService();
     
     private boolean fuzzParasiteAnts = true;
     private boolean showAuditMenu = false;
@@ -153,10 +157,22 @@ public class Engine extends Thread {
 
     public void loadGlobalSettings() {
         this.settingsSaveManager.loadSettings(this);
+        this.settingsSaveManager.loadGlossaryDiscoveries(this.glossaryDiscoveryService);
     }
 
     public void saveGlobalSettings() {
         this.settingsSaveManager.saveSettings(this);
+        flushGlossaryDiscoveries();
+    }
+
+    public GlossaryDiscoveryService getGlossaryDiscoveryService() {
+        return glossaryDiscoveryService;
+    }
+
+    public void flushGlossaryDiscoveries() {
+        if (this.glossaryDiscoveryService.isDirty()) {
+            this.settingsSaveManager.saveGlossaryDiscoveries(this.glossaryDiscoveryService);
+        }
     }
 
     public World getWorld() {
@@ -621,6 +637,22 @@ public class Engine extends Thread {
 
     public void setDisablePopups(boolean disablePopups) {
         this.disablePopups = disablePopups;
+    }
+
+    public boolean isSkipTutorials() {
+        return skipTutorials;
+    }
+
+    public void setSkipTutorials(boolean skipTutorials) {
+        this.skipTutorials = skipTutorials;
+    }
+
+    public boolean isCheatRevealGlossary() {
+        return cheatRevealGlossary;
+    }
+
+    public void setCheatRevealGlossary(boolean cheatRevealGlossary) {
+        this.cheatRevealGlossary = cheatRevealGlossary;
     }
 
     public boolean isFuzzParasiteAnts() {

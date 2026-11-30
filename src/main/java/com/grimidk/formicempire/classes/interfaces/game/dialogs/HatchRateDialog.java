@@ -5,6 +5,8 @@ import com.grimidk.formicempire.classes.constants.critter.ant.AntMod;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntModSlot;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.services.colony.AntModService;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
@@ -28,6 +30,7 @@ public class HatchRateDialog extends ZeroDialog {
     private final Map<AntModSlot, Map<AntClass, JLabel>> subtypeRowTotalLabels = new EnumMap<>(AntModSlot.class);
     private final JLabel totalLabel = new JLabel(LanguageStrings.format(LanguageStrings.HATCH_TOTAL, 100));
     private final JPanel centerPanel;
+    private JPanel subtypePanel;
 
     private boolean isAdjusting = false;
 
@@ -56,6 +59,14 @@ public class HatchRateDialog extends ZeroDialog {
     public void showDialog() {
         super.showDialog();
         finalizeHatchRates();
+    }
+
+    @Override
+    protected List<DialogTutorialPage> buildTutorialPages() {
+        return DialogTutorialCatalog.forHatchRates(
+                colony,
+                () -> centerPanel,
+                () -> (subtypePanel != null && subtypePanel.getComponentCount() > 0) ? subtypePanel : centerPanel);
     }
 
     @Override
@@ -117,7 +128,7 @@ public class HatchRateDialog extends ZeroDialog {
         ratesRow.add(typePanel);
         ratesRow.add(Box.createHorizontalStrut(24));
 
-        JPanel subtypePanel = new JPanel(new GridBagLayout());
+        subtypePanel = new JPanel(new GridBagLayout());
         subtypePanel.setOpaque(false);
         subtypePanel.setAlignmentY(Component.TOP_ALIGNMENT);
         buildSubtypeSections(subtypeTypes, subtypePanel);

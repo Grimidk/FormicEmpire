@@ -5,7 +5,9 @@ import com.grimidk.formicempire.classes.constants.misc.Tier;
 import com.grimidk.formicempire.classes.constants.unlocks.Building;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
+import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
@@ -69,6 +71,7 @@ public class BuildingTreePanel extends JPanel implements UpgradeDialog.LiveUpdat
     private static final Dimension DETAIL_CARD_SIZE = new Dimension(360, 400);
 
     private final Colony colony;
+    private final Engine engine;
     private final Runnable onTreeChanged;
     private final boolean encyclopediaMode;
     private final JLabel mineralsLabel;
@@ -84,12 +87,17 @@ public class BuildingTreePanel extends JPanel implements UpgradeDialog.LiveUpdat
     private boolean didInitialScroll;
 
     public BuildingTreePanel(Colony colony, Runnable onTreeChanged) {
-        this(colony, onTreeChanged, false);
+        this(colony, null, onTreeChanged, false);
     }
 
     public BuildingTreePanel(Colony colony, Runnable onTreeChanged, boolean encyclopediaMode) {
+        this(colony, null, onTreeChanged, encyclopediaMode);
+    }
+
+    public BuildingTreePanel(Colony colony, Engine engine, Runnable onTreeChanged, boolean encyclopediaMode) {
         super(new BorderLayout());
         this.colony = colony;
+        this.engine = engine;
         this.onTreeChanged = onTreeChanged;
         this.encyclopediaMode = encyclopediaMode;
         this.didInitialScroll = false;
@@ -174,6 +182,25 @@ public class BuildingTreePanel extends JPanel implements UpgradeDialog.LiveUpdat
         if (detailCard.isVisible()) {
             detailCard.refreshFromSelection();
         }
+    }
+
+    private boolean isEncyclopediaObscured(Building building) {
+        if (!encyclopediaMode || building == null || engine == null) {
+            return false;
+        }
+        if (engine.isCheatRevealGlossary()) {
+            return false;
+        }
+        return !engine.getGlossaryDiscoveryService().isDiscovered(
+                GlossaryDiscoveryService.Category.BUILDING, building.getId());
+    }
+
+    public int getRenderedNodeCount() {
+        return graph.getNodes().size();
+    }
+
+    public boolean isNodeObscured(Building building) {
+        return isEncyclopediaObscured(building);
     }
 
     private void updateResourceLabels() {
@@ -376,6 +403,35 @@ public class BuildingTreePanel extends JPanel implements UpgradeDialog.LiveUpdat
             }
             selectedState = BuildingTreeGraph.stateFor(colony, selectedBuilding);
             Building building = selectedBuilding;
+
+            if (isEncyclopediaObscured(building)) {
+                String obscuredName = LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE);
+                if (!obscuredName.equals(nameLabel.getText())) {
+                    nameLabel.setText(obscuredName);
+                }
+                if (iconLabel.getIcon() != GameConstants.ICON_UNKNOWN) {
+                    iconLabel.setIcon(GameConstants.ICON_UNKNOWN);
+                }
+                setCenteredText(descriptionPane, LanguageStrings.get(LanguageStrings.HELP_HINT_BUILDING));
+                if (tierLabel.getIcon() != null) {
+                    tierLabel.setIcon(null);
+                }
+                if (!tierLabel.getText().isEmpty()) {
+                    tierLabel.setText("");
+                }
+                tierLabel.setToolTipText(null);
+                if (!requirementLabel.getText().isEmpty()) {
+                    requirementLabel.setText("");
+                }
+                setVisibleIfChanged(requirementLabel, false);
+                setVisibleIfChanged(costPanel, false);
+                costBar.setValue(0);
+                costBar.setString("");
+                setVisibleIfChanged(costBar, false);
+                setVisibleIfChanged(actionButton, false);
+                actionButton.setToolTipText(null);
+                return;
+            }
 
             String name = building.getDisplayName();
             if (!name.equals(nameLabel.getText())) {
@@ -758,6 +814,9 @@ public class BuildingTreePanel extends JPanel implements UpgradeDialog.LiveUpdat
         public String getToolTipText(MouseEvent event) {
             BuildingTreeGraph.Node node = nodeAt(event.getPoint());
             if (node != null) {
+                if (isEncyclopediaObscured(node.getBuilding())) {
+                    return LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE);
+                }
                 return node.getBuilding().getDisplayName()
                         + " (" + LanguageStrings.get(LanguageStrings.UPGRADE_CLICK_FOR_DETAILS) + ")";
             }
@@ -837,12 +896,16 @@ public class BuildingTreePanel extends JPanel implements UpgradeDialog.LiveUpdat
                 g2d.setColor(AssetStyles.BACKGROUND_COLOR);
                 g2d.fillRect(rect.x, rect.y, rect.width, rect.height);
 
-                Image image = colorIcons.get(node.getBuilding());
+                Image image = isEncyclopediaObscured(node.getBuilding())
+                        ? GameConstants.ICON_UNKNOWN.getImage()
+                        : colorIcons.get(node.getBuilding());
                 if (image != null) {
                     g2d.drawImage(image, iconX, iconY, NODE_SIZE, NODE_SIZE, this);
                 }
                 g2d.setStroke(new BasicStroke(BORDER_STROKE));
-                g2d.setColor(borderColor(node.getState()));
+                g2d.setColor(isEncyclopediaObscured(node.getBuilding())
+                        ? AssetStyles.COLOR_MEDIUM_GRAY
+                        : borderColor(node.getState()));
                 g2d.drawRect(rect.x, rect.y, rect.width - 1, rect.height - 1);
             }
             g2d.dispose();

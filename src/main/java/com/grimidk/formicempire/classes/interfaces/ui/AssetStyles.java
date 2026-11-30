@@ -151,6 +151,11 @@ public class AssetStyles {
     public static Color TAB_SELECTED_BG = BACKGROUND_LIGHT;
     public static Color TAB_UNSELECTED_BG = BACKGROUND_DARK;
 
+    public static Color SPOTLIGHT_SCRIM_COLOR = new Color(32, 36, 42, 165);
+    public static Color SPOTLIGHT_RING_COLOR = COLOR_LIGHT_ORANGE;
+    public static Color SPOTLIGHT_HALO_COLOR = new Color(235, 137, 49, 95);
+    public static Color SPOTLIGHT_BADGE_BG = COLOR_LIGHTER_GRAY;
+
     public static Color TEXT_NORMAL = COLOR_ABSOLUTE_BLACK;
     public static Color TEXT_HEADER = COLOR_ABSOLUTE_BLACK;
     public static Color TEXT_SUCCESS = COLOR_ABSOLUTE_BLACK;

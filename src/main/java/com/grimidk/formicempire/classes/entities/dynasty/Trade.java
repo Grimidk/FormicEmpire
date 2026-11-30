@@ -112,9 +112,11 @@ public class Trade {
                 List<Ant> colonyAnts = originColony.getAntsByClass(entry.getKey());
                 long availableCount = colonyAnts.stream().filter(a -> !a.isOnTrade() && a.isAlive()).count();
                 if (availableCount < entry.getValue()) {
-                    originColony.logEvent(ColonyLogPrefixes.TRADE + " "
-                        + String.format(LanguageStrings.get(LanguageStrings.LOG_TRADE_CANCELLED_FMT),
-                            entry.getKey().getName()));
+                    if (originColony.isPlayerLoggingTarget()) {
+                        originColony.logEvent(ColonyLogPrefixes.TRADE + " "
+                            + String.format(LanguageStrings.get(LanguageStrings.LOG_TRADE_CANCELLED_FMT),
+                                entry.getKey().getName()));
+                    }
                     isActive = false;
                     return false;
                 }
@@ -186,7 +188,7 @@ public class Trade {
                 if (isRecurrent) {
                     if (!startTrip()) {
                         Colony originColony = origin.getColony();
-                        if (originColony != null) {
+                        if (originColony != null && originColony.isPlayerLoggingTarget()) {
                             Colony destColony = destination.getColony();
                             String destName = destColony != null ? destColony.getName() : "?";
                             originColony.logEvent(ColonyLogPrefixes.TRADE + " "
@@ -226,15 +228,22 @@ public class Trade {
             }
         }
 
-        if (originColony != null) {
+        if (originColony != null && originColony.isPlayerLoggingTarget()) {
             if (!overflow.isEmpty()) {
                 returnOverflowToOrigin(originColony, overflow);
                 originColony.logEvent(ColonyLogPrefixes.TRADE + " "
                         + LanguageStrings.format(LanguageStrings.LOG_TRADE_OVERFLOW_RETURN_FMT, dest.getName()));
             } else {
-                originColony.logEvent(ColonyLogPrefixes.TRADE + " "
-                        + String.format(LanguageStrings.get(LanguageStrings.LOG_TRADE_ARRIVED_FMT), dest.getName()));
+                String msg = ColonyLogPrefixes.TRADE + " "
+                        + LanguageStrings.format(LanguageStrings.LOG_TRADE_ARRIVED_FMT, dest.getName());
+                if (isRecurrent) {
+                    originColony.logHistoryOnly(msg);
+                } else {
+                    originColony.logEvent(msg);
+                }
             }
+        } else if (originColony != null && !overflow.isEmpty()) {
+            returnOverflowToOrigin(originColony, overflow);
         }
     }
 
@@ -255,9 +264,16 @@ public class Trade {
             for (Map.Entry<ResourceType, Double> entry : returnLoad.entrySet()) {
                 resService.consumeResource(destColony, entry.getKey(), entry.getValue());
             }
-            destColony.logEvent(ColonyLogPrefixes.TRADE + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_TRADE_CONVOY_RETURN_FMT),
-                    origin.getColony().getName()));
+            if (destColony.isPlayerLoggingTarget()) {
+                String msg = ColonyLogPrefixes.TRADE + " "
+                        + LanguageStrings.format(LanguageStrings.LOG_TRADE_CONVOY_RETURN_FMT,
+                                origin.getColony().getName());
+                if (isRecurrent) {
+                    destColony.logHistoryOnly(msg);
+                } else {
+                    destColony.logEvent(msg);
+                }
+            }
         }
     }
 
@@ -268,8 +284,15 @@ public class Trade {
             for (Map.Entry<ResourceType, Double> entry : securedLoad.entrySet()) {
                 originColony.getResourceService().addResource(originColony, entry.getKey(), entry.getValue());
             }
-            originColony.logEvent(ColonyLogPrefixes.TRADE + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_TRADE_BILATERAL_RETURN_FMT), securedLoad.size()));
+            if (originColony.isPlayerLoggingTarget()) {
+                String msg = ColonyLogPrefixes.TRADE + " "
+                        + LanguageStrings.format(LanguageStrings.LOG_TRADE_BILATERAL_RETURN_FMT, securedLoad.size());
+                if (isRecurrent) {
+                    originColony.logHistoryOnly(msg);
+                } else {
+                    originColony.logEvent(msg);
+                }
+            }
         }
     }
 

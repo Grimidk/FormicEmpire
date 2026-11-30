@@ -44,10 +44,20 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.ResearchTreeGraph;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -57,6 +67,7 @@ import java.io.BufferedWriter;
 
 public class SaveManager {
     public static final int MAX_SAVE_SLOTS = 10;
+    private static final String GLOSSARY_SEEN_TUTORIALS_KEY = "seenTutorials";
 
     private static final ExecutorService SHARED_EXECUTOR =
             Executors.newSingleThreadExecutor(r -> new Thread(r, "save-worker"));
@@ -94,6 +105,10 @@ public class SaveManager {
 
     private File getSettingsFile() {
         return new File(savesDir, "settings.json");
+    }
+
+    private File getGlossaryFile() {
+        return new File(savesDir, "glossary.json");
     }
 
     public static String getAppVersion() {
@@ -138,9 +153,10 @@ public class SaveManager {
             return;
         }
         final int targetSlot = slotId;
+        final Engine flushEngine = e != null ? e : w.getEngine();
         final Savefile save = new Savefile(targetSlot, LanguageStrings.get(LanguageStrings.SAVE_AUTOSAVE_NAME));
         try {
-            populateSavefileFromGame(save, w, e != null ? e : w.getEngine());
+            populateSavefileFromGame(save, w, flushEngine);
         } catch (RuntimeException ex) {
             autosaveInFlight.set(false);
             throw ex;
@@ -153,6 +169,9 @@ public class SaveManager {
                     }
                     File autosaveFile = getSlotFile(targetSlot, "autosave");
                     writeSaveToFile(save, autosaveFile);
+                    if (flushEngine != null) {
+                        flushEngine.flushGlossaryDiscoveries();
+                    }
                     System.out.println("[SaveManager] Autosaved world to " + autosaveFile.getAbsolutePath());
                 } catch (Exception ex) {
                     ex.printStackTrace();
@@ -971,6 +990,8 @@ public class SaveManager {
             writeJsonLine(w, "escapeKeyGameActions", engine.isEscapeKeyGameActions(), false);
             writeJsonLine(w, "showTooltips", engine.isShowTooltips(), false);
             writeJsonLine(w, "disablePopups", engine.isDisablePopups(), false);
+            writeJsonLine(w, "skipTutorials", engine.isSkipTutorials(), false);
+            writeJsonLine(w, "cheatRevealGlossary", engine.isCheatRevealGlossary(), false);
             writeJsonLine(w, "fuzzParasiteAnts", engine.isFuzzParasiteAnts(), false);
             writeJsonLine(w, "showAuditMenu", engine.isShowAuditMenu(), false);
             writeJsonLine(w, "showFpsCounter", engine.isShowFpsCounter(), false);
@@ -1128,6 +1149,8 @@ public class SaveManager {
                     String.valueOf(engine.isEscapeKeyGameActions()))));
             engine.setShowTooltips(Boolean.parseBoolean(m.getOrDefault("showTooltips", String.valueOf(engine.isShowTooltips()))));
             engine.setDisablePopups(Boolean.parseBoolean(m.getOrDefault("disablePopups", String.valueOf(engine.isDisablePopups()))));
+            engine.setSkipTutorials(Boolean.parseBoolean(m.getOrDefault("skipTutorials", String.valueOf(engine.isSkipTutorials()))));
+            engine.setCheatRevealGlossary(Boolean.parseBoolean(m.getOrDefault("cheatRevealGlossary", "false")));
             engine.setFuzzParasiteAnts(Boolean.parseBoolean(m.getOrDefault("fuzzParasiteAnts",
                     m.getOrDefault("fuzzParasites", String.valueOf(engine.isFuzzParasiteAnts())))));
             engine.setShowAuditMenu(Boolean.parseBoolean(m.getOrDefault("showAuditMenu",
@@ -1332,6 +1355,119 @@ public class SaveManager {
         }
         if (loadedAny) {
             ResearchTreeGraph.invalidateLayoutCache();
+        }
+    }
+
+    public void saveGlossaryDiscoveries(GlossaryDiscoveryService service) {
+        if (service == null || savesDir == null) {
+            return;
+        }
+        if (!savesDir.exists()) {
+            savesDir.mkdirs();
+        }
+        JsonObject payload = new JsonObject();
+        for (GlossaryDiscoveryService.Category category : GlossaryDiscoveryService.Category.values()) {
+            List<Integer> ids = new ArrayList<>(service.snapshotIds(category));
+            Collections.sort(ids);
+            JsonArray arr = new JsonArray();
+            for (Integer id : ids) {
+                if (id != null && id > 0) {
+                    arr.add(id);
+                }
+            }
+            payload.add(category.getJsonKey(), arr);
+        }
+        List<String> seenIds = new ArrayList<>(service.snapshotSeenTutorials());
+        Collections.sort(seenIds);
+        JsonArray seenArr = new JsonArray();
+        for (String pageId : seenIds) {
+            if (pageId != null && !pageId.isBlank()) {
+                seenArr.add(pageId);
+            }
+        }
+        payload.add(GLOSSARY_SEEN_TUTORIALS_KEY, seenArr);
+
+        File f = getGlossaryFile();
+        File tmp = new File(f.getAbsolutePath() + ".tmp");
+        Gson gson = new GsonBuilder().setPrettyPrinting().create();
+        try (BufferedWriter w = Files.newBufferedWriter(tmp.toPath(), StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
+            gson.toJson(payload, w);
+            w.flush();
+        } catch (IOException e) {
+            try { if (tmp.exists()) tmp.delete(); } catch (Exception ignore) {}
+            e.printStackTrace();
+            return;
+        }
+
+        try {
+            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            service.clearDirty();
+        } catch (AtomicMoveNotSupportedException amnse) {
+            try {
+                Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                service.clearDirty();
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+        } catch (IOException e) {
+            try { if (tmp.exists()) tmp.delete(); } catch (Exception ignore) {}
+            e.printStackTrace();
+        }
+    }
+
+    public void loadGlossaryDiscoveries(GlossaryDiscoveryService service) {
+        if (service == null || savesDir == null) {
+            return;
+        }
+        File f = getGlossaryFile();
+        if (!f.exists() || f.length() == 0) {
+            return;
+        }
+        try (BufferedReader r = Files.newBufferedReader(f.toPath(), StandardCharsets.UTF_8)) {
+            JsonObject raw = new Gson().fromJson(r, JsonObject.class);
+            if (raw == null) {
+                return;
+            }
+            Map<GlossaryDiscoveryService.Category, Set<Integer>> loaded =
+                    new EnumMap<>(GlossaryDiscoveryService.Category.class);
+            Set<String> seenTutorials = new HashSet<>();
+            for (Map.Entry<String, JsonElement> entry : raw.entrySet()) {
+                String key = entry.getKey();
+                JsonElement value = entry.getValue();
+                if (value == null || !value.isJsonArray()) {
+                    continue;
+                }
+                JsonArray arr = value.getAsJsonArray();
+                if (GLOSSARY_SEEN_TUTORIALS_KEY.equals(key)) {
+                    for (JsonElement elem : arr) {
+                        if (elem != null && elem.isJsonPrimitive()) {
+                            String pageId = elem.getAsString();
+                            if (pageId != null && !pageId.isBlank()) {
+                                seenTutorials.add(pageId);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                GlossaryDiscoveryService.Category category =
+                        GlossaryDiscoveryService.Category.fromJsonKey(key);
+                if (category != null) {
+                    Set<Integer> ids = new HashSet<>();
+                    for (JsonElement elem : arr) {
+                        if (elem != null && elem.isJsonPrimitive()) {
+                            int id = elem.getAsInt();
+                            if (id > 0) {
+                                ids.add(id);
+                            }
+                        }
+                    }
+                    loaded.put(category, ids);
+                }
+            }
+            service.replaceAll(loaded, seenTutorials);
+        } catch (Exception e) {
+            e.printStackTrace();
         }
     }
 

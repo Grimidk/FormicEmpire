@@ -57,8 +57,10 @@ public class DynastyLogisticsAutomationService {
                 Trade trade = new Trade(originHex, targetHex, load, null, transport, true, false, method);
                 if (trade.startTrip()) {
                     tradeManager.addTrade(trade);
-                    origin.logEvent(ColonyLogPrefixes.AUTOMATION + " "
-                            + LanguageStrings.format(LanguageStrings.LOG_AUTOMATION_TRADE_FMT, neighbor.getName()));
+                    if (origin.isPlayerLoggingTarget()) {
+                        origin.logHistoryOnly(ColonyLogPrefixes.AUTOMATION + " "
+                                + LanguageStrings.format(LanguageStrings.LOG_AUTOMATION_TRADE_FMT, neighbor.getName()));
+                    }
                 }
                 return;
             }

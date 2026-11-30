@@ -34,6 +34,7 @@ import com.grimidk.formicempire.classes.constants.world.TimeOfDay;
 import com.grimidk.formicempire.classes.constants.world.Weather;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
+import com.grimidk.formicempire.classes.interfaces.game.TutorialSpotlightOverlay;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.BuildingTreePanel;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.ResearchTreePanel;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.ZeroDialog;
@@ -41,6 +42,8 @@ import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.HelpAnimatedSpriteLabel;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 import com.grimidk.formicempire.classes.infrasctructure.assets.ClasspathTextFiles;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService.Category;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
@@ -50,34 +53,117 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.AncestorEvent;
 import javax.swing.event.AncestorListener;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.text.html.HTMLEditorKit;
 import java.awt.*;
 import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 public class HelpPanel extends JPanel {
+    public static final int TAB_TUTORIALS = 0;
+    public static final int TAB_SPECIES = 1;
+    public static final int TAB_TYPES = 2;
+    public static final int TAB_BUGS = 3;
+    public static final int TAB_ANT_ROLES = 4;
+    public static final int TAB_EMPIRE = 5;
+    public static final int TAB_UPGRADES = 6;
+    public static final int TAB_BUILDINGS = 7;
+    public static final int TAB_SYNERGIES = 8;
+    public static final int TAB_COMBAT = 9;
+    public static final int TAB_WORLD = 10;
+    public static final int TAB_UI = 11;
+
     private final MainFrame frame;
+    private final Engine directEngine;
     private final boolean inDialog;
     private final JTabbedPane mainTabs;
     private final JButton backButton;
+    private final JLabel discoveryProgressLabel;
+    private final JLabel searchLabel;
+    private final JTextField searchField;
+    private final JComboBox<String> filterCombo;
     private boolean tabsContentDirty;
+    private long lastGlossaryVersion = -1L;
+    private boolean lastCheatReveal;
+    private int filterMode;
+    private String searchQuery = "";
+    private boolean updatingToolbar;
 
     public HelpPanel(MainFrame frame) {
-        this(frame, false);
+        this(frame, null, false);
     }
 
     public HelpPanel(MainFrame frame, boolean isInDialog) {
+        this(frame, null, isInDialog);
+    }
+
+    HelpPanel(Engine directEngine) {
+        this(null, directEngine, true);
+    }
+
+    private HelpPanel(MainFrame frame, Engine directEngine, boolean isInDialog) {
         this.frame = frame;
+        this.directEngine = directEngine;
         this.inDialog = isInDialog;
         setLayout(new BorderLayout());
         setBackground(AssetStyles.BACKGROUND_COLOR);
+
+        JPanel toolbar = new JPanel(new BorderLayout(12, 0));
+        toolbar.setBackground(AssetStyles.BACKGROUND_SECONDARY);
+        toolbar.setBorder(new EmptyBorder(6, 10, 6, 10));
+
+        discoveryProgressLabel = new JLabel();
+        discoveryProgressLabel.setFont(AssetStyles.FONT_BOLD);
+        discoveryProgressLabel.setForeground(AssetStyles.FONT_COLOR_HEADER);
+        toolbar.add(discoveryProgressLabel, BorderLayout.WEST);
+
+        JPanel filterPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        filterPanel.setOpaque(false);
+
+        searchLabel = new JLabel(LanguageStrings.get(LanguageStrings.HELP_SEARCH_LABEL));
+        searchLabel.setFont(AssetStyles.FONT_NORMAL);
+        searchLabel.setForeground(AssetStyles.FONT_COLOR);
+        filterPanel.add(searchLabel);
+
+        searchField = new JTextField(16);
+        AssetStyles.styleTextField(searchField);
+        searchField.setPreferredSize(new Dimension(180, Math.max(AssetStyles.MIN_CONTROL_HIT_SIZE, searchField.getPreferredSize().height)));
+        searchField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                onSearchChanged();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                onSearchChanged();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                onSearchChanged();
+            }
+        });
+        filterPanel.add(searchField);
+
+        filterCombo = new JComboBox<>();
+        AssetStyles.styleComboBox(filterCombo);
+        rebuildFilterComboItems();
+        filterCombo.addActionListener(e -> onFilterChanged());
+        filterPanel.add(filterCombo);
+
+        toolbar.add(filterPanel, BorderLayout.EAST);
+        add(toolbar, BorderLayout.NORTH);
 
         mainTabs = new JTabbedPane();
         AssetStyles.styleTabbedPane(mainTabs);
@@ -125,6 +211,214 @@ public class HelpPanel extends JPanel {
             public void ancestorMoved(AncestorEvent event) {}
         });
     }
+
+    private void onSearchChanged() {
+        if (updatingToolbar) {
+            return;
+        }
+        String next = searchField.getText();
+        searchQuery = next != null ? next.trim().toLowerCase(Locale.ROOT) : "";
+        tabsContentDirty = true;
+        ensureTabsContentCurrent();
+    }
+
+    private void onFilterChanged() {
+        if (updatingToolbar) {
+            return;
+        }
+        int idx = filterCombo.getSelectedIndex();
+        filterMode = idx >= 0 && idx <= 2 ? idx : 0;
+        tabsContentDirty = true;
+        ensureTabsContentCurrent();
+    }
+
+    private void rebuildFilterComboItems() {
+        updatingToolbar = true;
+        try {
+            DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>();
+            model.addElement(LanguageStrings.get(LanguageStrings.HELP_FILTER_ALL));
+            model.addElement(LanguageStrings.get(LanguageStrings.HELP_FILTER_DISCOVERED));
+            model.addElement(LanguageStrings.get(LanguageStrings.HELP_FILTER_UNDISCOVERED));
+            filterCombo.setModel(model);
+            filterCombo.setSelectedIndex(filterMode >= 0 && filterMode <= 2 ? filterMode : 0);
+        } finally {
+            updatingToolbar = false;
+        }
+    }
+
+    public void markDirty() {
+        tabsContentDirty = true;
+    }
+
+    private Engine resolveEngine() {
+        return directEngine != null ? directEngine : (frame != null ? frame.getEngine() : null);
+    }
+
+    private GlossaryDiscoveryService resolveDiscoveryService() {
+        Engine engine = resolveEngine();
+        if (engine == null) {
+            return null;
+        }
+        return engine.getGlossaryDiscoveryService();
+    }
+
+    private boolean isRevealAllGlossary() {
+        Engine engine = resolveEngine();
+        return engine != null && engine.isCheatRevealGlossary();
+    }
+
+    private boolean isDiscovered(Category category, int id) {
+        GlossaryDiscoveryService service = resolveDiscoveryService();
+        boolean revealAll = isRevealAllGlossary();
+        if (service == null) {
+            return revealAll || GlossaryDiscoveryService.isStarter(category, id);
+        }
+        return service.isDiscovered(category, id, revealAll);
+    }
+
+    private boolean passesFilter(boolean discovered, String searchableText) {
+        if (filterMode == 1 && !discovered) {
+            return false;
+        }
+        if (filterMode == 2 && discovered) {
+            return false;
+        }
+        if (searchQuery != null && !searchQuery.isEmpty()) {
+            if (!discovered) {
+                return false;
+            }
+            String hay = searchableText != null ? searchableText.toLowerCase(Locale.ROOT) : "";
+            return hay.contains(searchQuery);
+        }
+        return true;
+    }
+
+    private void updateDiscoveryProgressLabel() {
+        GlossaryDiscoveryService service = resolveDiscoveryService();
+        boolean revealAll = isRevealAllGlossary();
+        int total = service != null ? service.countDiscoverableTotal() : 0;
+        int discoveredCount = service != null ? service.countDiscoveredTotal(revealAll) : 0;
+        int pct = total > 0 ? (int) Math.round((discoveredCount * 100.0) / total) : 0;
+        String text = LanguageStrings.format(
+                LanguageStrings.HELP_DISCOVERY_PROGRESS_FMT,
+                AssetStyles.formatNumber(discoveredCount),
+                AssetStyles.formatNumber(total),
+                pct);
+        if (revealAll) {
+            text = text + " " + LanguageStrings.get(LanguageStrings.HELP_DISCOVERY_REVEAL_ALL_BADGE);
+        }
+        discoveryProgressLabel.setText(text);
+    }
+
+    private static final class VerticalScrollPanel extends JPanel implements Scrollable {
+        private VerticalScrollPanel() {
+            this(10);
+        }
+
+        private VerticalScrollPanel(int padding) {
+            setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+            setBackground(AssetStyles.BACKGROUND_COLOR);
+            setBorder(padding > 0 ? new EmptyBorder(padding, padding, padding, padding) : null);
+        }
+
+        @Override
+        protected void addImpl(Component comp, Object constraints, int index) {
+            if (comp instanceof JComponent jc) {
+                jc.setAlignmentX(Component.LEFT_ALIGNMENT);
+            }
+            super.addImpl(comp, constraints, index);
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return Math.max(visibleRect.height - 16, 16);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+
+    private static final class ScrollableTopHost extends JPanel implements Scrollable {
+        private ScrollableTopHost(JComponent content) {
+            super(new BorderLayout());
+            setBackground(AssetStyles.BACKGROUND_COLOR);
+            add(content, BorderLayout.NORTH);
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return Math.max(visibleRect.height - 16, 16);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+
+    private static JScrollPane createVerticalScrollPane(JPanel content) {
+        JScrollPane scrollPane = new JScrollPane(new ScrollableTopHost(content));
+        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
+        scrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scrollPane.setBorder(null);
+        return scrollPane;
+    }
+
+    private JPanel buildObscuredEntryCard(JPanel parent, String hintKey) {
+        JPanel entry = new JPanel(new BorderLayout(10, 0));
+        entry.setBackground(AssetStyles.BACKGROUND_COLOR);
+        entry.setBorder(BorderFactory.createTitledBorder(
+                AssetStyles.PANEL_BORDER,
+                LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE),
+                javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION,
+                javax.swing.border.TitledBorder.DEFAULT_POSITION,
+                AssetStyles.FONT_BOLD,
+                AssetStyles.FONT_COLOR_HEADER));
+        entry.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel iconLabel = new JLabel(GameConstants.ICON_UNKNOWN);
+        iconLabel.setBorder(new EmptyBorder(5, 5, 5, 5));
+        entry.add(iconLabel, BorderLayout.WEST);
+
+        JLabel hintLabel = new JLabel(helpHtml("width:300px;font-size:11pt;", LanguageStrings.get(hintKey)));
+        hintLabel.setFont(AssetStyles.FONT_NORMAL);
+        hintLabel.setForeground(AssetStyles.FONT_COLOR);
+        hintLabel.setBorder(new EmptyBorder(5, 5, 5, 5));
+        entry.add(hintLabel, BorderLayout.CENTER);
+        return entry;
+    }
     
     private void initTabs() {
         mainTabs.removeAll();
@@ -145,10 +439,17 @@ public class HelpPanel extends JPanel {
         mainTabs.addTab(LanguageStrings.get(LanguageStrings.HELP_TAB_COMBAT), createCombatPanel());
         mainTabs.addTab(LanguageStrings.get(LanguageStrings.HELP_TAB_WORLD), createWorldPanel());
         mainTabs.addTab(LanguageStrings.get(LanguageStrings.HELP_TAB_UI), createUiControlsPanel());
+        updateDiscoveryProgressLabel();
+        GlossaryDiscoveryService service = resolveDiscoveryService();
+        lastGlossaryVersion = service != null ? service.getVersion() : -1L;
+        lastCheatReveal = isRevealAllGlossary();
     }
     
     public void refreshTranslations() {
         backButton.setText(LanguageStrings.get(LanguageStrings.UI_BACK));
+        searchLabel.setText(LanguageStrings.get(LanguageStrings.HELP_SEARCH_LABEL));
+        rebuildFilterComboItems();
+        updateDiscoveryProgressLabel();
         tabsContentDirty = true;
         if (isShowing()) {
             ensureTabsContentCurrent();
@@ -174,7 +475,15 @@ public class HelpPanel extends JPanel {
     }
 
     public void ensureTabsContentCurrent() {
-        if (!tabsContentDirty) {
+        Engine engine = resolveEngine();
+        GlossaryDiscoveryService service = resolveDiscoveryService();
+        if (engine != null && engine.getWorld() != null && service != null) {
+            service.syncFromWorld(engine.getWorld());
+            engine.flushGlossaryDiscoveries();
+        }
+        long currentVersion = service != null ? service.getVersion() : -1L;
+        boolean currentReveal = isRevealAllGlossary();
+        if (!tabsContentDirty && currentVersion == lastGlossaryVersion && currentReveal == lastCheatReveal) {
             return;
         }
         tabsContentDirty = false;
@@ -189,6 +498,8 @@ public class HelpPanel extends JPanel {
         setBackground(AssetStyles.BACKGROUND_COLOR);
         AssetStyles.styleTabbedPane(mainTabs);
         AssetStyles.styleButton(backButton);
+        AssetStyles.styleTextField(searchField);
+        AssetStyles.styleComboBox(filterCombo);
         tabsContentDirty = false;
         int selected = mainTabs.getSelectedIndex();
         initTabs();
@@ -229,10 +540,26 @@ public class HelpPanel extends JPanel {
     }
 
     private JComponent createTutorialsPanel() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JPanel panel = new VerticalScrollPanel();
+
+        JPanel replayBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        replayBar.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JButton replayBtn = new JButton(LanguageStrings.get(LanguageStrings.HELP_REPLAY_TUTORIAL));
+        AssetStyles.styleButton(replayBtn);
+        replayBtn.addActionListener(e -> {
+            if (inDialog && frame != null && frame.getGamePanel() != null && frame.getGamePanel().isEngineStarted()) {
+                Window w = SwingUtilities.getWindowAncestor(this);
+                if (w != null) {
+                    w.dispose();
+                }
+                frame.getGamePanel().startTutorialSpotlightTour();
+            } else {
+                showTutorialDialog(this, resolveEngine());
+            }
+        });
+        replayBar.add(replayBtn);
+        panel.add(replayBar);
+        panel.add(Box.createRigidArea(new Dimension(0, 10)));
 
         panel.add(wrapTutorialSection(LanguageStrings.HELP_TAB_WELCOME, createWelcomePanel()));
         panel.add(Box.createRigidArea(new Dimension(0, 12)));
@@ -242,14 +569,13 @@ public class HelpPanel extends JPanel {
         panel.add(Box.createRigidArea(new Dimension(0, 12)));
         panel.add(wrapTutorialSection(LanguageStrings.HELP_TAB_HOTKEYS, buildHotkeysGrid()));
 
-        JScrollPane scrollPane = new JScrollPane(panel);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        return scrollPane;
+        return createVerticalScrollPane(panel);
     }
 
     private JPanel wrapTutorialSection(String titleKey, JComponent content) {
         JPanel section = new JPanel(new BorderLayout());
         section.setBackground(AssetStyles.BACKGROUND_COLOR);
+        section.setAlignmentX(Component.LEFT_ALIGNMENT);
         section.setBorder(BorderFactory.createTitledBorder(
                 AssetStyles.PANEL_BORDER,
                 LanguageStrings.get(titleKey),
@@ -262,7 +588,7 @@ public class HelpPanel extends JPanel {
     }
 
     private String tutorialHtml(String body) {
-        return helpHtml("width:450px;font-size:12pt;", body);
+        return helpHtml("width:540px;font-size:12pt;", body);
     }
 
     private static String helpHtml(String extraStyle, String body) {
@@ -276,13 +602,13 @@ public class HelpPanel extends JPanel {
     }
 
     private JComponent createWelcomePanel() {
-        JPanel panel = new JPanel(new GridBagLayout());
+        JPanel panel = new JPanel(new BorderLayout());
         panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(20, 20, 20, 20));
+        panel.setBorder(new EmptyBorder(12, 16, 12, 16));
 
         JLabel label = new JLabel(tutorialHtml(LanguageStrings.get("HELP_WELCOME_STORY")));
         styleTutorialLabel(label);
-        panel.add(label);
+        panel.add(label, BorderLayout.CENTER);
         return panel;
     }
 
@@ -291,34 +617,45 @@ public class HelpPanel extends JPanel {
                 + "<br><br>"
                 + LanguageStrings.get("HELP_OVERWORLD_GATHERING");
 
-        JPanel panel = new JPanel(new GridBagLayout());
+        JPanel panel = new JPanel(new BorderLayout());
         panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(20, 20, 20, 20));
+        panel.setBorder(new EmptyBorder(12, 16, 12, 16));
 
         JLabel label = new JLabel(tutorialHtml(body));
         styleTutorialLabel(label);
-        panel.add(label);
+        panel.add(label, BorderLayout.CENTER);
         return panel;
     }
 
     private JComponent createEmpireManagementPanel() {
-        JPanel panel = new JPanel(new GridBagLayout());
+        JPanel panel = new JPanel(new BorderLayout());
         panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(20, 20, 20, 20));
+        panel.setBorder(new EmptyBorder(12, 16, 12, 16));
 
         JLabel label = new JLabel(tutorialHtml(LanguageStrings.get("HELP_DYNASTY_INFO")));
         styleTutorialLabel(label);
-        panel.add(label);
+        panel.add(label, BorderLayout.CENTER);
         return panel;
     }
 
     private JComponent createSpeciesPanel() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JPanel panel = new VerticalScrollPanel();
 
         for (AntSpecies s : GameConstants.getSpecies()) {
+            boolean discovered = isDiscovered(Category.ANT_SPECIES, s.getId());
+            Assimilation assimilation = s.getAssimilation();
+            boolean assimilationDiscovered = assimilation != null
+                    && isDiscovered(Category.ASSIMILATION, assimilation.getId());
+            String searchHay = s.getName() + " " + s.getScientific()
+                    + (assimilationDiscovered ? " " + assimilation.getName() + " " + assimilation.getDescription() : "");
+            if (!passesFilter(discovered, searchHay)) {
+                continue;
+            }
+            if (!discovered) {
+                panel.add(buildObscuredEntryCard(panel, LanguageStrings.HELP_HINT_SPECIES));
+                panel.add(Box.createRigidArea(new Dimension(0, 5)));
+                continue;
+            }
             JPanel entry = new JPanel(new BorderLayout(10, 0));
             entry.setBackground(AssetStyles.BACKGROUND_COLOR);
             entry.setBorder(BorderFactory.createTitledBorder(AssetStyles.PANEL_BORDER, s.getName(),
@@ -329,10 +666,7 @@ public class HelpPanel extends JPanel {
 
             entry.add(HelpAnimatedSpriteLabel.forRepresentativeAnt(s), BorderLayout.WEST);
 
-            JPanel info = new JPanel();
-            info.setLayout(new BoxLayout(info, BoxLayout.Y_AXIS));
-            info.setBackground(AssetStyles.BACKGROUND_COLOR);
-            info.setBorder(new EmptyBorder(5, 5, 5, 5));
+            JPanel info = new VerticalScrollPanel(5);
 
             JLabel scientificLabel = new JLabel(helpHtml("width:350px;font-size:11pt;",
                     "<b>" + LanguageStrings.get(LanguageStrings.HELP_SPECIES_SCIENTIFIC) + "</b> <i>"
@@ -368,10 +702,9 @@ public class HelpPanel extends JPanel {
                 info.add(biomeLabel);
             }
 
-            Assimilation assimilation = s.getAssimilation();
             if (assimilation != null) {
                 info.add(Box.createRigidArea(new Dimension(0, 6)));
-                info.add(buildSpeciesAssimilationBlock(info, assimilation, s));
+                info.add(buildSpeciesAssimilationBlock(info, assimilation, s, assimilationDiscovered));
             }
 
             entry.add(info, BorderLayout.CENTER);
@@ -379,15 +712,43 @@ public class HelpPanel extends JPanel {
             panel.add(Box.createRigidArea(new Dimension(0, 5)));
         }
 
-        JScrollPane scrollPane = new JScrollPane(panel);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        return scrollPane;
+        return createVerticalScrollPane(panel);
     }
 
-    private JPanel buildSpeciesAssimilationBlock(JPanel parent, Assimilation assimilation, AntSpecies species) {
+    private JPanel buildSpeciesAssimilationBlock(JPanel parent, Assimilation assimilation, AntSpecies species,
+            boolean discovered) {
         JPanel block = new JPanel(new BorderLayout(8, 0));
         block.setBackground(AssetStyles.BACKGROUND_COLOR);
         block.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        if (!discovered) {
+            JLabel iconLabel = new JLabel(GameConstants.ICON_UNKNOWN);
+            iconLabel.setVerticalAlignment(SwingConstants.TOP);
+            block.add(iconLabel, BorderLayout.WEST);
+
+            JPanel text = new JPanel(new BorderLayout(0, 2));
+            text.setBackground(AssetStyles.BACKGROUND_COLOR);
+            JLabel title = new JLabel(LanguageStrings.format(
+                    LanguageStrings.HELP_SPECIES_ASSIMILATION_FMT,
+                    LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE)));
+            title.setFont(AssetStyles.FONT_BOLD);
+            title.setForeground(AssetStyles.FONT_COLOR_HEADER);
+            text.add(title, BorderLayout.NORTH);
+
+            JTextArea hintArea = new JTextArea(LanguageStrings.get(LanguageStrings.HELP_HINT_ASSIMILATION));
+            hintArea.setFont(AssetStyles.FONT_NORMAL);
+            hintArea.setForeground(AssetStyles.FONT_COLOR);
+            hintArea.setWrapStyleWord(true);
+            hintArea.setLineWrap(true);
+            hintArea.setEditable(false);
+            hintArea.setFocusable(false);
+            hintArea.setOpaque(false);
+            hintArea.setBackground(parent.getBackground());
+            hintArea.setBorder(new EmptyBorder(2, 0, 0, 0));
+            text.add(hintArea, BorderLayout.CENTER);
+            block.add(text, BorderLayout.CENTER);
+            return block;
+        }
 
         ImageIcon assimilationIcon = assimilation.getIcon() != null ? assimilation.getIcon() : species.getIcon();
         if (assimilationIcon != null) {
@@ -422,6 +783,10 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel buildHotkeysGrid() {
+        return buildHotkeysGridContent();
+    }
+
+    private static JPanel buildHotkeysGridContent() {
         JPanel hotkeyPanel = new JPanel(new GridBagLayout());
         hotkeyPanel.setBackground(AssetStyles.BACKGROUND_COLOR);
         hotkeyPanel.setBorder(new EmptyBorder(10, 10, 10, 10));
@@ -480,6 +845,7 @@ public class HelpPanel extends JPanel {
         row.add("A / S / D / F", LanguageStrings.get("HOTKEY_DYNASTY"), GameUnlocks.ABILITY_DYNASTY.getIcon());
         row.add("M", LanguageStrings.get("HOTKEY_M"));
         row.add("X", LanguageStrings.get("HOTKEY_X"));
+        row.add("G", LanguageStrings.get(LanguageStrings.HOTKEY_G));
 
         return hotkeyPanel;
     }
@@ -494,10 +860,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JComponent createAntTypesListPanel() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JPanel panel = new VerticalScrollPanel();
 
         JPanel agingEntry = new JPanel(new BorderLayout(10, 0));
         agingEntry.setBackground(AssetStyles.BACKGROUND_COLOR);
@@ -522,16 +885,7 @@ public class HelpPanel extends JPanel {
         for (AntClass type : GameConstants.getAntClasses()) {
             if (type == GameConstants.CLASS_DEAD || type == GameConstants.CLASS_ZOMBIE) continue;
 
-            JPanel entry = new JPanel(new BorderLayout(10, 0));
-            entry.setBackground(AssetStyles.BACKGROUND_COLOR);
-            entry.setBorder(BorderFactory.createTitledBorder(AssetStyles.PANEL_BORDER, type.getName(), 
-                javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, 
-                javax.swing.border.TitledBorder.DEFAULT_POSITION, 
-                AssetStyles.FONT_BOLD, AssetStyles.FONT_COLOR_HEADER));
-
-            entry.add(HelpAnimatedSpriteLabel.forAnt(type, GameConstants.SPECIES_OMNI, AntModProfile.standard()),
-                    BorderLayout.WEST);
-
+            boolean discovered = isDiscovered(Category.ANT_CLASS, type.getId());
             String desc = "";
             if (type == GameConstants.CLASS_EGG) desc = LanguageStrings.get("HELP_TYPE_EGG_DESC");
             else if (type == GameConstants.CLASS_LARVA) desc = LanguageStrings.get("HELP_TYPE_LARVA_DESC");
@@ -542,6 +896,26 @@ public class HelpPanel extends JPanel {
             else if (type == GameConstants.CLASS_PRINCESS) desc = LanguageStrings.get("HELP_TYPE_PRINCESS_DESC");
             else if (type == GameConstants.CLASS_DRONE) desc = LanguageStrings.get("HELP_TYPE_DRONE_DESC");
             else if (type == GameConstants.CLASS_QUEEN) desc = LanguageStrings.get("HELP_TYPE_QUEEN_DESC");
+
+            if (!passesFilter(discovered, type.getName() + " " + desc)) {
+                continue;
+            }
+            if (!discovered) {
+                panel.add(buildObscuredEntryCard(panel, LanguageStrings.HELP_HINT_ANT_CLASS));
+                panel.add(Box.createRigidArea(new Dimension(0, 5)));
+                continue;
+            }
+
+            JPanel entry = new JPanel(new BorderLayout(10, 0));
+            entry.setBackground(AssetStyles.BACKGROUND_COLOR);
+            entry.setBorder(BorderFactory.createTitledBorder(AssetStyles.PANEL_BORDER, type.getName(), 
+                javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, 
+                javax.swing.border.TitledBorder.DEFAULT_POSITION, 
+                AssetStyles.FONT_BOLD, AssetStyles.FONT_COLOR_HEADER));
+            entry.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            entry.add(HelpAnimatedSpriteLabel.forAnt(type, GameConstants.SPECIES_OMNI, AntModProfile.standard()),
+                    BorderLayout.WEST);
             
             JTextArea descArea = new JTextArea(desc);
             descArea.setFont(AssetStyles.FONT_NORMAL);
@@ -558,19 +932,13 @@ public class HelpPanel extends JPanel {
             panel.add(Box.createRigidArea(new Dimension(0, 5)));
         }
 
-        JScrollPane scrollPane = new JScrollPane(panel);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        scrollPane.setBorder(null);
-        return scrollPane;
+        return createVerticalScrollPane(panel);
     }
 
     private JComponent createAntSubtypesListPanel() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JPanel panel = new VerticalScrollPanel();
 
-        JLabel intro = new JLabel(tutorialHtml(LanguageStrings.get(LanguageStrings.HELP_SUBTYPES_INTRO)));
+        JLabel intro = new JLabel(helpHtml("width:320px;font-size:11pt;", LanguageStrings.get(LanguageStrings.HELP_SUBTYPES_INTRO)));
         styleTutorialLabel(intro);
         intro.setBorder(new EmptyBorder(0, 0, 10, 0));
         panel.add(intro);
@@ -593,18 +961,22 @@ public class HelpPanel extends JPanel {
                 if (subtype.isNone()) {
                     continue;
                 }
-                panel.add(buildAntSubtypeEntry(panel, subtype));
+                boolean discovered = isDiscovered(Category.ANT_MOD, subtype.getId());
+                if (!passesFilter(discovered, subtype.getName() + " " + subtype.getDesc())) {
+                    continue;
+                }
+                panel.add(buildAntSubtypeEntry(panel, subtype, discovered));
                 panel.add(Box.createRigidArea(new Dimension(0, 5)));
             }
         }
 
-        JScrollPane scrollPane = new JScrollPane(panel);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        scrollPane.setBorder(null);
-        return scrollPane;
+        return createVerticalScrollPane(panel);
     }
 
-    private JPanel buildAntSubtypeEntry(JPanel panel, AntMod subtype) {
+    private JPanel buildAntSubtypeEntry(JPanel panel, AntMod subtype, boolean discovered) {
+        if (!discovered) {
+            return buildObscuredEntryCard(panel, LanguageStrings.HELP_HINT_ANT_MOD);
+        }
         JPanel entry = new JPanel(new BorderLayout(10, 0));
         entry.setBackground(AssetStyles.BACKGROUND_COLOR);
         entry.setBorder(BorderFactory.createTitledBorder(AssetStyles.PANEL_BORDER, subtype.getName(),
@@ -634,15 +1006,11 @@ public class HelpPanel extends JPanel {
     }
 
     private JComponent createCombatPanel() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JPanel panel = new VerticalScrollPanel();
 
         JLabel intro = new JLabel(tutorialHtml(LanguageStrings.get(LanguageStrings.HELP_COMBAT_INTRO)));
         styleTutorialLabel(intro);
         intro.setBorder(new EmptyBorder(0, 0, 10, 0));
-        intro.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(intro);
 
         panel.add(buildCombatSection(LanguageStrings.HELP_COMBAT_SKILLS, buildCombatSkillsSection()));
@@ -661,10 +1029,7 @@ public class HelpPanel extends JPanel {
         panel.add(Box.createRigidArea(new Dimension(0, 12)));
         panel.add(buildCombatUnitStatsSection());
 
-        JScrollPane scrollPane = new JScrollPane(panel);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        scrollPane.setBorder(null);
-        return scrollPane;
+        return createVerticalScrollPane(panel);
     }
 
     private JPanel buildCombatSection(String titleKey, JPanel content) {
@@ -682,20 +1047,29 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel buildCombatSkillsSection() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         for (Skill skill : GameConstants.getSkills()) {
-            panel.add(buildCombatConstantEntry(panel, skill.getName(), skill.getIcon(), formatSkillHelpBody(skill)));
+            boolean discovered = isDiscovered(Category.SKILL, skill.getId());
+            String body = formatSkillHelpBody(skill);
+            if (!passesFilter(discovered, skill.getName() + " " + body)) {
+                continue;
+            }
+            if (!discovered) {
+                panel.add(buildCombatConstantEntry(
+                        panel,
+                        LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE),
+                        GameConstants.ICON_UNKNOWN,
+                        LanguageStrings.get(LanguageStrings.HELP_HINT_SKILL)));
+            } else {
+                panel.add(buildCombatConstantEntry(panel, skill.getName(), skill.getIcon(), body));
+            }
             panel.add(Box.createRigidArea(new Dimension(0, 5)));
         }
         return panel;
     }
 
     private JPanel buildCombatBattleLinesSection() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         for (BattleLine line : GameConstants.getBattleLines()) {
             panel.add(buildCombatConstantEntry(panel, line.getName(), line.getIcon(), formatBattleLineHelpBody(line)));
             panel.add(Box.createRigidArea(new Dimension(0, 5)));
@@ -704,9 +1078,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel buildCombatWarPhasesSection() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         for (WarStagePhase phase : GameConstants.getWarStagePhases()) {
             panel.add(buildCombatConstantEntry(panel, phase.getName(), phase.getIcon(),
                     formatWarPhaseHelpBody(phase)));
@@ -716,13 +1088,10 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel buildCombatHexDefenseSection() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         JLabel intro = new JLabel(tutorialHtml(LanguageStrings.get(LanguageStrings.HELP_COMBAT_HEX_DEFENSE_INTRO)));
         styleTutorialLabel(intro);
         intro.setBorder(new EmptyBorder(0, 0, 8, 0));
-        intro.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(intro);
         for (AntRole role : GameConstants.getHexDefenseOnlyRoles()) {
             panel.add(buildCombatConstantEntry(panel, role.getName(), role.getIcon(),
@@ -733,13 +1102,10 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel buildCombatReinforcementSection() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         JLabel body = new JLabel(tutorialHtml(LanguageStrings.get(LanguageStrings.HELP_COMBAT_REINFORCEMENT_BODY)));
         styleTutorialLabel(body);
         body.setBorder(new EmptyBorder(0, 0, 8, 0));
-        body.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(body);
         panel.add(buildCombatConstantEntry(panel, GameConstants.ROLE_CARRIER.getName(), GameConstants.ROLE_CARRIER.getIcon(),
                 LanguageStrings.get(LanguageStrings.HELP_COMBAT_CARRIER_DESC)));
@@ -756,9 +1122,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel buildCombatWarStandingSection() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         for (WarStanding standing : GameConstants.getWarStandings()) {
             panel.add(buildCombatConstantEntry(panel, standing.getName(), standing.getIcon(),
                     formatWarStandingHelpBody(standing)));
@@ -768,9 +1132,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel buildCombatUnitStatsSection() {
-        JPanel content = new JPanel();
-        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
-        content.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel content = new VerticalScrollPanel(0);
         content.add(buildCombatConstantEntry(content,
                 LanguageStrings.get(LanguageStrings.UNIT_STAT_ATTACK),
                 GameConstants.ICON_ATTACK,
@@ -900,10 +1262,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JComponent createBugsPanel() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JPanel panel = new VerticalScrollPanel();
 
         JPanel header = new JPanel(new BorderLayout());
         header.setBackground(AssetStyles.BACKGROUND_COLOR);
@@ -921,16 +1280,26 @@ public class HelpPanel extends JPanel {
         panel.add(Box.createRigidArea(new Dimension(0, 10)));
 
         for (Species type : GameConstants.getCritterSpecies()) {
+            boolean discovered = isDiscovered(Category.CRITTER_SPECIES, type.getId());
+            String desc = bugDescription(type);
+            if (!passesFilter(discovered, type.getName() + " " + type.getScientificName() + " " + desc)) {
+                continue;
+            }
+            if (!discovered) {
+                panel.add(buildObscuredEntryCard(panel, LanguageStrings.HELP_HINT_CRITTER));
+                panel.add(Box.createRigidArea(new Dimension(0, 5)));
+                continue;
+            }
+
             JPanel entry = new JPanel(new BorderLayout(10, 0));
             entry.setBackground(AssetStyles.BACKGROUND_COLOR);
             entry.setBorder(BorderFactory.createTitledBorder(AssetStyles.PANEL_BORDER, type.getName(),
                 javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION,
                 javax.swing.border.TitledBorder.DEFAULT_POSITION,
                 AssetStyles.FONT_BOLD, AssetStyles.FONT_COLOR_HEADER));
+            entry.setAlignmentX(Component.LEFT_ALIGNMENT);
 
             entry.add(HelpAnimatedSpriteLabel.forCritter(type), BorderLayout.WEST);
-
-            String desc = bugDescription(type);
 
             String info = helpHtml("width:350px;font-size:11pt;",
                     "<b>" + LanguageStrings.get(LanguageStrings.HELP_SPECIES_SCIENTIFIC) + "</b> <i>" + type.getScientificName()
@@ -945,9 +1314,7 @@ public class HelpPanel extends JPanel {
             panel.add(Box.createRigidArea(new Dimension(0, 5)));
         }
 
-        JScrollPane scrollPane = new JScrollPane(panel);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        return scrollPane;
+        return createVerticalScrollPane(panel);
     }
 
     private static String bugDescription(Species type) {
@@ -992,31 +1359,49 @@ public class HelpPanel extends JPanel {
     }
 
     private JComponent createAntRolesPanel() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JPanel panel = new VerticalScrollPanel();
 
         List<AntRole> roles = new ArrayList<>(GameConstants.getAntRoles());
-        Collections.sort(roles, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        roles.sort((a, b) -> {
+            boolean da = isDiscovered(Category.ANT_ROLE, a.getId());
+            boolean db = isDiscovered(Category.ANT_ROLE, b.getId());
+            if (da != db) {
+                return da ? -1 : 1;
+            }
+            if (da) {
+                return a.getName().compareToIgnoreCase(b.getName());
+            }
+            return Integer.compare(a.getId(), b.getId());
+        });
 
         for (AntRole role : roles) {
+            boolean discovered = isDiscovered(Category.ANT_ROLE, role.getId());
+            AntClass antType = role.getAntClass();
+            String desc = LanguageStrings.get(roleDescriptionKey(role));
+            String typeLine = antType != null
+                    ? LanguageStrings.format(LanguageStrings.HELP_ROLE_ANT_TYPE, antType.getName())
+                    : "";
+            if (!passesFilter(discovered, role.getName() + " " + typeLine + " " + desc)) {
+                continue;
+            }
+            if (!discovered) {
+                panel.add(buildObscuredEntryCard(panel, LanguageStrings.HELP_HINT_ANT_ROLE));
+                panel.add(Box.createRigidArea(new Dimension(0, 5)));
+                continue;
+            }
+
             JPanel entry = new JPanel(new BorderLayout(10, 0));
             entry.setBackground(AssetStyles.BACKGROUND_COLOR);
             entry.setBorder(BorderFactory.createTitledBorder(AssetStyles.PANEL_BORDER, role.getName(),
                 javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION,
                 javax.swing.border.TitledBorder.DEFAULT_POSITION,
                 AssetStyles.FONT_BOLD, AssetStyles.FONT_COLOR_HEADER));
+            entry.setAlignmentX(Component.LEFT_ALIGNMENT);
 
             JLabel icon = new JLabel(role.getIcon());
             icon.setBorder(new EmptyBorder(5, 5, 5, 5));
             entry.add(icon, BorderLayout.WEST);
 
-            AntClass antType = role.getAntClass();
-            String typeLine = antType != null
-                    ? LanguageStrings.format(LanguageStrings.HELP_ROLE_ANT_TYPE, antType.getName())
-                    : "";
-            String desc = LanguageStrings.get(roleDescriptionKey(role));
             String body = helpHtml("width:350px;font-size:11pt;",
                     (typeLine.isEmpty() ? "" : "<b>" + typeLine + "</b><br><br>") + desc);
 
@@ -1030,16 +1415,11 @@ public class HelpPanel extends JPanel {
             panel.add(Box.createRigidArea(new Dimension(0, 5)));
         }
 
-        JScrollPane scrollPane = new JScrollPane(panel);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        return scrollPane;
+        return createVerticalScrollPane(panel);
     }
 
     private JComponent createEmpirePanel() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JPanel panel = new VerticalScrollPanel();
 
         panel.add(wrapEmpireSection(LanguageStrings.HELP_EMPIRE_TRADE, createTradeMethodSection()));
         panel.add(Box.createRigidArea(new Dimension(0, 10)));
@@ -1055,18 +1435,33 @@ public class HelpPanel extends JPanel {
         panel.add(Box.createRigidArea(new Dimension(0, 10)));
         panel.add(wrapEmpireSection(LanguageStrings.HELP_EMPIRE_RANKS, createRanksSection()));
 
-        JScrollPane scrollPane = new JScrollPane(panel);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        return scrollPane;
+        return createVerticalScrollPane(panel);
     }
 
     private JPanel createRanksSection() {
-        JPanel list = new JPanel();
-        list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
-        list.setBackground(AssetStyles.BACKGROUND_COLOR);
-        list.setBorder(new EmptyBorder(8, 8, 8, 8));
+        JPanel list = new VerticalScrollPanel(8);
 
         for (Rank rank : GameConstants.getColonyRanks()) {
+            boolean discovered = isDiscovered(Category.RANK, rank.getId());
+            if (!passesFilter(discovered, rank.getName())) {
+                continue;
+            }
+            if (!discovered) {
+                JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+                row.setOpaque(false);
+                row.setAlignmentX(Component.LEFT_ALIGNMENT);
+                JLabel rankLabel = new JLabel(
+                        LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE),
+                        GameConstants.ICON_UNKNOWN,
+                        SwingConstants.LEFT);
+                rankLabel.setFont(AssetStyles.FONT_NORMAL);
+                rankLabel.setForeground(AssetStyles.FONT_COLOR);
+                rankLabel.setIconTextGap(8);
+                rankLabel.setToolTipText(LanguageStrings.get(LanguageStrings.HELP_HINT_RANK));
+                row.add(rankLabel);
+                list.add(row);
+                continue;
+            }
             Tier unlockedTier = GameConstants.getTierForRank(rank);
 
             JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
@@ -1155,9 +1550,25 @@ public class HelpPanel extends JPanel {
         grid.setBorder(new EmptyBorder(8, 8, 8, 8));
 
         for (TradeMethod method : GameConstants.getTradeMethods()) {
+            boolean discovered = isDiscovered(Category.TRADE_METHOD, method.getId());
             String descKey = method.getNameKey() + "_DESC";
+            String rawDesc = LanguageStrings.get(descKey);
+            if (!passesFilter(discovered, method.getName() + " " + rawDesc)) {
+                continue;
+            }
+            if (!discovered) {
+                String info = helpHtml("width:420px;font-size:11pt;",
+                        "<b>" + LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE) + "</b><br>"
+                                + LanguageStrings.get(LanguageStrings.HELP_HINT_TRADE_METHOD));
+                JLabel row = new JLabel(info, GameConstants.ICON_UNKNOWN, SwingConstants.LEFT);
+                row.setFont(AssetStyles.FONT_NORMAL);
+                row.setForeground(AssetStyles.FONT_COLOR);
+                row.setIconTextGap(10);
+                grid.add(row);
+                continue;
+            }
             String info = helpHtml("width:420px;font-size:11pt;",
-                    "<b>" + method.getName() + "</b><br>" + LanguageStrings.get(descKey));
+                    "<b>" + method.getName() + "</b><br>" + rawDesc);
             JLabel row = new JLabel(info, method.getIcon(), SwingConstants.LEFT);
             row.setFont(AssetStyles.FONT_NORMAL);
             row.setForeground(AssetStyles.FONT_COLOR);
@@ -1168,10 +1579,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel createLoyaltySection() {
-        JPanel list = new JPanel();
-        list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
-        list.setBackground(AssetStyles.BACKGROUND_COLOR);
-        list.setBorder(new EmptyBorder(8, 8, 8, 8));
+        JPanel list = new VerticalScrollPanel(8);
 
         for (ColonyLoyalty loyalty : GameConstants.getColonyLoyalties()) {
             String label = loyalty.getName() + String.format(
@@ -1192,10 +1600,27 @@ public class HelpPanel extends JPanel {
         list.add(Box.createRigidArea(new Dimension(0, 4)));
 
         for (ColonyLoyaltyModifier modifier : GameConstants.getColonyLoyaltyModifiers()) {
+            boolean discovered = isDiscovered(Category.LOYALTY_MODIFIER, modifier.getId());
             String line = String.format(
                     LanguageStrings.get(LanguageStrings.LOYALTY_MODIFIER_LINE),
                     modifier.getName(),
                     modifier.getLoyaltyDelta());
+            if (!passesFilter(discovered, line)) {
+                continue;
+            }
+            if (!discovered) {
+                JLabel item = new JLabel(
+                        LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE),
+                        GameConstants.ICON_UNKNOWN,
+                        SwingConstants.LEFT);
+                item.setFont(AssetStyles.FONT_NORMAL);
+                item.setForeground(AssetStyles.FONT_COLOR);
+                item.setIconTextGap(8);
+                item.setToolTipText(LanguageStrings.get(LanguageStrings.HELP_HINT_LOYALTY_MODIFIER));
+                item.setAlignmentX(Component.LEFT_ALIGNMENT);
+                list.add(item);
+                continue;
+            }
             JLabel item = new JLabel(line, GameConstants.ICON_STAT_LOYALTY, SwingConstants.LEFT);
             item.setFont(AssetStyles.FONT_NORMAL);
             item.setForeground(AssetStyles.FONT_COLOR);
@@ -1240,10 +1665,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel createReputationSection() {
-        JPanel list = new JPanel();
-        list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
-        list.setBackground(AssetStyles.BACKGROUND_COLOR);
-        list.setBorder(new EmptyBorder(8, 8, 8, 8));
+        JPanel list = new VerticalScrollPanel(8);
 
         for (DiplomaticReputation reputation : GameConstants.getDiplomaticReputations()) {
             String label = reputation.getName() + String.format(
@@ -1273,9 +1695,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel createSeasonListPanel(String title, List<Season> constants) {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         
         JLabel titleLabel = new JLabel("<html><b>" + title + "</b></html>");
         titleLabel.setFont(AssetStyles.FONT_BOLD);
@@ -1292,9 +1712,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel createWeatherListPanel(String title, List<Weather> constants) {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         
         JLabel titleLabel = new JLabel("<html><b>" + title + "</b></html>");
         titleLabel.setFont(AssetStyles.FONT_BOLD);
@@ -1302,18 +1720,25 @@ public class HelpPanel extends JPanel {
         panel.add(titleLabel);
         
         for (Weather constant : constants) {
-            JLabel item = new JLabel(constant.getName(), constant.getIcon(), SwingConstants.LEFT);
+            boolean discovered = isDiscovered(Category.WEATHER, constant.getId());
+            if (!passesFilter(discovered, constant.getName())) {
+                continue;
+            }
+            String text = discovered ? constant.getName() : LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE);
+            ImageIcon icon = discovered ? constant.getIcon() : GameConstants.ICON_UNKNOWN;
+            JLabel item = new JLabel(text, icon, SwingConstants.LEFT);
             item.setFont(AssetStyles.FONT_NORMAL);
             item.setForeground(AssetStyles.FONT_COLOR);
+            if (!discovered) {
+                item.setToolTipText(LanguageStrings.get(LanguageStrings.HELP_HINT_WEATHER));
+            }
             panel.add(item);
         }
         return panel;
     }
 
     private JPanel createTimeOfDayListPanel(String title, List<TimeOfDay> constants) {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         
         JLabel titleLabel = new JLabel("<html><b>" + title + "</b></html>");
         titleLabel.setFont(AssetStyles.FONT_BOLD);
@@ -1330,9 +1755,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel createMoonPhaseListPanel(String title, List<MoonPhase> constants) {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         
         JLabel titleLabel = new JLabel("<html><b>" + title + "</b></html>");
         titleLabel.setFont(AssetStyles.FONT_BOLD);
@@ -1349,9 +1772,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel createTemperatureListPanel(String title, List<Temperature> constants) {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         
         JLabel titleLabel = new JLabel("<html><b>" + title + "</b></html>");
         titleLabel.setFont(AssetStyles.FONT_BOLD);
@@ -1368,9 +1789,7 @@ public class HelpPanel extends JPanel {
     }
 
     private JPanel createHumidityListPanel(String title, List<Humidity> constants) {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JPanel panel = new VerticalScrollPanel(0);
         
         JLabel titleLabel = new JLabel("<html><b>" + title + "</b></html>");
         titleLabel.setFont(AssetStyles.FONT_BOLD);
@@ -1402,13 +1821,9 @@ public class HelpPanel extends JPanel {
     }
 
     private JComponent createWorldPanel() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JPanel panel = new VerticalScrollPanel();
 
-        JPanel resourcesPanel = new JPanel();
-        resourcesPanel.setLayout(new BoxLayout(resourcesPanel, BoxLayout.Y_AXIS));
+        JPanel resourcesPanel = new JPanel(new BorderLayout());
         resourcesPanel.setBackground(AssetStyles.BACKGROUND_COLOR);
         resourcesPanel.setBorder(BorderFactory.createTitledBorder(AssetStyles.PANEL_BORDER, LanguageStrings.get("PANEL_RESOURCES"), 
                 javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, 
@@ -1416,7 +1831,14 @@ public class HelpPanel extends JPanel {
                 AssetStyles.FONT_BOLD, AssetStyles.FONT_COLOR_HEADER));
 
         List<ResourceType> resourceList = GameConstants.getResources();
-        int n = resourceList.size();
+        List<ResourceType> visibleResources = new ArrayList<>();
+        for (ResourceType res : resourceList) {
+            boolean discovered = isDiscovered(Category.RESOURCE, res.getId());
+            if (passesFilter(discovered, res.getName())) {
+                visibleResources.add(res);
+            }
+        }
+        int n = visibleResources.size();
 
         JPanel grid = new JPanel(new GridBagLayout());
         grid.setBackground(AssetStyles.BACKGROUND_COLOR);
@@ -1424,48 +1846,61 @@ public class HelpPanel extends JPanel {
         gc.insets = new Insets(4, 8, 4, 8);
         gc.anchor = GridBagConstraints.CENTER;
 
-        gc.gridx = 0;
-        gc.gridy = 0;
-        gc.weightx = 0;
-        JPanel corner = new JPanel();
-        corner.setBackground(AssetStyles.BACKGROUND_COLOR);
-        grid.add(corner, gc);
-
-        for (int i = 0; i < n; i++) {
-            ResourceType res = resourceList.get(i);
-            gc.gridx = i + 1;
-            gc.gridy = 0;
-            gc.weightx = 1.0 / Math.max(1, n);
-            gc.anchor = GridBagConstraints.WEST;
-            JLabel hdr = new JLabel(res.getName(), res.getIcon(), SwingConstants.LEFT);
-            hdr.setFont(AssetStyles.FONT_NORMAL);
-            hdr.setForeground(AssetStyles.FONT_COLOR);
-            grid.add(hdr, gc);
-        }
-        gc.anchor = GridBagConstraints.CENTER;
-
-        String[] sizeKeys = {
-                LanguageStrings.HELP_RESOURCE_SOURCE_SMALL,
-                LanguageStrings.HELP_RESOURCE_SOURCE_MEDIUM,
-                LanguageStrings.HELP_RESOURCE_SOURCE_BIG,
-                LanguageStrings.HELP_RESOURCE_SOURCE_HUGE
-        };
-        for (int r = 0; r < 4; r++) {
+        if (n > 0) {
             gc.gridx = 0;
-            gc.gridy = r + 1;
+            gc.gridy = 0;
             gc.weightx = 0;
-            gc.anchor = GridBagConstraints.EAST;
-            JLabel sizeLabel = new JLabel(LanguageStrings.get(sizeKeys[r]));
-            sizeLabel.setFont(AssetStyles.FONT_SMALL);
-            sizeLabel.setForeground(AssetStyles.FONT_COLOR);
-            grid.add(sizeLabel, gc);
-            gc.anchor = GridBagConstraints.CENTER;
+            JPanel corner = new JPanel();
+            corner.setBackground(AssetStyles.BACKGROUND_COLOR);
+            grid.add(corner, gc);
+
             for (int i = 0; i < n; i++) {
-                ResourceType res = resourceList.get(i);
+                ResourceType res = visibleResources.get(i);
+                boolean discovered = isDiscovered(Category.RESOURCE, res.getId());
                 gc.gridx = i + 1;
+                gc.gridy = 0;
                 gc.weightx = 1.0 / Math.max(1, n);
-                ImageIcon sp = sourceSpriteTier(res, r);
-                grid.add(new JLabel(sp), gc);
+                gc.anchor = GridBagConstraints.WEST;
+                String resName = discovered ? res.getName() : LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE);
+                ImageIcon resIcon = discovered ? res.getIcon() : GameConstants.ICON_UNKNOWN;
+                JLabel hdr = new JLabel(resName, resIcon, SwingConstants.LEFT);
+                hdr.setFont(AssetStyles.FONT_NORMAL);
+                hdr.setForeground(AssetStyles.FONT_COLOR);
+                if (!discovered) {
+                    hdr.setToolTipText(LanguageStrings.get(LanguageStrings.HELP_HINT_RESOURCE));
+                }
+                grid.add(hdr, gc);
+            }
+            gc.anchor = GridBagConstraints.CENTER;
+
+            String[] sizeKeys = {
+                    LanguageStrings.HELP_RESOURCE_SOURCE_SMALL,
+                    LanguageStrings.HELP_RESOURCE_SOURCE_MEDIUM,
+                    LanguageStrings.HELP_RESOURCE_SOURCE_BIG,
+                    LanguageStrings.HELP_RESOURCE_SOURCE_HUGE
+            };
+            for (int r = 0; r < 4; r++) {
+                gc.gridx = 0;
+                gc.gridy = r + 1;
+                gc.weightx = 0;
+                gc.anchor = GridBagConstraints.EAST;
+                JLabel sizeLabel = new JLabel(LanguageStrings.get(sizeKeys[r]));
+                sizeLabel.setFont(AssetStyles.FONT_SMALL);
+                sizeLabel.setForeground(AssetStyles.FONT_COLOR);
+                grid.add(sizeLabel, gc);
+                gc.anchor = GridBagConstraints.CENTER;
+                for (int i = 0; i < n; i++) {
+                    ResourceType res = visibleResources.get(i);
+                    boolean discovered = isDiscovered(Category.RESOURCE, res.getId());
+                    gc.gridx = i + 1;
+                    gc.weightx = 1.0 / Math.max(1, n);
+                    ImageIcon sp = discovered ? sourceSpriteTier(res, r) : GameConstants.ICON_UNKNOWN;
+                    JLabel spLabel = new JLabel(sp);
+                    if (!discovered) {
+                        spLabel.setToolTipText(LanguageStrings.get(LanguageStrings.HELP_HINT_RESOURCE));
+                    }
+                    grid.add(spLabel, gc);
+                }
             }
         }
 
@@ -1481,20 +1916,34 @@ public class HelpPanel extends JPanel {
                 AssetStyles.FONT_BOLD, AssetStyles.FONT_COLOR_HEADER));
         
         for (Biome b : GameConstants.getBiomes()) {
-            String heightRange = b.getMinElevation() == b.getMaxElevation()
-                    ? String.valueOf(b.getMinElevation())
-                    : b.getMinElevation() + "-" + b.getMaxElevation();
-            String bInfo = helpHtml("width:120px;",
-                    "<b>" + b.getName() + "</b><br>"
-                            + LanguageStrings.get(LanguageStrings.HELP_BIOME_TEMP) + b.getTemperature() + "°C<br>"
-                            + LanguageStrings.get(LanguageStrings.HELP_BIOME_HUMID) + b.isIsHumid() + "/5<br>"
-                            + LanguageStrings.get(LanguageStrings.HELP_BIOME_HEIGHT) + heightRange + "<br>"
-                            + LanguageStrings.get("RESOURCE_PLANT") + ": " + b.getPlantAbundance() + "x<br>"
-                            + LanguageStrings.get("RESOURCE_MEAT") + ": " + b.getAnimalAbundance() + "x<br>"
-                            + LanguageStrings.get("RESOURCE_ROCK") + ": " + b.getMineralAbundance() + "x<br>"
-                            + LanguageStrings.get("RESOURCE_FUNGI") + ": " + b.getMushroomAbundance() + "x<br>"
-                            + LanguageStrings.get("RESOURCE_RESIN") + ": " + b.getResinAbundance() + "x");
-            JLabel bLabel = new JLabel(bInfo, b.getIcon(), SwingConstants.LEFT);
+            boolean discovered = isDiscovered(Category.BIOME, b.getId());
+            if (!passesFilter(discovered, b.getName())) {
+                continue;
+            }
+            String bInfo;
+            ImageIcon bIcon;
+            if (discovered) {
+                String heightRange = b.getMinElevation() == b.getMaxElevation()
+                        ? String.valueOf(b.getMinElevation())
+                        : b.getMinElevation() + "-" + b.getMaxElevation();
+                bInfo = helpHtml("width:120px;",
+                        "<b>" + b.getName() + "</b><br>"
+                                + LanguageStrings.get(LanguageStrings.HELP_BIOME_TEMP) + b.getTemperature() + "°C<br>"
+                                + LanguageStrings.get(LanguageStrings.HELP_BIOME_HUMID) + b.isIsHumid() + "/5<br>"
+                                + LanguageStrings.get(LanguageStrings.HELP_BIOME_HEIGHT) + heightRange + "<br>"
+                                + LanguageStrings.get("RESOURCE_PLANT") + ": " + b.getPlantAbundance() + "x<br>"
+                                + LanguageStrings.get("RESOURCE_MEAT") + ": " + b.getAnimalAbundance() + "x<br>"
+                                + LanguageStrings.get("RESOURCE_ROCK") + ": " + b.getMineralAbundance() + "x<br>"
+                                + LanguageStrings.get("RESOURCE_FUNGI") + ": " + b.getMushroomAbundance() + "x<br>"
+                                + LanguageStrings.get("RESOURCE_RESIN") + ": " + b.getResinAbundance() + "x");
+                bIcon = b.getIcon();
+            } else {
+                bInfo = helpHtml("width:120px;",
+                        "<b>" + LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE) + "</b><br>"
+                                + LanguageStrings.get(LanguageStrings.HELP_HINT_BIOME));
+                bIcon = GameConstants.ICON_UNKNOWN;
+            }
+            JLabel bLabel = new JLabel(bInfo, bIcon, SwingConstants.LEFT);
             bLabel.setFont(AssetStyles.FONT_SMALL);
             bLabel.setForeground(AssetStyles.FONT_COLOR);
             biomesPanel.add(bLabel);
@@ -1536,9 +1985,22 @@ public class HelpPanel extends JPanel {
         JPanel disastersGrid = new JPanel(new GridLayout(0, 2, 10, 8));
         disastersGrid.setBackground(AssetStyles.BACKGROUND_COLOR);
         for (DisasterType d : GameConstants.getDisasterTypes()) {
-            String dInfo = helpHtml("width:240px;",
-                    "<b>" + d.getName() + "</b><br>" + d.getDescription());
-            ImageIcon dIcon = d.getIcon() != GameConstants.ICON_UNKNOWN ? d.getIcon() : null;
+            boolean discovered = isDiscovered(Category.DISASTER, d.getId());
+            if (!passesFilter(discovered, d.getName() + " " + d.getDescription())) {
+                continue;
+            }
+            String dInfo;
+            ImageIcon dIcon;
+            if (discovered) {
+                dInfo = helpHtml("width:240px;",
+                        "<b>" + d.getName() + "</b><br>" + d.getDescription());
+                dIcon = d.getIcon() != GameConstants.ICON_UNKNOWN ? d.getIcon() : null;
+            } else {
+                dInfo = helpHtml("width:240px;",
+                        "<b>" + LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE) + "</b><br>"
+                                + LanguageStrings.get(LanguageStrings.HELP_HINT_DISASTER));
+                dIcon = GameConstants.ICON_UNKNOWN;
+            }
             JLabel dLabel = new JLabel(dInfo, dIcon, SwingConstants.LEFT);
             dLabel.setFont(AssetStyles.FONT_SMALL);
             dLabel.setForeground(AssetStyles.FONT_COLOR);
@@ -1547,21 +2009,15 @@ public class HelpPanel extends JPanel {
         disastersPanel.add(disastersGrid, BorderLayout.CENTER);
         panel.add(disastersPanel);
         
-        JScrollPane scrollPane = new JScrollPane(panel);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        return scrollPane;
+        return createVerticalScrollPane(panel);
     }
 
     private JComponent createUiControlsPanel() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JPanel panel = new VerticalScrollPanel();
 
         JLabel intro = new JLabel(tutorialHtml(LanguageStrings.get(LanguageStrings.HELP_UI_INTRO)));
         styleTutorialLabel(intro);
         intro.setBorder(new EmptyBorder(0, 0, 10, 0));
-        intro.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(intro);
 
         panel.add(createUiControlBarSection());
@@ -1572,9 +2028,7 @@ public class HelpPanel extends JPanel {
         panel.add(Box.createRigidArea(new Dimension(0, 10)));
         panel.add(createMapLayersSection());
 
-        JScrollPane scrollPane = new JScrollPane(panel);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        return scrollPane;
+        return createVerticalScrollPane(panel);
     }
 
     private JPanel createUiControlBarSection() {
@@ -1735,7 +2189,7 @@ public class HelpPanel extends JPanel {
     }
 
     private Colony resolveHelpColony() {
-        Engine engine = frame.getEngine();
+        Engine engine = resolveEngine();
         if (engine == null || engine.getWorld() == null || engine.getWorld().getActiveHex() == null) {
             return null;
         }
@@ -1743,14 +2197,18 @@ public class HelpPanel extends JPanel {
     }
 
     private JComponent createResearchTreeHelpPanel() {
-        Engine engine = frame.getEngine();
+        Engine engine = resolveEngine();
         ResearchTreePanel panel = new ResearchTreePanel(resolveHelpColony(), engine, null, true);
         panel.updateData();
         return panel;
     }
 
     private JComponent createBuildingTreeHelpPanel() {
-        BuildingTreePanel treePanel = new BuildingTreePanel(resolveHelpColony(), null, true);
+        BuildingTreePanel treePanel = new BuildingTreePanel(
+                resolveHelpColony(),
+                resolveEngine(),
+                null,
+                true);
         treePanel.updateData();
 
         JPanel wrapper = new JPanel(new BorderLayout());
@@ -1821,6 +2279,59 @@ public class HelpPanel extends JPanel {
         return Integer.MAX_VALUE;
     }
 
+    private boolean isDictionaryItemDiscovered(Constant c) {
+        if (c instanceof Synergy) {
+            return isDiscovered(Category.SYNERGY, c.getId());
+        }
+        if (c instanceof Upgrade) {
+            return isDiscovered(Category.UPGRADE, c.getId());
+        }
+        if (c instanceof Building) {
+            return isDiscovered(Category.BUILDING, c.getId());
+        }
+        if (c instanceof Assimilation) {
+            return isDiscovered(Category.ASSIMILATION, c.getId());
+        }
+        return true;
+    }
+
+    private static String dictionaryHintKey(Constant c) {
+        if (c instanceof Synergy) {
+            return LanguageStrings.HELP_HINT_SYNERGY;
+        }
+        if (c instanceof Upgrade) {
+            return LanguageStrings.HELP_HINT_UPGRADE;
+        }
+        if (c instanceof Building) {
+            return LanguageStrings.HELP_HINT_BUILDING;
+        }
+        if (c instanceof Assimilation) {
+            return LanguageStrings.HELP_HINT_ASSIMILATION;
+        }
+        return LanguageStrings.HELP_HINT_SYNERGY;
+    }
+
+    private static String dictionarySearchText(Constant c) {
+        if (c instanceof Synergy) {
+            Synergy s = (Synergy) c;
+            String reward = s.getReward() != null ? s.getReward().getFlavorName() : "";
+            return s.getName() + " " + s.getDescription() + " " + s.formatRequirementFlavorNames() + " " + reward;
+        }
+        if (c instanceof Upgrade) {
+            Upgrade u = (Upgrade) c;
+            return u.getDisplayName() + " " + u.getDescription();
+        }
+        if (c instanceof Building) {
+            Building b = (Building) c;
+            return b.getDisplayName() + " " + b.getDescription();
+        }
+        if (c instanceof Assimilation) {
+            Assimilation a = (Assimilation) c;
+            return a.getName() + " " + a.getDescription();
+        }
+        return displayName(c);
+    }
+
     private JComponent createDictionaryPanel(List<Constant> items, boolean showIcons) {
         JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
         splitPane.setBackground(AssetStyles.BACKGROUND_COLOR);
@@ -1837,6 +2348,14 @@ public class HelpPanel extends JPanel {
         
         List<Constant> sortedItems = new ArrayList<>(items);
         Collections.sort(sortedItems, (a, b) -> {
+            boolean da = isDictionaryItemDiscovered(a);
+            boolean db = isDictionaryItemDiscovered(b);
+            if (da != db) {
+                return da ? -1 : 1;
+            }
+            if (!da) {
+                return Integer.compare(a.getId(), b.getId());
+            }
             int byTier = Integer.compare(tierIdOf(a), tierIdOf(b));
             if (byTier != 0) {
                 return byTier;
@@ -1845,7 +2364,10 @@ public class HelpPanel extends JPanel {
         });
         
         for (Constant item : sortedItems) {
-            model.addElement(item);
+            boolean discovered = isDictionaryItemDiscovered(item);
+            if (passesFilter(discovered, dictionarySearchText(item))) {
+                model.addElement(item);
+            }
         }
         
         list.setModel(model);
@@ -1857,6 +2379,12 @@ public class HelpPanel extends JPanel {
                     return label;
                 }
                 Constant c = (Constant) value;
+                if (!isDictionaryItemDiscovered(c)) {
+                    label.setText(LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE));
+                    label.setIcon(showIcons ? GameConstants.ICON_UNKNOWN : null);
+                    label.setToolTipText(LanguageStrings.get(dictionaryHintKey(c)));
+                    return label;
+                }
                 label.setText(displayName(c));
                 ImageIcon tierIcon = tierIconOf(c);
                 if (showIcons && c.getIcon() != null) {
@@ -1908,6 +2436,13 @@ public class HelpPanel extends JPanel {
                     Constant selected = list.getSelectedValue();
                     if (selected == null) {
                         descriptionArea.setText(helpHtml("font-size:11pt;", LanguageStrings.get("HELP_SELECT_ITEM")));
+                        return;
+                    }
+                    if (!isDictionaryItemDiscovered(selected)) {
+                        String obscuredBody = "<b>" + LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE) + "</b><br><br>"
+                                + LanguageStrings.get(dictionaryHintKey(selected));
+                        descriptionArea.setText(helpHtml("font-size:11pt;width:250px;", obscuredBody));
+                        descriptionArea.setCaretPosition(0);
                         return;
                     }
                     
@@ -1968,126 +2503,163 @@ public class HelpPanel extends JPanel {
     }
 
     public static void showTutorialDialog(Component parent) {
+        showTutorialDialog(parent, null);
+    }
+
+    public static void showTutorialDialog(Component parent, Engine engine) {
         Window window = SwingUtilities.getWindowAncestor(parent);
         JDialog dialog = new JDialog(window, LanguageStrings.withAppDisplayName(LanguageStrings.HELP_TUTORIAL_TITLE), Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setLayout(new BorderLayout());
 
+        String[] pageTitleKeys = {
+                LanguageStrings.HELP_TUTORIAL_PAGE_STORY,
+                LanguageStrings.HELP_TUTORIAL_PAGE_SURVIVAL,
+                LanguageStrings.HELP_TUTORIAL_PAGE_THREATS,
+                LanguageStrings.HELP_TUTORIAL_PAGE_COMBAT_ABILITIES,
+                LanguageStrings.HELP_TUTORIAL_PAGE_DYNASTY,
+                LanguageStrings.HELP_TAB_HOTKEYS
+        };
+        String[] textContentKeys = {
+                LanguageStrings.HELP_WELCOME_STORY,
+                LanguageStrings.HELP_TUTORIAL_TIPS,
+                LanguageStrings.HELP_TUTORIAL_THREATS,
+                LanguageStrings.HELP_TUTORIAL_COMBAT_ABILITIES,
+                LanguageStrings.HELP_TUTORIAL_DYNASTY
+        };
+        Icon[] pageIcons = {
+                GameConstants.CLASS_QUEEN.getIcon(),
+                GameConstants.CLASS_WORKER.getIcon(),
+                GameConstants.ICON_ATTACK,
+                GameUnlocks.ABILITY_ABILITY.getIcon(),
+                GameUnlocks.ABILITY_DYNASTY.getIcon(),
+                GameConstants.ICON_SOCIAL_HELP
+        };
+        String[] pageHotkeys = {
+                "Z / Space",
+                "Q - T / P",
+                "H",
+                "C / Y / U",
+                "A / S / D / F / M",
+                "ESC / G"
+        };
+        final int MAX_PAGES = pageTitleKeys.length;
+
+        JPanel rootPanel = new JPanel(new BorderLayout());
+        rootPanel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        rootPanel.setBorder(TutorialSpotlightOverlay.createCardBorder());
+
+        JPanel headerPanel = new JPanel(new BorderLayout(8, 0));
+        headerPanel.setBackground(AssetStyles.BACKGROUND_SECONDARY);
+        headerPanel.setBorder(new EmptyBorder(10, 12, 10, 12));
+
+        JLabel iconLabel = new JLabel(pageIcons[0]);
+        headerPanel.add(iconLabel, BorderLayout.WEST);
+
+        JLabel pageTitleLabel = new JLabel(LanguageStrings.get(pageTitleKeys[0]));
+        pageTitleLabel.setFont(AssetStyles.FONT_TITLE);
+        pageTitleLabel.setForeground(AssetStyles.FONT_COLOR_HEADER);
+        headerPanel.add(pageTitleLabel, BorderLayout.CENTER);
+
+        JLabel stepLabel = new JLabel(LanguageStrings.format(LanguageStrings.HELP_TUTORIAL_STEP_FMT, 1, MAX_PAGES));
+        stepLabel.setFont(AssetStyles.FONT_BOLD);
+        stepLabel.setForeground(AssetStyles.FONT_COLOR);
+        headerPanel.add(stepLabel, BorderLayout.EAST);
+
+        JPanel centerWrapper = new JPanel(new BorderLayout(0, 8));
+        centerWrapper.setBackground(AssetStyles.BACKGROUND_COLOR);
+        centerWrapper.setBorder(new EmptyBorder(10, 14, 8, 14));
+
+        JPanel hotkeyPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        hotkeyPanel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        JLabel hotkeyBadgeLabel = TutorialSpotlightOverlay.createHotkeyBadgeLabel();
+        hotkeyPanel.add(hotkeyBadgeLabel);
+        centerWrapper.add(hotkeyPanel, BorderLayout.NORTH);
+
         JPanel cardPanel = new JPanel(new CardLayout());
         cardPanel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        
-        // --- Page 1: Story ---
-        String story = helpHtml("width:350px;font-size:12pt;", "<p>" + LanguageStrings.get("HELP_WELCOME_STORY") + "</p>");
-        JPanel page1 = new JPanel(new BorderLayout());
-        page1.setBackground(AssetStyles.BACKGROUND_COLOR);
-        page1.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
-        JLabel storyLabel = new JLabel(story);
-        storyLabel.setForeground(AssetStyles.FONT_COLOR);
-        page1.add(storyLabel, BorderLayout.CENTER);
+        cardPanel.setPreferredSize(new Dimension(540, 340));
 
-        // --- Page 2: Game Info ---
-        String gameInfo = helpHtml("width:350px;font-size:11pt;", "<p>" + LanguageStrings.get("HELP_TUTORIAL_TIPS") + "</p>");
-        JPanel page2 = new JPanel(new BorderLayout());
-        page2.setBackground(AssetStyles.BACKGROUND_COLOR);
-        page2.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
-        JLabel infoLabel = new JLabel(gameInfo);
-        infoLabel.setForeground(AssetStyles.FONT_COLOR);
-        page2.add(infoLabel, BorderLayout.CENTER);
-        
-        // --- Page 3: Threats & Mechanics ---
-        String threatInfo = helpHtml("width:350px;font-size:11pt;", "<p>" + LanguageStrings.get("HELP_TUTORIAL_THREATS") + "</p>");
-        JPanel page3 = new JPanel(new BorderLayout());
-        page3.setBackground(AssetStyles.BACKGROUND_COLOR);
-        page3.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
-        JLabel threatLabel = new JLabel(threatInfo);
-        threatLabel.setForeground(AssetStyles.FONT_COLOR);
-        page3.add(threatLabel, BorderLayout.CENTER);
+        for (int i = 0; i < textContentKeys.length; i++) {
+            JTextArea bodyArea = new JTextArea(LanguageStrings.get(textContentKeys[i]));
+            bodyArea.setFont(AssetStyles.FONT_NORMAL);
+            bodyArea.setForeground(AssetStyles.FONT_COLOR);
+            bodyArea.setBackground(AssetStyles.BACKGROUND_COLOR);
+            bodyArea.setWrapStyleWord(true);
+            bodyArea.setLineWrap(true);
+            bodyArea.setEditable(false);
+            bodyArea.setFocusable(false);
+            bodyArea.setBorder(new EmptyBorder(4, 4, 4, 4));
+            bodyArea.setCaretPosition(0);
 
-        // --- Page 4: Dynasty Management ---
-        String empireInfo = helpHtml("width:350px;font-size:11pt;", "<p>" + LanguageStrings.get("HELP_TUTORIAL_DYNASTY") + "</p>");
-        JPanel page4 = new JPanel(new BorderLayout());
-        page4.setBackground(AssetStyles.BACKGROUND_COLOR);
-        page4.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
-        JLabel empireLabel = new JLabel(empireInfo);
-        empireLabel.setForeground(AssetStyles.FONT_COLOR);
-        page4.add(empireLabel, BorderLayout.CENTER);
-
-        // --- Page 5: Hotkeys ---
-        JPanel hotkeyPanel = new JPanel(new GridLayout(0, 2, 10, 5)); 
-        hotkeyPanel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        hotkeyPanel.setBorder(BorderFactory.createTitledBorder(AssetStyles.PANEL_BORDER, LanguageStrings.get("HELP_TAB_HOTKEYS"),
-                javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION,
-                javax.swing.border.TitledBorder.DEFAULT_POSITION,
-                AssetStyles.FONT_BOLD, AssetStyles.FONT_COLOR_HEADER));
-
-        Object[][] keysData = {
-            {LanguageStrings.get("HOTKEY_PAUSE_LABEL"), "Spacebar"},
-            {LanguageStrings.get("HOTKEY_ESC_LABEL"), "ESC"},
-            {LanguageStrings.get("HOTKEY_VIEW_LABEL"), "Z"},
-            {LanguageStrings.get("HOTKEY_ROLES_LABEL"), "Q-T"},
-            {LanguageStrings.get("HOTKEY_UPGRADES_LABEL"), "Y-O"},
-            {LanguageStrings.get("HOTKEY_P_LABEL"), "P"},
-            {LanguageStrings.get("HOTKEY_ABILITIES_LABEL"), "C"},
-            {LanguageStrings.get("HOTKEY_H_LABEL"), "H"},
-            {LanguageStrings.get("HOTKEY_DYNASTY_LABEL"), "A / S / D / F"},
-            {LanguageStrings.get("HOTKEY_M_LABEL"), "M"},
-            {LanguageStrings.get("HOTKEY_X_LABEL"), "X"}
-        };
-        
-        for (Object[] row : keysData) {
-            JLabel k = new JLabel((String)row[0]);
-            k.setFont(AssetStyles.FONT_BOLD);
-            k.setForeground(AssetStyles.FONT_COLOR_HEADER);
-            hotkeyPanel.add(k);
-            
-            JLabel v = new JLabel((String)row[1]);
-            v.setFont(AssetStyles.FONT_NORMAL);
-            v.setForeground(AssetStyles.FONT_COLOR);
-            hotkeyPanel.add(v);
+            JScrollPane pageScroll = new JScrollPane(bodyArea);
+            pageScroll.setBorder(null);
+            pageScroll.setBackground(AssetStyles.BACKGROUND_COLOR);
+            pageScroll.getViewport().setBackground(AssetStyles.BACKGROUND_COLOR);
+            pageScroll.getVerticalScrollBar().setUnitIncrement(16);
+            pageScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+            cardPanel.add(pageScroll, String.valueOf(i));
         }
-        
-        hotkeyPanel.add(AssetStyles.createInternalSeparator()); hotkeyPanel.add(AssetStyles.createInternalSeparator());
-        
-        JPanel page5 = new JPanel(new BorderLayout());
-        page5.setBackground(AssetStyles.BACKGROUND_COLOR);
-        page5.setBorder(BorderFactory.createEmptyBorder(10, 20, 10, 20));
-        page5.add(hotkeyPanel, BorderLayout.CENTER);
 
-        cardPanel.add(page1, "0");
-        cardPanel.add(page2, "1");
-        cardPanel.add(page3, "2");
-        cardPanel.add(page4, "3");
-        cardPanel.add(page5, "4");
+        JScrollPane hotkeyScroll = new JScrollPane(buildHotkeysGridContent());
+        hotkeyScroll.setBorder(null);
+        hotkeyScroll.getVerticalScrollBar().setUnitIncrement(16);
+        hotkeyScroll.setBackground(AssetStyles.BACKGROUND_COLOR);
+        hotkeyScroll.getViewport().setBackground(AssetStyles.BACKGROUND_COLOR);
+        cardPanel.add(hotkeyScroll, String.valueOf(MAX_PAGES - 1));
 
-        // --- Buttons ---
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        centerWrapper.add(cardPanel, BorderLayout.CENTER);
+
+        JPanel footerPanel = new JPanel(new BorderLayout());
+        footerPanel.setBackground(AssetStyles.BACKGROUND_COLOR);
+        footerPanel.setBorder(new EmptyBorder(6, 12, 10, 12));
+
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         buttonPanel.setBackground(AssetStyles.BACKGROUND_COLOR);
-        
-        JButton skipBtn = new JButton(LanguageStrings.get("HELP_SKIP_TUTORIAL"));
-        JButton backBtn = new JButton("< " + LanguageStrings.get("UI_BACK"));
-        JButton nextBtn = new JButton(LanguageStrings.get("UI_NEXT") + " >");
-        JButton finishBtn = new JButton(LanguageStrings.get("UI_FINISH"));
-        
-        for (JButton btn : new JButton[]{skipBtn, backBtn, nextBtn, finishBtn}) {
+
+        JButton skipBtn = new JButton(LanguageStrings.get(LanguageStrings.HELP_SKIP_TUTORIAL));
+        JButton backBtn = new JButton("< " + LanguageStrings.get(LanguageStrings.UI_BACK));
+        JButton nextOrFinishBtn = new JButton(LanguageStrings.get(LanguageStrings.UI_NEXT) + " >");
+
+        for (JButton btn : new JButton[]{skipBtn, backBtn, nextOrFinishBtn}) {
             AssetStyles.styleButton(btn);
+            btn.setFocusable(false);
         }
 
         skipBtn.addActionListener(e -> dialog.dispose());
-        finishBtn.addActionListener(e -> dialog.dispose());
 
         final int[] currentPage = {0};
-        final int MAX_PAGES = 5;
 
         Runnable updateButtons = () -> {
-            backBtn.setEnabled(currentPage[0] > 0);
-            if (currentPage[0] == MAX_PAGES - 1) {
-                nextBtn.setVisible(false);
-                finishBtn.setVisible(true);
+            int idx = currentPage[0];
+            Icon icon = pageIcons[idx];
+            iconLabel.setIcon(icon);
+            iconLabel.setVisible(icon != null);
+            pageTitleLabel.setText(LanguageStrings.get(pageTitleKeys[idx]));
+            stepLabel.setText(LanguageStrings.format(LanguageStrings.HELP_TUTORIAL_STEP_FMT, idx + 1, MAX_PAGES));
+
+            String hotkey = pageHotkeys[idx];
+            if (hotkey != null && !hotkey.isBlank()) {
+                hotkeyBadgeLabel.setText(LanguageStrings.format(LanguageStrings.SPOTLIGHT_HOTKEY_FMT, hotkey));
+                hotkeyPanel.setVisible(true);
             } else {
-                nextBtn.setVisible(true);
-                finishBtn.setVisible(false);
+                hotkeyPanel.setVisible(false);
             }
+
+            backBtn.setEnabled(idx > 0);
+            nextOrFinishBtn.setText(idx == MAX_PAGES - 1
+                    ? LanguageStrings.get(LanguageStrings.UI_FINISH)
+                    : LanguageStrings.get(LanguageStrings.UI_NEXT) + " >");
             CardLayout cl = (CardLayout) cardPanel.getLayout();
-            cl.show(cardPanel, String.valueOf(currentPage[0]));
+            cl.show(cardPanel, String.valueOf(idx));
+        };
+
+        Runnable goNextOrFinish = () -> {
+            if (currentPage[0] < MAX_PAGES - 1) {
+                currentPage[0]++;
+                updateButtons.run();
+            } else {
+                dialog.dispose();
+            }
         };
 
         backBtn.addActionListener(e -> {
@@ -2097,23 +2669,56 @@ public class HelpPanel extends JPanel {
             }
         });
 
-        nextBtn.addActionListener(e -> {
-            if (currentPage[0] < MAX_PAGES - 1) {
-                currentPage[0]++;
-                updateButtons.run();
+        nextOrFinishBtn.addActionListener(e -> goNextOrFinish.run());
+
+        InputMap rootInput = dialog.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ActionMap rootActions = dialog.getRootPane().getActionMap();
+        rootInput.put(KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, 0), "tutorialNext");
+        rootActions.put("tutorialNext", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (currentPage[0] < MAX_PAGES - 1) {
+                    currentPage[0]++;
+                    updateButtons.run();
+                }
+            }
+        });
+        rootInput.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "tutorialContinue");
+        rootActions.put("tutorialContinue", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                goNextOrFinish.run();
+            }
+        });
+        rootInput.put(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, 0), "tutorialBack");
+        rootActions.put("tutorialBack", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (currentPage[0] > 0) {
+                    currentPage[0]--;
+                    updateButtons.run();
+                }
+            }
+        });
+        rootInput.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "tutorialClose");
+        rootActions.put("tutorialClose", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                dialog.dispose();
             }
         });
 
         buttonPanel.add(skipBtn);
-        buttonPanel.add(Box.createHorizontalStrut(20)); 
         buttonPanel.add(backBtn);
-        buttonPanel.add(nextBtn);
-        buttonPanel.add(finishBtn);
+        buttonPanel.add(nextOrFinishBtn);
+        footerPanel.add(buttonPanel, BorderLayout.CENTER);
 
         updateButtons.run();
 
-        dialog.add(cardPanel, BorderLayout.CENTER);
-        dialog.add(buttonPanel, BorderLayout.SOUTH);
+        rootPanel.add(headerPanel, BorderLayout.NORTH);
+        rootPanel.add(centerWrapper, BorderLayout.CENTER);
+        rootPanel.add(footerPanel, BorderLayout.SOUTH);
+        dialog.add(rootPanel, BorderLayout.CENTER);
         UiDialogUtils.show(dialog, parent);
     }
 
@@ -2175,6 +2780,22 @@ public class HelpPanel extends JPanel {
         UiDialogUtils.show(dialog, window != null ? window : parent);
     }
 
+    JTabbedPane getMainTabsForTest() {
+        return mainTabs;
+    }
+
+    String getDiscoveryProgressTextForTest() {
+        return discoveryProgressLabel.getText();
+    }
+
+    void setSearchTextForTest(String text) {
+        searchField.setText(text != null ? text : "");
+    }
+
+    void setFilterModeForTest(int mode) {
+        filterCombo.setSelectedIndex(mode);
+    }
+
     public static class HelpDialog extends ZeroDialog {
         private final HelpPanel helpPanel;
 
@@ -2187,10 +2808,53 @@ public class HelpPanel extends JPanel {
             helpPanel.ensureTabsContentCurrent();
 
             add(helpPanel, BorderLayout.CENTER);
+            registerCloseKey(KeyEvent.VK_G);
+        }
+
+        public void selectTab(int index) {
+            if (index >= 0 && index < helpPanel.mainTabs.getTabCount()) {
+                helpPanel.mainTabs.setSelectedIndex(index);
+            }
+        }
+
+        public void markDirty() {
+            helpPanel.markDirty();
+        }
+
+        public void refreshFromDiscoveryChange() {
+            helpPanel.markDirty();
+            helpPanel.ensureTabsContentCurrent();
+        }
+
+        @Override
+        public void showDialog() {
+            if (getOwner() != null && getOwner().isVisible()) {
+                setBounds(getOwner().getBounds());
+                setPreferredSize(getOwner().getSize());
+            }
+            refreshDialog();
+            normalizeSouthPanelButtons();
+            disableFocusTraversal(this);
+            if (getOwner() != null && getOwner().isVisible()) {
+                setBounds(getOwner().getBounds());
+            } else {
+                Dimension size = getPreferredSize();
+                if (size == null || size.width < AssetStyles.DEFAULT_DIALOG_SIZE.width) {
+                    size = AssetStyles.DEFAULT_DIALOG_SIZE;
+                }
+                setSize(size);
+                setLocationRelativeTo(null);
+            }
+            if (getOwner() instanceof MainFrame mainFrame) {
+                mainFrame.applyGameCursors(this);
+            }
+            setVisible(true);
         }
 
         @Override
         protected void refreshDialog() {
+            helpPanel.markDirty();
+            helpPanel.ensureTabsContentCurrent();
             helpPanel.refreshTranslations();
         }
 

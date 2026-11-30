@@ -83,6 +83,10 @@ public final class UiTheme {
         AssetStyles.TAB_SELECTED_BG = dark ? COLOR_DARK_GRAY : COLOR_ABSOLUTE_WHITE;
         AssetStyles.TAB_UNSELECTED_BG = dark ? COLOR_NEAR_BLACK : COLOR_VERY_LIGHT_GRAY;
         AssetStyles.MAP_HEX_INACTIVE_FADE = dark ? 0.25f : 0.4f;
+        AssetStyles.SPOTLIGHT_SCRIM_COLOR = dark ? new java.awt.Color(8, 10, 14, 185) : new java.awt.Color(32, 36, 42, 165);
+        AssetStyles.SPOTLIGHT_RING_COLOR = dark ? COLOR_LIGHT_BLUE : new java.awt.Color(235, 175, 45);
+        AssetStyles.SPOTLIGHT_HALO_COLOR = dark ? new java.awt.Color(100, 170, 255, 90) : new java.awt.Color(235, 175, 45, 95);
+        AssetStyles.SPOTLIGHT_BADGE_BG = dark ? COLOR_DARK_GRAY : COLOR_LIGHTER_GRAY;
     }
 
     public static JSeparator createInternalSeparator() {

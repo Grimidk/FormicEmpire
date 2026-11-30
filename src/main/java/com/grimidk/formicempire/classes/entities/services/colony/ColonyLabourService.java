@@ -491,6 +491,7 @@ public class ColonyLabourService {
         Collections.shuffle(neighbors);
         
         int satellitesSpawned = 0;
+        Hex firstSpawnedHex = null;
         ColonyStarterService starter = ColonyStarterService.shared();
         
         for (Hex neighbor : neighbors) {
@@ -514,7 +515,9 @@ public class ColonyLabourService {
                 else if (integrity <= 80) failureChance = 0.05;
 
                 if (GameRandom.nextDouble() < failureChance) {
-                    colony.logEvent(ColonyLogPrefixes.FAILURE + " " + LanguageStrings.get(LanguageStrings.LOG_FAILURE_SATELLITE));
+                    if (colony.isPlayerLoggingTarget()) {
+                        colony.logEvent(ColonyLogPrefixes.FAILURE + " " + LanguageStrings.get(LanguageStrings.LOG_FAILURE_SATELLITE));
+                    }
                     continue;
                 }
 
@@ -560,6 +563,9 @@ public class ColonyLabourService {
                 }
 
                 satellitesSpawned++;
+                if (firstSpawnedHex == null) {
+                    firstSpawnedHex = neighbor;
+                }
                 if (world != null && dynasty != null) {
                     world.getHistoryService().record(WorldHistoryEventType.COLONY_FOUNDED,
                             LanguageStrings.HISTORY_COLONY_FOUNDED_FMT,
@@ -567,16 +573,19 @@ public class ColonyLabourService {
                             WorldHistoryEvent.colonyArg(satellite.getId()),
                             WorldHistoryEvent.dynastyArg(dynasty.getId()));
                 }
-                colony.logEvent(ColonyLogPrefixes.INFO + " "
-                    + String.format(LanguageStrings.get(LanguageStrings.LOG_SATELLITE_AT_FMT), neighbor.getQ(), neighbor.getR()));
             }
         }
         
-        if (satellitesSpawned > 0) {
-            colony.logEvent(ColonyLogPrefixes.INFO + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_SATELLITES_ESTABLISHED_FMT), satellitesSpawned));
-        } else {
-            colony.logEvent(ColonyLogPrefixes.INFO + " " + LanguageStrings.get(LanguageStrings.LOG_SPREADING_FAILED));
+        if (colony.isPlayerLoggingTarget()) {
+            if (satellitesSpawned == 1 && firstSpawnedHex != null) {
+                colony.logEvent(ColonyLogPrefixes.INFO + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_SATELLITE_AT_FMT, firstSpawnedHex.getQ(), firstSpawnedHex.getR()));
+            } else if (satellitesSpawned > 1) {
+                colony.logEvent(ColonyLogPrefixes.INFO + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_SATELLITES_ESTABLISHED_FMT, satellitesSpawned));
+            } else if (satellitesSpawned == 0) {
+                colony.logEvent(ColonyLogPrefixes.INFO + " " + LanguageStrings.get(LanguageStrings.LOG_SPREADING_FAILED));
+            }
         }
     }
 
@@ -1113,9 +1122,14 @@ public class ColonyLabourService {
             colony.getResourceService().addResource(colony, GameConstants.RESOURCE_FUNGI, foodGain);
         }
         
-        if (actualToCompost > 0) {
-            colony.logEvent(ColonyLogPrefixes.COMPOST + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_COMPOST_RECYCLED_FMT), actualToCompost));
+        if (actualToCompost > 0 && colony.isPlayerLoggingTarget()) {
+            String msg = ColonyLogPrefixes.COMPOST + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_COMPOST_RECYCLED_FMT, actualToCompost);
+            if (actualToCompost >= 100) {
+                colony.logEvent(msg);
+            } else {
+                colony.logHistoryOnly(msg);
+            }
         }
     }
 

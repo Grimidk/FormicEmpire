@@ -4,10 +4,10 @@ To Fix (By decreasing priority):
 	Game Breaking:
 		(none right now)
 	High:
-		Hunts to battle sim
-	Mid:
 		(none right now)
-	Low:
+	Mid:
+		is savanah in the game? have earhly biomes and upgrade earth map
+	Low:plea
 		(none right now)
 	Important not Urgent:
 		look into rust refactor
@@ -83,8 +83,6 @@ To Feature (to be done in priority order by blocks):
 Needed for launch (v1.0) (Launch Version):
 	Priority:
 		rework popups and dialogs to not be different windows and make mainframe borderless (setting default)
-		rework tutorial and help menus to clearer and obscure unlocks in menus, disable tutorial option and cheat code to unboscure all
-		rework abilities and alerts (click to go) and triggers to be cleaner and logs less repetitive
 		rework ai so it its even smarter and progressed almost always, adapts and takes advantage of all features
 
 	Everything else :
@@ -101,9 +99,9 @@ Needed for launch (v1.0) (Launch Version):
 			Mammals (Rats, Possum, Anteater)
 			Zombie ant colonies (Cordiceps)
 			uncolonizable terrain with boss enemies (system; non-ant assimilation reward, unique bosses)
+			non-ant assimilation ( Winged workers (Bees), Spiked larvae, Chemical throwing (Bombardier), Chirping (Grass hopper), Diving, Mineralized exoskeletons and dense armor (diabolical ironclad beetles), Rock mining, Bioluminescence (Fireflies), Static electricity generation, Pollination (Flies) )
 		rethink hatching to other types taking more time so its balanced to not just spam a type (and class methamorphosis diagram)
 		reserve ants to ant exauhstion and punishing 100% worker capacity
-		non-ant assimilation ( Winged workers (Bees), Spiked larvae, Chemical throwing (Bombardier), Chirping (Grass hopper), Diving, Mineralized exoskeletons and dense armor (diabolical ironclad beetles), Rock mining, Bioluminescence (Fireflies), Static electricity generation, Pollination (Flies) )
 		revamp story and lore and maybe intro screen
 		more hive rooms, specially more twisty (research room after royal chamber, barrack room before royal chamber)
 		rework completely in-room sprites (overlay disabled in GameAreaPanel for now, can turn off in settings)

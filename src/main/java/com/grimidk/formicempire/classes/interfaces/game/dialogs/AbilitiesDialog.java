@@ -6,6 +6,8 @@ import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyLabourService;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
@@ -22,38 +24,49 @@ import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Semaphore;
+import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 
 public class AbilitiesDialog extends ZeroDialog {
 
-    private static final int ACTION_PANEL_WIDTH = 130;
+    private static final int ACTION_PANEL_WIDTH = 155;
 
     private final Colony colony;
     private final JPanel listPanel;
     private final JLabel researchPointsLabel;
+    private final JLabel syrupStockLabel;
+    private final JLabel proteinStockLabel;
 
     @FunctionalInterface
     private interface TriggerSync {
         void sync();
     }
 
-    private record AbilityRow(JPanel panel, JButton button, JLabel costLabel) {}
+    private record AbilityRow(JPanel panel, JButton button, JLabel costLabel, JLabel statusLabel) {}
 
     private final List<TriggerSync> triggerSyncs = new ArrayList<>();
+    private final List<AbilityRow> abilityRows = new ArrayList<>();
 
     public AbilitiesDialog(JFrame owner, Colony colony) {
         super(owner, LanguageStrings.DIALOG_ABILITIES_TITLE, AssetStyles.DEFAULT_DIALOG_SIZE);
         this.colony = colony;
 
-        JPanel northPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JPanel northPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 4));
         northPanel.setBackground(AssetStyles.UI_BG_SECONDARY);
         northPanel.setBorder(new EmptyBorder(5, 5, 5, 5));
-        researchPointsLabel = new JLabel();
-        researchPointsLabel.setFont(AssetStyles.FONT_BOLD);
-        researchPointsLabel.setForeground(AssetStyles.TEXT_HEADER);
-        researchPointsLabel.setIcon(GameConstants.ICON_RESEARCH);
-        researchPointsLabel.setIconTextGap(6);
-        researchPointsLabel.setToolTipText(LanguageStrings.get(LanguageStrings.TOOLTIP_RESEARCH_POINTS));
+        researchPointsLabel = createHeaderStockLabel(
+                GameConstants.ICON_RESEARCH,
+                LanguageStrings.get(LanguageStrings.TOOLTIP_RESEARCH_POINTS));
+        syrupStockLabel = createHeaderStockLabel(
+                GameConstants.RESOURCE_SYRUP.getIcon(),
+                GameConstants.RESOURCE_SYRUP.getName());
+        proteinStockLabel = createHeaderStockLabel(
+                GameConstants.RESOURCE_MEAT.getIcon(),
+                GameConstants.RESOURCE_MEAT.getName());
         northPanel.add(researchPointsLabel);
+        northPanel.add(syrupStockLabel);
+        northPanel.add(proteinStockLabel);
         add(northPanel, BorderLayout.NORTH);
 
         listPanel = new JPanel();
@@ -67,12 +80,28 @@ public class AbilitiesDialog extends ZeroDialog {
         registerCloseKey(KeyEvent.VK_C);
     }
 
+    private static JLabel createHeaderStockLabel(Icon icon, String tooltip) {
+        JLabel label = new JLabel();
+        label.setFont(AssetStyles.FONT_BOLD);
+        label.setForeground(AssetStyles.TEXT_HEADER);
+        label.setIcon(icon);
+        label.setIconTextGap(6);
+        label.setToolTipText(tooltip);
+        return label;
+    }
+
+    @Override
+    protected List<DialogTutorialPage> buildTutorialPages() {
+        return DialogTutorialCatalog.forAbilities(colony, () -> listPanel);
+    }
+
     @Override
     protected void refreshDialog() {
         listPanel.removeAll();
         triggerSyncs.clear();
+        abilityRows.clear();
 
-        updateResearchPointsLabel();
+        updateStockLabels();
 
         boolean hasAnyAbility = false;
 
@@ -83,48 +112,8 @@ public class AbilitiesDialog extends ZeroDialog {
                     GameUnlocks.ABILITY_FORCED_FLIGHT.getIcon(),
                     LanguageStrings.format(LanguageStrings.ABILITY_FORCED_FLIGHT_DESC, currentCost),
                     createCostLabel(GameConstants.ICON_RESEARCH, currentCost),
-                    e -> {
-                        if (getOwner() instanceof MainFrame main) {
-                            Engine engine = main.getEngine();
-                            if (engine != null) {
-                                World world = engine.getWorld();
-                                if (world != null) {
-                                    Hex targetHex = null;
-                                    for (Hex h : world.getHexes()) {
-                                        if (h.getColony() == colony) {
-                                            targetHex = h;
-                                            break;
-                                        }
-                                    }
-
-                                    if (targetHex != null) {
-                                        boolean resumeAfter = !engine.isPaused();
-                                        if (resumeAfter) {
-                                            engine.pauseEngine();
-                                        }
-                                        java.util.concurrent.Semaphore sema = engine.getSema();
-                                        if (sema != null) {
-                                            sema.acquireUninterruptibly();
-                                        }
-                                        try {
-                                            colony.forceNuptialFlight(world, targetHex);
-                                        } finally {
-                                            if (sema != null) {
-                                                sema.release();
-                                            }
-                                            if (resumeAfter) {
-                                                engine.resumeEngine();
-                                            }
-                                        }
-                                        refreshDialog();
-                                    } else {
-                                        UiOptionPane.showMessageDialog(this,
-                                                LanguageStrings.get(LanguageStrings.ABILITY_ERROR_LOCATE_COLONY));
-                                    }
-                                }
-                            }
-                        }
-                    });
+                    e -> triggerForcedFlight());
+            abilityRows.add(row);
             triggerSyncs.add(() -> syncForcedFlight(row));
             listPanel.add(row.panel());
             listPanel.add(Box.createVerticalStrut(10));
@@ -138,35 +127,9 @@ public class AbilitiesDialog extends ZeroDialog {
                     GameUnlocks.ABILITY_MASS_FLIGHT.getIcon(),
                     LanguageStrings.format(LanguageStrings.ABILITY_MASS_FLIGHT_DESC, massCost),
                     createCostLabel(GameConstants.ICON_RESEARCH, massCost),
-                    e -> {
-                        if (getOwner() instanceof MainFrame main) {
-                            Engine engine = main.getEngine();
-                            if (engine == null || engine.getWorld() == null || colony.getDynasty() == null) {
-                                return;
-                            }
-                            World world = engine.getWorld();
-                            boolean resumeAfter = !engine.isPaused();
-                            if (resumeAfter) {
-                                engine.pauseEngine();
-                            }
-                            java.util.concurrent.Semaphore sema = engine.getSema();
-                            if (sema != null) {
-                                sema.acquireUninterruptibly();
-                            }
-                            try {
-                                colony.getDynasty().runMassNuptialFlight(world);
-                            } finally {
-                                if (sema != null) {
-                                    sema.release();
-                                }
-                                if (resumeAfter) {
-                                    engine.resumeEngine();
-                                }
-                            }
-                            refreshDialog();
-                        }
-                    });
-            triggerSyncs.add(() -> syncMassFlight(row, massCost));
+                    e -> runWithEngineLock(world -> colony.getDynasty().runMassNuptialFlight(world)));
+            abilityRows.add(row);
+            triggerSyncs.add(() -> syncMassFlight(row));
             listPanel.add(row.panel());
             listPanel.add(Box.createVerticalStrut(10));
             hasAnyAbility = true;
@@ -184,12 +147,13 @@ public class AbilitiesDialog extends ZeroDialog {
                             refreshDialog();
                         }
                     });
+            abilityRows.add(row);
             triggerSyncs.add(() -> syncResourceAbility(
                     row,
                     syrupCost,
                     GameConstants.RESOURCE_SYRUP,
-                    colony::isPheromoneStormActive,
-                    colony.getSyrups()));
+                    colony::getPheromoneStormMonthsRemaining,
+                    colony::getSyrups));
             listPanel.add(row.panel());
             listPanel.add(Box.createVerticalStrut(10));
             hasAnyAbility = true;
@@ -207,12 +171,13 @@ public class AbilitiesDialog extends ZeroDialog {
                             refreshDialog();
                         }
                     });
+            abilityRows.add(row);
             triggerSyncs.add(() -> syncResourceAbility(
                     row,
                     proteinCost,
                     GameConstants.RESOURCE_MEAT,
-                    colony::isCreatineDietActive,
-                    colony.getProtein()));
+                    colony::getCreatineDietMonthsRemaining,
+                    colony::getProtein));
             listPanel.add(row.panel());
             listPanel.add(Box.createVerticalStrut(10));
             hasAnyAbility = true;
@@ -233,33 +198,113 @@ public class AbilitiesDialog extends ZeroDialog {
         listPanel.repaint();
     }
 
+    private void triggerForcedFlight() {
+        World world = resolveWorld();
+        if (world == null) {
+            return;
+        }
+        Hex targetHex = null;
+        for (Hex h : world.getHexes()) {
+            if (h.getColony() == colony) {
+                targetHex = h;
+                break;
+            }
+        }
+        if (targetHex == null) {
+            UiOptionPane.showMessageDialog(this,
+                    LanguageStrings.get(LanguageStrings.ABILITY_ERROR_LOCATE_COLONY));
+            return;
+        }
+        Hex resolvedHex = targetHex;
+        runWithEngineLock(w -> colony.forceNuptialFlight(w, resolvedHex));
+    }
+
+    private void runWithEngineLock(Consumer<World> action) {
+        Engine engine = resolveEngine();
+        if (engine == null) {
+            return;
+        }
+        World world = engine.getWorld();
+        if (world == null) {
+            return;
+        }
+        boolean resumeAfter = !engine.isPaused();
+        if (resumeAfter) {
+            engine.pauseEngine();
+        }
+        Semaphore sema = engine.getSema();
+        if (sema != null) {
+            sema.acquireUninterruptibly();
+        }
+        try {
+            action.accept(world);
+        } finally {
+            if (sema != null) {
+                sema.release();
+            }
+            if (resumeAfter) {
+                engine.resumeEngine();
+            }
+        }
+        refreshDialog();
+    }
+
     private void syncForcedFlight(AbilityRow row) {
         int cost = colony.getNuptialFlightCost();
         row.costLabel().setText(AssetStyles.formatNumber(cost));
+        row.statusLabel().setText("");
         applyTriggerState(row.button(), getNuptialFailureReason(cost));
     }
 
-    private void syncMassFlight(AbilityRow row, int cost) {
+    private void syncMassFlight(AbilityRow row) {
+        if (colony.getDynasty() == null) {
+            return;
+        }
+        int cost = colony.getDynasty().getMassNuptialFlightCost();
         row.costLabel().setText(AssetStyles.formatNumber(cost));
-        String fail = isFreeAbilities() || colony.getResearchPoints() >= cost
-                ? null
-                : LanguageStrings.format(LanguageStrings.ABILITY_ERROR_NOT_ENOUGH_RP, cost);
+        World world = resolveWorld();
+        int eligible = world != null ? colony.getDynasty().countNuptialEligibleColonies(world) : -1;
+        String fail;
+        if (eligible == 0) {
+            fail = LanguageStrings.get(LanguageStrings.ABILITY_ERROR_NO_ELIGIBLE_COLONIES);
+        } else if (!isFreeAbilities() && colony.getResearchPoints() < cost) {
+            fail = LanguageStrings.format(LanguageStrings.ABILITY_ERROR_NOT_ENOUGH_RP, cost);
+        } else {
+            fail = null;
+        }
+        if (eligible >= 0) {
+            row.statusLabel().setText(LanguageStrings.format(
+                    LanguageStrings.ABILITY_MASS_FLIGHT_READY_FMT,
+                    AssetStyles.formatNumber(eligible)));
+            row.statusLabel().setForeground(eligible > 0 ? AssetStyles.TEXT_SUCCESS : AssetStyles.TEXT_WARNING);
+        } else {
+            row.statusLabel().setText("");
+        }
         applyTriggerState(row.button(), fail);
     }
 
     private void syncResourceAbility(AbilityRow row, int cost, ResourceType resourceType,
-            java.util.function.BooleanSupplier activeCheck, int available) {
+            IntSupplier remainingMonthsSupplier, IntSupplier availableSupplier) {
         row.costLabel().setText(AssetStyles.formatNumber(cost));
+        int monthsLeft = remainingMonthsSupplier.getAsInt();
         String fail;
-        if (activeCheck.getAsBoolean()) {
+        if (monthsLeft > 0) {
             fail = LanguageStrings.get(LanguageStrings.ABILITY_ERROR_ALREADY_ACTIVE);
-        } else if (isFreeAbilities() || available >= cost) {
-            fail = null;
+            row.statusLabel().setText(LanguageStrings.format(
+                    LanguageStrings.ABILITY_ACTIVE_MONTHS_FMT,
+                    AssetStyles.formatNumber(monthsLeft)));
+            row.statusLabel().setForeground(AssetStyles.TEXT_SUCCESS);
         } else {
-            fail = String.format(
-                    LanguageStrings.get(LanguageStrings.ABILITY_ERROR_NOT_ENOUGH_RESOURCE),
-                    cost,
-                    resourceType.getName());
+            row.statusLabel().setText("");
+            int available = availableSupplier.getAsInt();
+            if (isFreeAbilities() || available >= cost) {
+                fail = null;
+            } else {
+                fail = String.format(
+                        LanguageStrings.get(LanguageStrings.ABILITY_ERROR_NOT_ENOUGH_RESOURCE),
+                        cost,
+                        resourceType.getName());
+            }
         }
         applyTriggerState(row.button(), fail);
     }
@@ -289,11 +334,13 @@ public class AbilitiesDialog extends ZeroDialog {
         return null;
     }
 
-    private void updateResearchPointsLabel() {
+    private void updateStockLabels() {
         Engine eng = resolveEngine();
         researchPointsLabel.setText(eng != null && eng.isInfiniteResearch()
                 ? "\u221E"
                 : AssetStyles.formatNumber(colony.getResearchPoints()));
+        syrupStockLabel.setText(AssetStyles.formatNumber(colony.getSyrups()));
+        proteinStockLabel.setText(AssetStyles.formatNumber(colony.getProtein()));
     }
 
     private boolean isFreeAbilities() {
@@ -302,10 +349,24 @@ public class AbilitiesDialog extends ZeroDialog {
     }
 
     private Engine resolveEngine() {
+        if (getOwner() instanceof MainFrame main && main.getEngine() != null) {
+            return main.getEngine();
+        }
         if (colony == null || colony.getDynasty() == null || colony.getDynasty().getOwningWorld() == null) {
             return null;
         }
         return colony.getDynasty().getOwningWorld().getEngine();
+    }
+
+    private World resolveWorld() {
+        Engine eng = resolveEngine();
+        if (eng != null && eng.getWorld() != null) {
+            return eng.getWorld();
+        }
+        if (colony != null && colony.getDynasty() != null) {
+            return colony.getDynasty().getOwningWorld();
+        }
+        return null;
     }
 
     private JLabel createCostLabel(Icon icon, int amount) {
@@ -363,12 +424,44 @@ public class AbilitiesDialog extends ZeroDialog {
         btn.setMinimumSize(btnSize);
         btn.setMaximumSize(btnSize);
 
+        JLabel statusLabel = new JLabel("", SwingConstants.CENTER);
+        statusLabel.setFont(AssetStyles.FONT_SMALL);
+        statusLabel.setForeground(AssetStyles.TEXT_NORMAL);
+        statusLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+
         actionPanel.add(costLabel);
         actionPanel.add(Box.createRigidArea(new Dimension(0, 5)));
         actionPanel.add(btn);
+        actionPanel.add(Box.createRigidArea(new Dimension(0, 4)));
+        actionPanel.add(statusLabel);
         panel.add(actionPanel, BorderLayout.EAST);
 
-        return new AbilityRow(panel, btn, costLabel);
+        return new AbilityRow(panel, btn, costLabel, statusLabel);
+    }
+
+    int getAbilityRowCount() {
+        return abilityRows.size();
+    }
+
+    List<JButton> getTriggerButtons() {
+        List<JButton> buttons = new ArrayList<>(abilityRows.size());
+        for (AbilityRow row : abilityRows) {
+            buttons.add(row.button());
+        }
+        return buttons;
+    }
+
+    List<JLabel> getStatusLabels() {
+        List<JLabel> labels = new ArrayList<>(abilityRows.size());
+        for (AbilityRow row : abilityRows) {
+            labels.add(row.statusLabel());
+        }
+        return labels;
+    }
+
+    void syncLiveState() {
+        updateStockLabels();
+        syncAllTriggers();
     }
 
     @Override
@@ -376,7 +469,6 @@ public class AbilitiesDialog extends ZeroDialog {
         if (!isShowing()) {
             return;
         }
-        updateResearchPointsLabel();
-        syncAllTriggers();
+        syncLiveState();
     }
 }

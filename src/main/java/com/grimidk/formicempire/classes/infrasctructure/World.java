@@ -43,6 +43,7 @@ import com.grimidk.formicempire.classes.entities.world.GeographicFeature;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.world.TectonicPlate;
 import com.grimidk.formicempire.classes.entities.world.Tunnel;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.entities.services.world.GeographicFeatureNamingService;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyLabourService;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyMilitaryService;
@@ -368,6 +369,10 @@ public class World {
 
     public void setWeather(Weather weather) {
         this.weather = weather;
+        if (engine != null && weather != null) {
+            engine.getGlossaryDiscoveryService().discover(
+                    GlossaryDiscoveryService.Category.WEATHER, weather.getId());
+        }
         updateEnvironmentalConditions();
     }
 
@@ -7284,6 +7289,10 @@ public class World {
             DYNASTY_DEATH_SERVICE.processDynastyDeaths(this);
 
             randomizeWeather();
+
+            if (engine != null) {
+                engine.getGlossaryDiscoveryService().syncFromWorld(this);
+            }
 
             this.setTimeOfDay(GameConstants.TIME_NIGHT);
 

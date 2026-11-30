@@ -41,6 +41,7 @@ import com.grimidk.formicempire.classes.entities.dynasty.Trade;
 import com.grimidk.formicempire.classes.entities.world.Bridge;
 import com.grimidk.formicempire.classes.entities.world.Tunnel;
 import com.grimidk.formicempire.classes.infrasctructure.World;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
@@ -147,7 +148,45 @@ public class Colony {
     private Bridge currentBridgeProject = null;
     private double buildingProgressHours = 0.0;
     private static final int MAX_EVENT_LOG_SIZE = 200;
+    private static final String[] KNOWN_LOG_PREFIXES = {
+        ColonyLogPrefixes.INVASION_SUCCESS,
+        ColonyLogPrefixes.INVASION_FAILURE,
+        ColonyLogPrefixes.HUNT_SUCCESS,
+        ColonyLogPrefixes.HUNT_FAILURE,
+        ColonyLogPrefixes.DEATH,
+        ColonyLogPrefixes.WARNING,
+        ColonyLogPrefixes.SUCCESS,
+        ColonyLogPrefixes.COMPOST,
+        ColonyLogPrefixes.NUPTIAL,
+        ColonyLogPrefixes.TRADE,
+        ColonyLogPrefixes.DYNASTY,
+        ColonyLogPrefixes.WAR,
+        ColonyLogPrefixes.FAILURE,
+        ColonyLogPrefixes.AUTOMATION,
+        ColonyLogPrefixes.PROMOTION,
+        ColonyLogPrefixes.INVASION,
+        ColonyLogPrefixes.HUNT,
+        ColonyLogPrefixes.DISASTER,
+        ColonyLogPrefixes.INFO
+    };
+
+    public record ColonyEvent(
+            int colonyId,
+            String colonyName,
+            String prefix,
+            String body,
+            int year,
+            int month,
+            int day,
+            int hour) {
+        public String formatDate() {
+            return String.format("Y%d M%02d D%02d", year, month, day);
+        }
+    }
+
     private final Deque<String> eventLog = new ArrayDeque<>();
+    private final Deque<ColonyEvent> recentLogHistory = new ArrayDeque<>();
+    private transient String lastLoggedContaminationLevel;
     private final List<com.grimidk.formicempire.classes.entities.hunt.KnownHuntTarget> knownHuntTargets = new ArrayList<>();
     private final List<com.grimidk.formicempire.classes.entities.hunt.HuntExpedition> activeHuntExpeditions = new ArrayList<>();
     private int nextHuntTargetId = 1;
@@ -607,13 +646,72 @@ public class Colony {
     }
     
     // --- Event Log  ---
+    public boolean isPlayerLoggingTarget() {
+        return isPlayer || belongsToPlayerDynasty();
+    }
+
+    public String getLastLoggedContaminationLevel() {
+        return lastLoggedContaminationLevel;
+    }
+
+    public void setLastLoggedContaminationLevel(String lastLoggedContaminationLevel) {
+        this.lastLoggedContaminationLevel = lastLoggedContaminationLevel;
+    }
+
     public void logEvent(String message) {
+        if (message == null || message.isEmpty()) {
+            return;
+        }
         synchronized (eventLog) {
             while (eventLog.size() >= MAX_EVENT_LOG_SIZE) {
                 eventLog.removeFirst();
             }
             eventLog.addLast(message);
         }
+        recordHistoryEntry(message);
+    }
+
+    public void logHistoryOnly(String message) {
+        if (message == null || message.isEmpty()) {
+            return;
+        }
+        recordHistoryEntry(message);
+    }
+
+    private void recordHistoryEntry(String message) {
+        ColonyEvent parsed = parseColonyEvent(this, message);
+        synchronized (recentLogHistory) {
+            recentLogHistory.addFirst(parsed);
+            while (recentLogHistory.size() > MAX_EVENT_LOG_SIZE) {
+                recentLogHistory.removeLast();
+            }
+        }
+    }
+
+    public List<ColonyEvent> getRecentLogHistory() {
+        synchronized (recentLogHistory) {
+            return new ArrayList<>(recentLogHistory);
+        }
+    }
+
+    static ColonyEvent parseColonyEvent(Colony colony, String message) {
+        String prefix = ColonyLogPrefixes.INFO;
+        String body = message != null ? message.trim() : "";
+        for (String candidate : KNOWN_LOG_PREFIXES) {
+            if (body.startsWith(candidate)) {
+                prefix = candidate;
+                body = body.substring(candidate.length()).trim();
+                break;
+            }
+        }
+        World w = (colony != null && colony.dynasty != null) ? colony.dynasty.getOwningWorld() : null;
+        int year = w != null ? w.getYear() : 0;
+        int month = w != null ? w.getMonth() : 1;
+        int day = w != null ? w.getDay() : 1;
+        int hour = w != null ? w.getHour() : 0;
+        int cid = colony != null ? colony.id : -1;
+        String cname = colony != null && colony.name != null ? colony.name : "";
+        return new ColonyEvent(cid, cname, prefix, body, year, month, day, hour);
     }
 
     public List<String> consumeEvents() {
@@ -1280,7 +1378,19 @@ public class Colony {
     public boolean hasBuilding(Building building) { return this.buildings.contains(building); }
     public void unlockBuilding(Building building) {
         this.buildings.add(building);
+        GlossaryDiscoveryService glossary = resolveGlossary();
+        if (glossary != null && building != null) {
+            glossary.discover(GlossaryDiscoveryService.Category.BUILDING, building.getId());
+        }
         invalidateAffordableAlertCache();
+    }
+
+    private GlossaryDiscoveryService resolveGlossary() {
+        if (!isPlayerLoggingTarget() || dynasty == null || dynasty.getOwningWorld() == null
+                || dynasty.getOwningWorld().getEngine() == null) {
+            return null;
+        }
+        return dynasty.getOwningWorld().getEngine().getGlossaryDiscoveryService();
     }
     public Set<Building> getUnlockedBuildings() { return this.buildings; }
 
@@ -2181,6 +2291,10 @@ public class Colony {
             return;
         }
         loyaltyModifierRemainingDays.put(modifier.getNameKey(), remainingDays);
+        GlossaryDiscoveryService glossary = resolveGlossary();
+        if (glossary != null) {
+            glossary.discover(GlossaryDiscoveryService.Category.LOYALTY_MODIFIER, modifier.getId());
+        }
     }
 
     public Map<String, Integer> copyLoyaltyModifierRemainingDays() {

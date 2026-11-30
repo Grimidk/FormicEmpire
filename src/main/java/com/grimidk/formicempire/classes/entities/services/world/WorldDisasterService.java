@@ -26,6 +26,7 @@ import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.registries.DeathCause;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
@@ -598,6 +599,13 @@ public class WorldDisasterService {
     private static void recordDisasterHistory(World world, DisasterType type, Hex hex, String details) {
         if (world == null || type == null || hex == null) {
             return;
+        }
+        if (world.getEngine() != null) {
+            Dynasty player = world.findPlayerDynasty();
+            if (player != null && player.isHexKnown(hex)) {
+                world.getEngine().getGlossaryDiscoveryService().discover(
+                        GlossaryDiscoveryService.Category.DISASTER, type.getId());
+            }
         }
         String locationArg = hex.getColony() != null
                 ? WorldHistoryEvent.colonyArg(hex.getColony().getId())
