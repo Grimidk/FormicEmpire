@@ -30,6 +30,7 @@ import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscove
 import com.grimidk.formicempire.classes.infrasctructure.registries.DeathCause;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.infrasctructure.registries.WorldSpaces;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 
@@ -322,10 +323,20 @@ public class WorldDisasterService {
             return false;
         }
 
+        Colony colony = target.getColony();
+        boolean cryobioticShelter = colony != null && colony.hasUpgrade(GameUnlocks.ASSIMILATED_COLDRESIST);
         target.recordDisaster(GameConstants.DISASTER_ICE_COLLAPSE);
+        if (cryobioticShelter) {
+            killOutsideWorkingAnts(colony, GameNumbers.ASSIMILATED_COLDRESIST_ICE_COLLAPSE_CASUALTY_FRACTION);
+            colony.logEvent(ColonyLogPrefixes.DISASTER + " "
+                    + LanguageStrings.get(LanguageStrings.LOG_DISASTER_ICE_COLLAPSE_FMT));
+            recordDisasterHistory(world, GameConstants.DISASTER_ICE_COLLAPSE, target,
+                    "cryobiotic shelter survived ice collapse");
+            return true;
+        }
+
         world.getBiomeTransformationService().applyIceCollapseTransformation(world, target);
 
-        Colony colony = target.getColony();
         if (colony != null) {
             Dynasty dynasty = colony.getDynasty();
             colony.logEvent(ColonyLogPrefixes.DISASTER + " "
@@ -560,7 +571,9 @@ public class WorldDisasterService {
         List<Hex> inlandFlat = new ArrayList<>();
         for (Hex h : world.getHexes()) {
             if (h != null && HexWaterCrossing.isLandHex(h) && !h.isCoastal()
-                    && (h.getBiome() == GameConstants.BIOME_PLAINS || h.getBiome() == GameConstants.BIOME_PRAIRIE)) {
+                    && (h.getBiome() == GameConstants.BIOME_PLAINS
+                            || h.getBiome() == GameConstants.BIOME_PRAIRIE
+                            || h.getBiome() == GameConstants.BIOME_SAVANNA)) {
                 inlandFlat.add(h);
             }
         }

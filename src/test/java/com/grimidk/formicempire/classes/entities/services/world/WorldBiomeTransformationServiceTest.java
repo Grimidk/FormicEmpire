@@ -122,6 +122,12 @@ class WorldBiomeTransformationServiceTest {
         jungleHex.setNonWaterResourceSourcesGenerated(2000);
         assertTrue(service.checkOverharvestDepletion(world, colony, jungleHex));
         assertEquals(GameConstants.BIOME_BARREN, jungleHex.getBiome());
+
+        Hex savannaHex = makeHex(1, 0, GameConstants.BIOME_SAVANNA);
+        Colony savannaColony = attachColony(world, dynasty, savannaHex, 2, "SavannaColony");
+        savannaHex.setNonWaterResourceSourcesGenerated(2000);
+        assertTrue(service.checkOverharvestDepletion(world, savannaColony, savannaHex));
+        assertEquals(GameConstants.BIOME_BARREN, savannaHex.getBiome());
     }
 
     @Test

@@ -585,4 +585,25 @@ class WarCreatureCombatServiceTest {
         ColonyMilitaryService.refreshColonyMilitaryPower(colony);
         ColonyMilitaryService.refreshDynastyMilitaryPower(dynasty);
     }
+
+    @Test
+    void medicTriageRescuesFatallyStruckActiveAntToReserveOnce() {
+        defender.unlockUpgrade(GameUnlocks.ASSIMILATED_MEDIC);
+        WarBattleState state = WarCreatureCombatService.getState(war);
+        assertNotNull(state);
+        WarBattleSideState defSide = state.getDefender();
+        WarBattleParticipant victim = defSide.getActive(GameConstants.BATTLE_LINE_INFANTRY).get(0);
+        assertNotNull(victim);
+
+        victim.applyBattleDamage(victim.getBattleHealth());
+        assertFalse(WarCreatureCombatService.tryTriageParticipant(state, victim, defSide, 0.99));
+        assertTrue(WarCreatureCombatService.tryTriageParticipant(state, victim, defSide, 0.0));
+        assertTrue(victim.hasBeenTriaged());
+        assertTrue(victim.isAlive());
+        assertFalse(defSide.getActive(GameConstants.BATTLE_LINE_INFANTRY).contains(victim));
+        assertTrue(defSide.getReserve(GameConstants.BATTLE_LINE_INFANTRY).contains(victim));
+        assertTrue(victim.getBattleHealth() >= 1f);
+        assertFalse(WarCreatureCombatService.tryTriageParticipant(state, victim, defSide, 0.0));
+        WarCreatureCombatService.clear(war);
+    }
 }

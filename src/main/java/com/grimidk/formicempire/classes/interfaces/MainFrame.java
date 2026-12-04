@@ -337,7 +337,7 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
             }
             if (result == CheatCodeTracker.Result.COMPLETED) {
                 consumedCheatKeyCode = e.getKeyCode();
-                toggleGlossaryCheatFromCode();
+                discoverAllGlossaryFromCode();
                 return true;
             }
             return false;
@@ -345,18 +345,14 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(cheatCodeDispatcher);
     }
 
-    private void toggleGlossaryCheatFromCode() {
-        boolean next = !engine.isCheatRevealGlossary();
-        engine.setCheatRevealGlossary(next);
-        engine.saveGlobalSettings();
+    private void discoverAllGlossaryFromCode() {
+        engine.getGlossaryDiscoveryService().discoverAll();
+        engine.flushGlossaryDiscoveries();
         markHelpDirty();
         SfxService.play(SoundEffects.ASSIMILATION);
-        String msgKey = next
-                ? LanguageStrings.CHEAT_GLOSSARY_REVEALED_MSG
-                : LanguageStrings.CHEAT_GLOSSARY_HIDDEN_MSG;
         SwingUtilities.invokeLater(() -> UiOptionPane.showMessageDialog(
                 this,
-                LanguageStrings.get(msgKey),
+                LanguageStrings.get(LanguageStrings.CHEAT_GLOSSARY_REVEALED_MSG),
                 LanguageStrings.get(LanguageStrings.CHEAT_GLOSSARY_REVEALED_TITLE),
                 JOptionPane.INFORMATION_MESSAGE));
     }

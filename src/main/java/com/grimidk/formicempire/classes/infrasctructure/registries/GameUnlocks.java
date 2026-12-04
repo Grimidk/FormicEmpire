@@ -420,6 +420,16 @@ public final class GameUnlocks {
                 static { upgrades.add(ASSIMILATED_ACIDSPIT); }
         public static final Upgrade ASSIMILATED_ASSIMILATION = new Upgrade(1023, "ASSIMILATED_ASSIMILATION", "ASSIMILATED_ASSIMILATION_FLAVOR", "ASSIMILATED_ASSIMILATION_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedAssimilation.png"), 0, -5, -4);
                 static { upgrades.add(ASSIMILATED_ASSIMILATION); }
+        public static final Upgrade ASSIMILATED_MEDIC = new Upgrade(1024, "ASSIMILATED_MEDIC", "ASSIMILATED_MEDIC_FLAVOR", "ASSIMILATED_MEDIC_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedMedic.png"), 0, -11, -1);
+                static { upgrades.add(ASSIMILATED_MEDIC); }
+        public static final Upgrade ASSIMILATED_SYMBIOSIS = new Upgrade(1025, "ASSIMILATED_SYMBIOSIS", "ASSIMILATED_SYMBIOSIS_FLAVOR", "ASSIMILATED_SYMBIOSIS_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedSymbiosis.png"), 0, -10, -1);
+                static { upgrades.add(ASSIMILATED_SYMBIOSIS); }
+        public static final Upgrade ASSIMILATED_COLDRESIST = new Upgrade(1026, "ASSIMILATED_COLDRESIST", "ASSIMILATED_COLDRESIST_FLAVOR", "ASSIMILATED_COLDRESIST_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedColdresist.png"), 0, -9, -1);
+                static { upgrades.add(ASSIMILATED_COLDRESIST); }
+        public static final Upgrade ASSIMILATED_GRANARY = new Upgrade(1027, "ASSIMILATED_GRANARY", "ASSIMILATED_GRANARY_FLAVOR", "ASSIMILATED_GRANARY_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedGranary.png"), 0, -8, -1);
+                static { upgrades.add(ASSIMILATED_GRANARY); }
+        public static final Upgrade ASSIMILATED_SUPERCOLONY = new Upgrade(1028, "ASSIMILATED_SUPERCOLONY", "ASSIMILATED_SUPERCOLONY_FLAVOR", "ASSIMILATED_SUPERCOLONY_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedSupercolony.png"), 0, -7, -1);
+                static { upgrades.add(ASSIMILATED_SUPERCOLONY); }
 
         public static final Upgrade SYNERGY_SUPER_VENOM = new Upgrade(10001, "SYNERGY_SUPER_VENOM", "SYNERGY_SUPER_VENOM_FLAVOR", "SYNERGY_SUPER_VENOM_DESC", STAT_ACID, 0, loadIcon("icons/upgrades/SynergySuperVenom.png"), 0, 4, -2);
                 static { upgrades.add(SYNERGY_SUPER_VENOM); }
@@ -764,6 +774,16 @@ public final class GameUnlocks {
         static { assimilations.add(ASSIMILATION_LOCSENSE); }
         public static final Assimilation ASSIMILATION_ACIDSPIT = new Assimilation(23, "ASSIMILATION_ACIDSPIT", "ASSIMILATION_ACIDSPIT_DESC", ASSIMILATED_ACIDSPIT, ASSIMILATION_COST, loadIcon("icons/assimilations/Green.png"));
         static { assimilations.add(ASSIMILATION_ACIDSPIT); }
+        public static final Assimilation ASSIMILATION_MEDIC = new Assimilation(24, "ASSIMILATION_MEDIC", "ASSIMILATION_MEDIC_DESC", ASSIMILATED_MEDIC, ASSIMILATION_COST, loadIcon("icons/assimilations/Matabele.png"));
+        static { assimilations.add(ASSIMILATION_MEDIC); }
+        public static final Assimilation ASSIMILATION_SYMBIOSIS = new Assimilation(25, "ASSIMILATION_SYMBIOSIS", "ASSIMILATION_SYMBIOSIS_DESC", ASSIMILATED_SYMBIOSIS, ASSIMILATION_COST, loadIcon("icons/assimilations/Acacia.png"));
+        static { assimilations.add(ASSIMILATION_SYMBIOSIS); }
+        public static final Assimilation ASSIMILATION_COLDRESIST = new Assimilation(26, "ASSIMILATION_COLDRESIST", "ASSIMILATION_COLDRESIST_DESC", ASSIMILATED_COLDRESIST, ASSIMILATION_COST, loadIcon("icons/assimilations/Siberian.png"));
+        static { assimilations.add(ASSIMILATION_COLDRESIST); }
+        public static final Assimilation ASSIMILATION_GRANARY = new Assimilation(27, "ASSIMILATION_GRANARY", "ASSIMILATION_GRANARY_DESC", ASSIMILATED_GRANARY, ASSIMILATION_COST, loadIcon("icons/assimilations/Harvester.png"));
+        static { assimilations.add(ASSIMILATION_GRANARY); }
+        public static final Assimilation ASSIMILATION_SUPERCOLONY = new Assimilation(28, "ASSIMILATION_SUPERCOLONY", "ASSIMILATION_SUPERCOLONY_DESC", ASSIMILATED_SUPERCOLONY, ASSIMILATION_COST, loadIcon("icons/assimilations/Argentine.png"));
+        static { assimilations.add(ASSIMILATION_SUPERCOLONY); }
 
         // --- Synergies ---
         public static final Synergy SUPER_VENOM_SYNERGY = new Synergy(1, "SYNERGY_SUPER_VENOM", "SYNERGY_SUPER_VENOM_DESC",

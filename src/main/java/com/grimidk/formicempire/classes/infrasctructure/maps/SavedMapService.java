@@ -24,10 +24,12 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -43,10 +45,31 @@ public class SavedMapService {
         File dir = getSavedMapsDirectory();
         for (String fileName : BUNDLED_MAP_FILES) {
             File target = new File(dir, fileName);
-            if (!target.exists()) {
+            boolean shouldCopy = !target.exists();
+            if (!shouldCopy) {
+                SavedMapData bundledData = null;
                 try (InputStream in = SavedMapService.class.getResourceAsStream("/maps/" + fileName)) {
                     if (in != null) {
-                        Files.copy(in, target.toPath());
+                        try (Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+                            bundledData = GSON.fromJson(reader, SavedMapData.class);
+                        }
+                    }
+                } catch (Exception ignore) {}
+                if (bundledData != null) {
+                    try {
+                        SavedMapData existingData = loadMapData(target);
+                        if (existingData == null || bundledData.createdAt > existingData.createdAt) {
+                            shouldCopy = true;
+                        }
+                    } catch (Exception e) {
+                        shouldCopy = true;
+                    }
+                }
+            }
+            if (shouldCopy) {
+                try (InputStream in = SavedMapService.class.getResourceAsStream("/maps/" + fileName)) {
+                    if (in != null) {
+                        Files.copy(in, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
                     }
                 } catch (IOException ex) {
                     ex.printStackTrace();
@@ -467,18 +490,40 @@ public class SavedMapService {
             save.setDynastys(savedDynasties);
             save.setColonies(savedColonies);
         }
+        if (data.features != null && !data.features.isEmpty()) {
+            List<Savefile.SavedGeographicFeature> features = new ArrayList<>();
+            for (SavedMapData.SavedMapFeature smf : data.features) {
+                if (smf == null) continue;
+                Savefile.SavedGeographicFeature sgf = new Savefile.SavedGeographicFeature();
+                sgf.id = smf.id;
+                sgf.type = smf.type;
+                sgf.name = smf.name;
+                sgf.nameKey = smf.nameKey;
+                if (smf.hexCoords != null) {
+                    for (int[] coord : smf.hexCoords) {
+                        if (coord != null && coord.length >= 2) {
+                            sgf.hexCoords.add(new int[]{coord[0], coord[1]});
+                        }
+                    }
+                }
+                features.add(sgf);
+            }
+            save.setGeographicFeatures(features);
+        }
     }
 
     public static int inferLastStage(SavedMapData data, World world) {
-        if (data != null && data.builderStage != null && data.builderStage >= 0 && data.builderStage <= 4) {
+        if (data != null && data.builderStage != null && data.builderStage >= 0 && data.builderStage <= 5) {
             return data.builderStage;
         }
         if (world != null) {
             if (world.getDynastys() != null && !world.getDynastys().isEmpty()) {
-                return 4;
+                return 5;
             }
             if (world.getHexes() != null) {
                 boolean hasColony = false;
+                boolean hasFeatures = (data != null && data.features != null && !data.features.isEmpty())
+                        || (world.getGeographicFeatures() != null && !world.getGeographicFeatures().isEmpty());
                 boolean hasLandBiome = false;
                 boolean hasLandElevation = false;
                 boolean hasPlatesOrFaults = false;
@@ -511,6 +556,9 @@ public class SavedMapService {
                     }
                 }
                 if (hasColony) {
+                    return 5;
+                }
+                if (hasFeatures) {
                     return 4;
                 }
                 if (hasLandBiome) {

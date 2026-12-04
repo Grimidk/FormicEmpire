@@ -20,6 +20,7 @@ import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 
 import java.util.ArrayDeque;
@@ -36,6 +37,10 @@ public final class DynastyRebellionService {
     private DynastyRebellionService() {
     }
 
+    public static boolean isImmuneToRebellion(Dynasty dynasty) {
+        return dynasty != null && dynasty.hasUpgrade(GameUnlocks.ASSIMILATED_SUPERCOLONY);
+    }
+
     public static void runMonthlyChecks(World world, TradeManager tradeManager) {
         if (world == null) {
             return;
@@ -44,7 +49,7 @@ public final class DynastyRebellionService {
             if (dynasty == null || dynasty.isDefeated() || dynasty.getOriginDynastyId() > 0) {
                 continue;
             }
-            if (hasBlockingRebellion(world, dynasty)) {
+            if (isImmuneToRebellion(dynasty) || hasBlockingRebellion(world, dynasty)) {
                 continue;
             }
             for (Colony colony : new ArrayList<>(dynasty.getColonies())) {
@@ -78,7 +83,7 @@ public final class DynastyRebellionService {
     }
 
     public static boolean isRebellionRisk(Colony colony, TradeManager tradeManager, World world) {
-        if (colony == null || colony.isCapital() || world == null) {
+        if (colony == null || colony.isCapital() || world == null || isImmuneToRebellion(colony.getDynasty())) {
             return false;
         }
         int loyalty = colony.getEffectiveLoyalty(tradeManager, world);
@@ -86,7 +91,7 @@ public final class DynastyRebellionService {
     }
 
     public static boolean canColonyJoinRebellion(Colony colony, TradeManager tradeManager, World world) {
-        if (colony == null || colony.isCapital() || world == null) {
+        if (colony == null || colony.isCapital() || world == null || isImmuneToRebellion(colony.getDynasty())) {
             return false;
         }
         int loyalty = colony.getEffectiveLoyalty(tradeManager, world);
@@ -124,7 +129,7 @@ public final class DynastyRebellionService {
     }
 
     public static void triggerRebellion(World world, TradeManager tradeManager, Dynasty parent, Colony seed) {
-        if (world == null || parent == null || seed == null || hasBlockingRebellion(world, parent)) {
+        if (world == null || parent == null || seed == null || isImmuneToRebellion(parent) || hasBlockingRebellion(world, parent)) {
             return;
         }
         Set<Colony> rebels = expandRebellion(seed, parent, tradeManager, world);

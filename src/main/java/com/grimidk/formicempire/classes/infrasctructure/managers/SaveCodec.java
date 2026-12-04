@@ -243,6 +243,7 @@ final class SaveCodec {
         if (save.getTrades() == null) save.setTrades(new ArrayList<>());
         if (save.getWars() == null) save.setWars(new ArrayList<>());
         if (save.getWorldHistory() == null) save.setWorldHistory(new ArrayList<>());
+        if (save.getGeographicFeatures() == null) save.setGeographicFeatures(new ArrayList<>());
 
         for (Savefile.SavedColony c : save.getColonies()) {
             if (c == null) continue;

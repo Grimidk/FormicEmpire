@@ -34,7 +34,11 @@ public final class DynastyIntegrationService {
         if (targetPower <= 0) {
             return false;
         }
-        return overlord.getMilitaryPower() >= targetPower * GameNumbers.INTEGRATION_MILITARY_RATIO_REQUIRED;
+        float requiredRatio = GameNumbers.INTEGRATION_MILITARY_RATIO_REQUIRED;
+        if (overlord.hasUpgrade(GameUnlocks.ASSIMILATED_SUPERCOLONY)) {
+            requiredRatio *= GameNumbers.ASSIMILATED_SUPERCOLONY_INTEGRATION_MILITARY_MULT;
+        }
+        return overlord.getMilitaryPower() >= targetPower * requiredRatio;
     }
 
     public static boolean meetsReputationRequirement(Dynasty overlord, Dynasty target, World world) {
@@ -84,7 +88,7 @@ public final class DynastyIntegrationService {
         if (!diplo.hasNonAggressionPact(target)) {
             return false;
         }
-        if (!diplo.sharesBorderWith(target, world)) {
+        if (!overlord.hasUpgrade(GameUnlocks.ASSIMILATED_SUPERCOLONY) && !diplo.sharesBorderWith(target, world)) {
             return false;
         }
         if (!meetsMilitaryRequirement(overlord, target)) {
@@ -113,7 +117,7 @@ public final class DynastyIntegrationService {
         if (diplo.isAtWarWith(target) || !diplo.hasNonAggressionPact(target)) {
             return false;
         }
-        if (!diplo.sharesBorderWith(target, world)) {
+        if (!overlord.hasUpgrade(GameUnlocks.ASSIMILATED_SUPERCOLONY) && !diplo.sharesBorderWith(target, world)) {
             return false;
         }
         if (!meetsMilitaryRequirement(overlord, target)) {

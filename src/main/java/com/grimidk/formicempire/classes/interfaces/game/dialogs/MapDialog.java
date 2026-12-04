@@ -3948,13 +3948,13 @@ public class MapDialog extends ZeroDialog {
             return switch (type) {
                 case CONTINENT -> showLabelContinents;
                 case ICE_CAP -> showLabelIceCaps;
-                case OCEAN -> showLabelOceans;
+                case OCEAN, SEA -> showLabelOceans;
                 case ARCHIPELAGO -> showLabelArchipelagos;
                 case TRENCH -> showLabelTrenches;
                 case PENINSULA -> showLabelPeninsulas;
                 case RIVER -> showLabelRivers;
                 case MOUNTAIN_RANGE -> showLabelMountains;
-                case VALLEY -> showLabelValleys;
+                case VALLEY, REGION -> showLabelValleys;
                 case LAKE_BASIN -> showLabelLakes;
             };
         }
@@ -3969,7 +3969,7 @@ public class MapDialog extends ZeroDialog {
             return switch (type) {
                 case CONTINENT, ICE_CAP -> 0;
                 case OCEAN, ARCHIPELAGO -> 1;
-                case MOUNTAIN_RANGE, RIVER, TRENCH -> 2;
+                case MOUNTAIN_RANGE, RIVER, TRENCH, SEA, REGION -> 2;
                 case PENINSULA, VALLEY, LAKE_BASIN -> 3;
             };
         }
@@ -4153,6 +4153,26 @@ public class MapDialog extends ZeroDialog {
                         strokeWidth = 1.0f;
                         borderColor = new Color(80, 210, 230, 220);
                         textColor = Color.WHITE;
+                    }
+                    case SEA -> {
+                        font = fontNorm;
+                        fm = fmNorm;
+                        padW = 18;
+                        padH = 5;
+                        arc = 6;
+                        strokeWidth = 1.2f;
+                        borderColor = new Color(95, 195, 240, 225);
+                        textColor = new Color(230, 245, 255);
+                    }
+                    case REGION -> {
+                        font = fontNorm;
+                        fm = fmNorm;
+                        padW = 18;
+                        padH = 5;
+                        arc = 6;
+                        strokeWidth = 1.2f;
+                        borderColor = new Color(235, 200, 115, 225);
+                        textColor = new Color(255, 248, 225);
                     }
                 }
 

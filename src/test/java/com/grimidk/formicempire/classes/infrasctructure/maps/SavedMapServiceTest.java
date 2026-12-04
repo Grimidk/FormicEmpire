@@ -3,6 +3,7 @@ package com.grimidk.formicempire.classes.infrasctructure.maps;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyNamingService;
+import com.grimidk.formicempire.classes.entities.world.GeographicFeature;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.infrasctructure.Savefile;
 import com.grimidk.formicempire.classes.infrasctructure.World;
@@ -202,6 +203,11 @@ class SavedMapServiceTest {
         h.setBiome(GameConstants.BIOME_FOREST);
         assertEquals(3, SavedMapService.inferLastStage(null, world));
 
+        GeographicFeature gf = new GeographicFeature(1, GeographicFeature.FeatureType.REGION, "Heartland");
+        gf.addHex(h);
+        world.addGeographicFeature(gf);
+        assertEquals(4, SavedMapService.inferLastStage(null, world));
+
         Dynasty playerDyn = new Dynasty(1, GameConstants.SPECIES_OMNI.getName(), LanguageStrings.DYNASTY_TITLE_DYNASTY, true, GameConstants.SPECIES_OMNI);
         Colony cap = new Colony(1, "Capital", true);
         cap.setDynasty(playerDyn);
@@ -209,7 +215,7 @@ class SavedMapServiceTest {
         playerDyn.setCapital(cap);
         world.registerDynasty(playerDyn);
         h.setColony(cap);
-        assertEquals(4, SavedMapService.inferLastStage(null, world));
+        assertEquals(5, SavedMapService.inferLastStage(null, world));
 
         SavedMapData explicitData = SavedMapService.createSavedMapData(world, "ExplicitStageMap", 2);
         File file = tempDir.resolve("explicit_stage.json").toFile();
@@ -223,7 +229,7 @@ class SavedMapServiceTest {
     }
 
     @Test
-    void bundledEarthMapLoadsValidStandardWorldWithoutDynasties() throws IOException {
+    void bundledEarthMapLoadsValidStandardWorldWithSplitLabelsAndBiogeographicSpecies() throws IOException {
         SavedMapService.ensureBundledMapsInstalled();
         File installed = new File(SavedMapService.getSavedMapsDirectory(), "Earth.json");
         assertTrue(installed.isFile());
@@ -235,8 +241,9 @@ class SavedMapServiceTest {
 
         World world = SavedMapService.buildWorldFromMapData(data);
         assertEquals(8192, world.getHexes().size());
-        assertEquals(3, SavedMapService.inferLastStage(data, world));
-        assertTrue(world.getDynastys().isEmpty());
+        assertEquals(5, SavedMapService.inferLastStage(data, world));
+        assertEquals(GameConstants.getWorldSpawnableNpcSpecies().size(), world.getDynastys().size());
+        assertTrue(world.getDynastys().stream().noneMatch(Dynasty::isPlayer));
         assertTrue(world.getContinentCount() >= 4);
         assertTrue(world.getIslandCount() >= 15);
         assertFalse(world.getFaultLines().isEmpty());
@@ -244,10 +251,14 @@ class SavedMapServiceTest {
         boolean hasPeak = false;
         boolean hasRiver = false;
         boolean hasCoastal = false;
+        boolean hasSavanna = false;
         for (Hex h : world.getHexes()) {
             if (h == null) continue;
             if (h.getBiome() == GameConstants.BIOME_PEAK) {
                 hasPeak = true;
+            }
+            if (h.getBiome() == GameConstants.BIOME_SAVANNA) {
+                hasSavanna = true;
             }
             if (h.getRiverEdgeCount() > 0) {
                 hasRiver = true;
@@ -257,8 +268,54 @@ class SavedMapServiceTest {
             }
         }
         assertTrue(hasPeak);
+        assertTrue(hasSavanna);
         assertTrue(hasRiver);
         assertTrue(hasCoastal);
+
+        boolean checkedTransantarctic = false;
+        Set<String> featureNames = new HashSet<>();
+        boolean hasSea = false;
+        boolean hasRegion = false;
+        for (GeographicFeature gf : world.getGeographicFeatures()) {
+            featureNames.add(gf.getName());
+            if (gf.getType() == GeographicFeature.FeatureType.SEA) {
+                hasSea = true;
+            }
+            if (gf.getType() == GeographicFeature.FeatureType.REGION) {
+                hasRegion = true;
+            }
+            if ("Transantarctic Mountains".equals(gf.getName())) {
+                checkedTransantarctic = true;
+                assertTrue(gf.size() < 120, "Transantarctic Mountains should exclude flat ice cap hexes, size=" + gf.size());
+            }
+            if (gf.getType() == GeographicFeature.FeatureType.PENINSULA) {
+                assertFalse(gf.getName() != null && gf.getName().matches(".*\\(\\d+[NS],\\s*\\d+[EW]\\)$"),
+                        "Unexpected auto-numbered peninsula: " + gf.getName());
+            }
+        }
+        assertTrue(checkedTransantarctic);
+        assertTrue(hasSea);
+        assertTrue(hasRegion);
+        assertTrue(featureNames.contains("Europe"));
+        assertTrue(featureNames.contains("Africa"));
+        assertTrue(featureNames.contains("Asia"));
+        assertTrue(featureNames.contains("Pacific Ocean"));
+        assertTrue(featureNames.contains("Atlantic Ocean"));
+        assertTrue(featureNames.contains("Indian Ocean"));
+        assertFalse(featureNames.contains("Afro-Eurasia"));
+        assertFalse(featureNames.contains("World Ocean"));
+
+        Savefile newGameSave = new Savefile(1, "TerraTest");
+        newGameSave.setStarterBiomeId(GameConstants.BIOME_PLAINS.getId());
+        newGameSave.setStarterDietId(GameConstants.DIET_FUNGIVOROUS.getId());
+        SavedMapService.populateSavefileFromMapData(newGameSave, data);
+        assertFalse(newGameSave.getGeographicFeatures().isEmpty());
+
+        World playableWorld = new World();
+        playableWorld.loadWorld(newGameSave);
+        assertTrue(playableWorld.getDynastys().stream().anyMatch(Dynasty::isPlayer));
+        assertEquals(GameConstants.getWorldSpawnableNpcSpecies().size() + 1, playableWorld.getDynastys().size());
+        assertFalse(playableWorld.getGeographicFeatures().isEmpty());
     }
 
     @Test

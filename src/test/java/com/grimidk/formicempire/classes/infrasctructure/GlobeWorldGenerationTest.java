@@ -39,13 +39,15 @@ class GlobeWorldGenerationTest {
 
     @Test
     void allBiomesHavePropertiesAssigned() {
-        assertEquals(24, GameConstants.getBiomes().size());
+        assertEquals(25, GameConstants.getBiomes().size());
         for (Biome b : GameConstants.getBiomes()) {
             assertNotNull(b.getRarity(), "Biome " + b.getId() + " has null rarity");
             assertNotNull(b.getClimateZone(), "Biome " + b.getId() + " has null climateZone");
             assertNotNull(b.getHydrologyLevel(), "Biome " + b.getId() + " has null hydrologyLevel");
         }
-        assertEquals(15, GameConstants.getStartingBiomes().size());
+        assertEquals(16, GameConstants.getStartingBiomes().size());
+        assertTrue(GameConstants.getStartingBiomes().contains(GameConstants.BIOME_SAVANNA));
+        assertTrue(GameConstants.isHuntBiome(GameConstants.BIOME_SAVANNA));
         assertFalse(GameConstants.getStartingBiomes().contains(GameConstants.BIOME_ICE_FIELD));
         assertFalse(GameConstants.getStartingBiomes().contains(GameConstants.BIOME_BURNT_FOREST));
         assertFalse(GameConstants.getStartingBiomes().contains(GameConstants.BIOME_OCEAN));
@@ -281,7 +283,7 @@ class GlobeWorldGenerationTest {
             }
         }
 
-        assertEquals(24, counts.size(), "All 24 biomes must be present on the globe");
+        assertEquals(25, counts.size(), "All 25 biomes must be present on the globe");
         for (Biome b : GameConstants.getBiomes()) {
             int count = counts.getOrDefault(b, 0);
             assertTrue(count >= 20, "Biome " + b.getId() + " count (" + count + ") should be at least 20");

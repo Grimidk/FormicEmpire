@@ -12,6 +12,7 @@ public final class HuntBattleParticipant {
     private int orbitSlot;
     private BattleLine battleLine = GameConstants.BATTLE_LINE_INFANTRY;
     private int lineSlot;
+    private boolean evacuated;
 
     HuntBattleParticipant(Ant ant) {
         this.ant = ant;
@@ -79,7 +80,19 @@ public final class HuntBattleParticipant {
     }
 
     boolean isAlive() {
-        return ant != null && ant.isAlive() && battleHealth > 0f;
+        return ant != null && ant.isAlive() && !evacuated && battleHealth > 0f;
+    }
+
+    boolean isEvacuated() {
+        return evacuated;
+    }
+
+    void evacuateWounded(float hpFraction) {
+        evacuated = true;
+        battleHealth = 0f;
+        if (ant != null && ant.getMaxHealth() > 0f) {
+            ant.setHealth(Math.max(1, Math.min(Math.round(ant.getMaxHealth()), Math.round(ant.getMaxHealth() * hpFraction))));
+        }
     }
 
     void restoreBattleHealth(float battleMaxHealth, float battleHealth) {

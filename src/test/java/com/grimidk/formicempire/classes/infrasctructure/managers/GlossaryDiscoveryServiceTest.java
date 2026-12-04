@@ -222,4 +222,24 @@ class GlossaryDiscoveryServiceTest {
         }
         engine.setWorld(null);
     }
+
+    @Test
+    void discoverAllMarksEveryDiscoverableEntryAndRoundTrips(@TempDir Path tempDir) {
+        GlossaryDiscoveryService service = new GlossaryDiscoveryService();
+        service.clearDirty();
+
+        assertTrue(service.discoverAll());
+        assertTrue(service.isDirty());
+        assertEquals(service.countDiscoverableTotal(), service.countDiscoveredTotal(false));
+        assertFalse(service.discoverAll());
+        assertTrue(service.snapshotSeenTutorials().isEmpty());
+
+        SaveManager saveManager = new SaveManager(tempDir.toFile());
+        saveManager.saveGlossaryDiscoveries(service);
+        assertFalse(service.isDirty());
+
+        GlossaryDiscoveryService incoming = new GlossaryDiscoveryService();
+        saveManager.loadGlossaryDiscoveries(incoming);
+        assertEquals(incoming.countDiscoverableTotal(), incoming.countDiscoveredTotal(false));
+    }
 }

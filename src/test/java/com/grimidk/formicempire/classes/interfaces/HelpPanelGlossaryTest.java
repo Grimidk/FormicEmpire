@@ -116,6 +116,24 @@ class HelpPanelGlossaryTest {
             assertTrue(containsText(tabs.getComponentAt(1), GameConstants.SPECIES_LEAFCUTTER.getName()));
             assertTrue(panel.getDiscoveryProgressTextForTest().contains(
                     LanguageStrings.get(LanguageStrings.HELP_DISCOVERY_REVEAL_ALL_BADGE)));
+
+            engine.setCheatRevealGlossary(false);
+            panel.ensureTabsContentCurrent();
+            assertFalse(containsText(tabs.getComponentAt(1), GameConstants.SPECIES_LEAFCUTTER.getName()));
+
+            engine.getGlossaryDiscoveryService().discoverAll();
+            panel.ensureTabsContentCurrent();
+            assertTrue(containsText(tabs.getComponentAt(1), GameConstants.SPECIES_LEAFCUTTER.getName()));
+            assertFalse(panel.getDiscoveryProgressTextForTest().contains(
+                    LanguageStrings.get(LanguageStrings.HELP_DISCOVERY_REVEAL_ALL_BADGE)));
+
+            ResearchTreePanel researchTree = new ResearchTreePanel(null, engine, null, true);
+            researchTree.updateData();
+            assertFalse(researchTree.isNodeObscured(GameUnlocks.TYPE_SOLDIER));
+
+            BuildingTreePanel buildingTree = new BuildingTreePanel(null, engine, null, true);
+            buildingTree.updateData();
+            assertFalse(buildingTree.isNodeObscured(GameUnlocks.ROYAL_CHAMBER_1));
         });
     }
 

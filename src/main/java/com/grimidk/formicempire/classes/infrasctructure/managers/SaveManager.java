@@ -25,6 +25,7 @@ import com.grimidk.formicempire.classes.entities.invasion.InvasionAlert;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyHuntService;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyInvasionService;
 import com.grimidk.formicempire.classes.entities.world.Bridge;
+import com.grimidk.formicempire.classes.entities.world.GeographicFeature;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.world.ResourceSource;
 import com.grimidk.formicempire.classes.entities.dynasty.Trade;
@@ -914,6 +915,25 @@ public class SaveManager {
         
         save.setWorldHexes(hexList);
         save.setColonies(colonyList);
+
+        List<Savefile.SavedGeographicFeature> featureList = new ArrayList<>();
+        if (w.getGeographicFeatures() != null) {
+            for (GeographicFeature gf : w.getGeographicFeatures()) {
+                if (gf == null) continue;
+                Savefile.SavedGeographicFeature sgf = new Savefile.SavedGeographicFeature();
+                sgf.id = gf.getId();
+                sgf.type = gf.getType().name();
+                sgf.name = gf.getName();
+                sgf.nameKey = gf.getNameKey();
+                for (Hex h : gf.getHexes()) {
+                    if (h != null) {
+                        sgf.hexCoords.add(new int[]{h.getQ(), h.getR()});
+                    }
+                }
+                featureList.add(sgf);
+            }
+        }
+        save.setGeographicFeatures(featureList);
     }
 
     private static void applyPlayerColonySummary(Savefile save, Colony c) {

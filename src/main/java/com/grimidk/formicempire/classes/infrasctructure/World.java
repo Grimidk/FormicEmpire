@@ -1368,9 +1368,35 @@ public class World {
         this.geographicNamingService.reset();
     }
 
-    public void addGeographicFeature(GeographicFeature feature) {
-        if (feature == null) return;
-        this.geographicFeatures.add(feature);
+    public int allocateGeographicFeatureId() {
+        int maxId = 0;
+        for (GeographicFeature gf : this.geographicFeatures) {
+            if (gf != null && gf.getId() > maxId) {
+                maxId = gf.getId();
+            }
+        }
+        return maxId + 1;
+    }
+
+    public boolean removeGeographicFeature(GeographicFeature feature) {
+        if (feature == null || !this.geographicFeatures.remove(feature)) {
+            return false;
+        }
+        rebuildGeographicFeatureIndices();
+        return true;
+    }
+
+    public void rebuildGeographicFeatureIndices() {
+        this.hexToFeature.clear();
+        this.hexToRiverFeature.clear();
+        this.riverEdgeToFeature.clear();
+        for (GeographicFeature feature : this.geographicFeatures) {
+            if (feature == null) continue;
+            indexGeographicFeature(feature);
+        }
+    }
+
+    private void indexGeographicFeature(GeographicFeature feature) {
         for (Hex h : feature.getHexes()) {
             if (feature.getType() == GeographicFeature.FeatureType.RIVER) {
                 this.hexToRiverFeature.putIfAbsent(h, feature);
@@ -1394,6 +1420,12 @@ public class World {
             }
         }
         feature.recalculateCentroid(this.worldWidth);
+    }
+
+    public void addGeographicFeature(GeographicFeature feature) {
+        if (feature == null) return;
+        this.geographicFeatures.add(feature);
+        indexGeographicFeature(feature);
     }
 
     public void generateGeographicFeatures() {
@@ -4392,6 +4424,9 @@ public class World {
         if (b == GameConstants.BIOME_PRAIRIE) {
             return absLat <= 0.68;
         }
+        if (b == GameConstants.BIOME_SAVANNA) {
+            return absLat <= 0.42;
+        }
         if (b == GameConstants.BIOME_SWAMP) {
             return absLat <= 0.60 && (hydro == HydrologyLevel.WET || hasRiver || isCoastal);
         }
@@ -4455,6 +4490,9 @@ public class World {
         }
         if ((b == GameConstants.BIOME_PLAINS || b == GameConstants.BIOME_PRAIRIE) && moisture >= 0.34 && moisture <= 0.64) {
             return 75;
+        }
+        if (b == GameConstants.BIOME_SAVANNA && absLat <= 0.36 && moisture >= 0.28 && moisture <= 0.56) {
+            return 85;
         }
         if (b == GameConstants.BIOME_FOREST && absLat >= 0.22 && absLat <= 0.62 && moisture >= 0.56) {
             return 85;
@@ -4668,6 +4706,89 @@ public class World {
         markColonizedHexIndexDirty();
         startColony.setActive(true);
         changeActiveHex(spawnHex);
+    }
+
+    private void spawnPlayerIntoExistingWorld(Biome startBiome, String baseName, String playerTitleKey) {
+        if (this.hexes == null || this.hexes.isEmpty()) {
+            return;
+        }
+        if (startBiome == null) {
+            startBiome = GameConstants.BIOME_PLAINS;
+        }
+        if (baseName == null || baseName.isEmpty()) {
+            baseName = "Player";
+        }
+        if (playerTitleKey == null || playerTitleKey.isEmpty()) {
+            playerTitleKey = GameConstants.DYNASTY_TITLE_DYNASTY.getNameKey();
+        }
+        baseName = formatName(baseName);
+        DynastyTitle playerTitle = GameConstants.getDynastyTitleByKey(playerTitleKey);
+        String dynName = LanguageStrings.formatDynastyName(baseName, playerTitle);
+        namingService.registerUsedName(dynName);
+
+        Dynasty playerDynasty = new Dynasty(this.dynastyIdCounter++, dynName, playerTitle.getNameKey(), true, GameConstants.SPECIES_OMNI);
+        playerDynasty.setThemeBase(baseName);
+        playerDynasty.setStartingDiet(this.starterDiet != null ? this.starterDiet : GameConstants.DIET_FUNGIVOROUS);
+        playerDynasty.getStarterService().initializeDynasty(playerDynasty);
+
+        Colony startColony = new Colony(this.colonyIdCounter++, namingService.generateCapitalName(baseName), true);
+        playerDynasty.addColony(startColony);
+        playerDynasty.setCapital(startColony);
+        registerDynasty(playerDynasty);
+        ColonyStarterService.shared().initializeNewColony(startColony);
+
+        List<Hex> mainlandMatch = new ArrayList<>();
+        List<Hex> anyBiomeMatch = new ArrayList<>();
+        List<Hex> mainlandStarter = new ArrayList<>();
+        List<Hex> anyLand = new ArrayList<>();
+        for (Hex h : this.hexes) {
+            if (h == null || h.getColony() != null || !isLandHex(h)) {
+                continue;
+            }
+            if (h.getBiome() == startBiome) {
+                if (!h.isIsland()) {
+                    mainlandMatch.add(h);
+                } else {
+                    anyBiomeMatch.add(h);
+                }
+            }
+            if (!h.isIsland() && h.getBiome() != null && h.getBiome().canStart()) {
+                mainlandStarter.add(h);
+            }
+            anyLand.add(h);
+        }
+
+        Hex spawnHex = null;
+        if (!mainlandMatch.isEmpty()) {
+            spawnHex = mainlandMatch.get(GameRandom.nextInt(mainlandMatch.size()));
+        } else if (!anyBiomeMatch.isEmpty()) {
+            spawnHex = anyBiomeMatch.get(GameRandom.nextInt(anyBiomeMatch.size()));
+        } else if (!mainlandStarter.isEmpty()) {
+            spawnHex = mainlandStarter.get(GameRandom.nextInt(mainlandStarter.size()));
+            spawnHex.setBiome(startBiome);
+            spawnHex.setLocalWeather(getRandomWeather(startBiome));
+        } else if (!anyLand.isEmpty()) {
+            spawnHex = anyLand.get(GameRandom.nextInt(anyLand.size()));
+            spawnHex.setBiome(startBiome);
+            spawnHex.setLocalWeather(getRandomWeather(startBiome));
+        } else {
+            spawnHex = this.hexes.get(0);
+            spawnHex.setBiome(startBiome);
+            spawnHex.setLocalWeather(getRandomWeather(startBiome));
+        }
+
+        spawnHex.setColony(startColony);
+        playerDynasty.discoverHexAndAdjacent(spawnHex);
+        markColonizedHexIndexDirty();
+        startColony.setActive(true);
+        changeActiveHex(spawnHex);
+        historyService.record(WorldHistoryEventType.DYNASTY_FORMED, LanguageStrings.HISTORY_DYNASTY_FORMED_FMT,
+                playerDynasty.getId(), startColony.getId(), -1,
+                WorldHistoryEvent.dynastyArg(playerDynasty.getId()));
+        historyService.record(WorldHistoryEventType.COLONY_FOUNDED, LanguageStrings.HISTORY_COLONY_FOUNDED_FMT,
+                playerDynasty.getId(), startColony.getId(), -1,
+                WorldHistoryEvent.colonyArg(startColony.getId()),
+                WorldHistoryEvent.dynastyArg(playerDynasty.getId()));
     }
 
     private void distributeRivalDynastiesAcrossContinents(Map<Integer, Set<Hex>> continentHexes) {
@@ -6490,10 +6611,12 @@ public class World {
                 options.add(GameConstants.BIOME_FOREST);
                 options.add(GameConstants.BIOME_JUNGLE);
                 options.add(GameConstants.BIOME_SWAMP);
+                options.add(GameConstants.BIOME_SAVANNA);
                 break;
             case 3:
                 options.add(GameConstants.BIOME_JUNGLE);
                 options.add(GameConstants.BIOME_SWAMP);
+                options.add(GameConstants.BIOME_SAVANNA);
                 options.add(GameConstants.BIOME_DESERT);
                 break;
             case 4:
@@ -6753,9 +6876,32 @@ public class World {
             linkNeighbors(hexMap);
             classifyLandmasses();
             ensureFaultLinesReconstructed();
+            if (savefile.getGeographicFeatures() != null && !savefile.getGeographicFeatures().isEmpty()) {
+                clearGeographicFeatures();
+                for (Savefile.SavedGeographicFeature sgf : savefile.getGeographicFeatures()) {
+                    if (sgf == null || sgf.type == null) continue;
+                    try {
+                        GeographicFeature.FeatureType type = GeographicFeature.FeatureType.valueOf(sgf.type);
+                        GeographicFeature gf = new GeographicFeature(sgf.id, type, sgf.name, sgf.nameKey);
+                        if (sgf.hexCoords != null) {
+                            for (int[] coord : sgf.hexCoords) {
+                                if (coord != null && coord.length >= 2) {
+                                    Hex fh = getHexAt(coord[0], coord[1]);
+                                    if (fh != null) {
+                                        gf.addHex(fh);
+                                    }
+                                }
+                            }
+                        }
+                        addGeographicFeature(gf);
+                    } catch (Exception ignore) {}
+                }
+            }
             System.out.println("[World] Loaded world grid from savefile (" + this.hexes.size() + " hexes, " + loadedColonies.size() + " colonies).");
             System.out.println("[World] Landmasses: " + this.continentCount + " continent(s), "
                     + this.islandCount + " island(s).");
+            this.colonyIdCounter = Math.max(this.colonyIdCounter, maxColId + 1);
+            this.dynastyIdCounter = Math.max(this.dynastyIdCounter, maxDynastyId + 1);
             if (loadedColonies.isEmpty()) {
                 this.historyService.setRecordingEnabled(true);
                 Colony colony = null;
@@ -6767,6 +6913,21 @@ public class World {
                 Biome chosenBiome = getBiomeById(starterBiomeId);
                 if (chosenBiome == null) chosenBiome = GameConstants.BIOME_PLAINS;
                 populateDynasties(chosenBiome, colony, baseName, playerTitleKey);
+            } else if (!this.spectatorMode) {
+                boolean hasPlayerColony = false;
+                for (Colony c : loadedColonies.values()) {
+                    if (c != null && c.isPlayer()) {
+                        hasPlayerColony = true;
+                        break;
+                    }
+                }
+                if (!hasPlayerColony) {
+                    this.historyService.setRecordingEnabled(true);
+                    int starterBiomeId = savefile.getStarterBiomeId() > 0 ? savefile.getStarterBiomeId() : GameConstants.BIOME_PLAINS.getId();
+                    Biome chosenBiome = getBiomeById(starterBiomeId);
+                    if (chosenBiome == null) chosenBiome = GameConstants.BIOME_PLAINS;
+                    spawnPlayerIntoExistingWorld(chosenBiome, baseName, playerTitleKey);
+                }
             }
         } else {
             System.out.println("[World] No map data in save (or old save version). Generating fresh world map for existing colony.");

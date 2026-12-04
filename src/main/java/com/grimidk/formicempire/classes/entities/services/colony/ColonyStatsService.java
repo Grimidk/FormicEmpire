@@ -28,7 +28,11 @@ public class ColonyStatsService {
         if (colony.hasBuilding(GameUnlocks.PLANT_CHAMBER_3_SILK)) {
             base += 60000;
         }
-        return applyResourceMoundCapacity(colony, base, GameUnlocks.PLANT_MOUND_2, GameUnlocks.PLANT_MOUND_4);
+        int result = applyResourceMoundCapacity(colony, base, GameUnlocks.PLANT_MOUND_2, GameUnlocks.PLANT_MOUND_4);
+        if (result > 0 && colony != null && colony.hasUpgrade(GameUnlocks.ASSIMILATED_GRANARY)) {
+            result = (int) Math.round(result * GameNumbers.ASSIMILATED_GRANARY_PLANT_CAPACITY_MULT);
+        }
+        return result;
     }
     public int getMushroomsCapacity(Colony colony) {
         int base = 0;
@@ -409,7 +413,19 @@ public class ColonyStatsService {
         return Math.round(GameNumbers.MILITARY_BASELINE_HEALTH * (1f + bonus));
     }
 
-    public int getBaseTempRes(Colony colony) { return colony.hasUpgrade(GameUnlocks.STAT_LONGEVITY) ? 25 : 0; }
+    public static boolean isInCryobiosis(Colony colony, Temperature currentTemp) {
+        return colony != null
+                && colony.hasUpgrade(GameUnlocks.ASSIMILATED_COLDRESIST)
+                && (currentTemp == GameConstants.TEMP_FREEZING || currentTemp == GameConstants.TEMP_COLD);
+    }
+
+    public int getBaseTempRes(Colony colony) {
+        int base = (colony != null && colony.hasUpgrade(GameUnlocks.STAT_LONGEVITY)) ? 25 : 0;
+        if (colony != null && colony.hasUpgrade(GameUnlocks.ASSIMILATED_COLDRESIST)) {
+            base += GameNumbers.ASSIMILATED_COLDRESIST_TEMP_RES_BONUS;
+        }
+        return base;
+    }
     public int getBaseRegen(Colony colony) {
         return colony.hasUpgrade(GameUnlocks.STAT_SKELETON) ? GameNumbers.ANT_REGEN_PERCENT_BASE : 0;
     }
@@ -598,6 +614,13 @@ public class ColonyStatsService {
         float split = getForagerSplit(colony)[0];
         return foragerCount * split * getCollectingRate(colony);
     }
+
+    public double getExtrafloralNectarHourly(Colony colony) {
+        if (colony == null || !colony.hasUpgrade(GameUnlocks.ASSIMILATED_SYMBIOSIS)) {
+            return 0.0;
+        }
+        return getPlantProductionHourly(colony) * GameNumbers.ASSIMILATED_SYMBIOSIS_NECTAR_RATIO;
+    }
     
     public double getWaterProductionHourly(Colony colony) {
         int foragerCount = colony.getAssignedRoleCount(GameConstants.ROLE_FORAGER);
@@ -705,8 +728,11 @@ public class ColonyStatsService {
     }
 
     public int getTotalProduction(Colony colony){
+        int antBread = colony.hasUpgrade(GameUnlocks.ASSIMILATED_GRANARY)
+                ? (int) Math.round(getPlantProduction(colony) * GameNumbers.ASSIMILATED_GRANARY_ANT_BREAD_EFFICIENCY)
+                : 0;
         if (!colony.canEatFungi()) {
-            return Math.round(getProteinProduction(colony) * getMeatEatingEfficiency(colony));
+            return Math.round(getProteinProduction(colony) * getMeatEatingEfficiency(colony)) + antBread;
         }
         int farmerCount = getEffectiveFarmerCount(colony);
         double potentialOutput = farmerCount * getConversionRate(colony) * 1440.0;
@@ -714,12 +740,12 @@ public class ColonyStatsService {
         if (colony.canEatMeat()) {
             int plantInput = getPlantProduction(colony) + colony.getPlants();
             int fungiOutput = Math.min((int) potentialOutput, plantInput);
-            return fungiOutput + Math.round(getProteinProduction(colony) * getMeatEatingEfficiency(colony));
+            return fungiOutput + Math.round(getProteinProduction(colony) * getMeatEatingEfficiency(colony)) + antBread;
         }
 
         int sustainableInput = getPlantProduction(colony) + colony.getPlants() + ((getProteinProduction(colony) + colony.getProtein()) * 2);
                                
-        return Math.min((int)potentialOutput, sustainableInput);
+        return Math.max(Math.min((int)potentialOutput, sustainableInput), antBread);
     }
 
     public int getTotalConsumption(Colony colony){

@@ -1501,6 +1501,21 @@ public final class LanguageStrings {
     public static final String DYNASTY_THEME_CAVE = "DYNASTY_THEME_CAVE";
     public static final String DYNASTY_THEME_FOREST = "DYNASTY_THEME_FOREST";
     public static final String DYNASTY_THEME_JUNGLE = "DYNASTY_THEME_JUNGLE";
+    public static final String DYNASTY_THEME_MATABELE = "DYNASTY_THEME_MATABELE";
+    public static final String DYNASTY_THEME_MEDIC = "DYNASTY_THEME_MEDIC";
+    public static final String DYNASTY_THEME_SAVANNA = "DYNASTY_THEME_SAVANNA";
+    public static final String DYNASTY_THEME_ACACIA = "DYNASTY_THEME_ACACIA";
+    public static final String DYNASTY_THEME_THORN = "DYNASTY_THEME_THORN";
+    public static final String DYNASTY_THEME_NECTAR = "DYNASTY_THEME_NECTAR";
+    public static final String DYNASTY_THEME_SIBERIAN = "DYNASTY_THEME_SIBERIAN";
+    public static final String DYNASTY_THEME_FROST = "DYNASTY_THEME_FROST";
+    public static final String DYNASTY_THEME_TUNDRA = "DYNASTY_THEME_TUNDRA";
+    public static final String DYNASTY_THEME_HARVESTER = "DYNASTY_THEME_HARVESTER";
+    public static final String DYNASTY_THEME_GRAIN = "DYNASTY_THEME_GRAIN";
+    public static final String DYNASTY_THEME_GRANARY = "DYNASTY_THEME_GRANARY";
+    public static final String DYNASTY_THEME_ARGENTINE = "DYNASTY_THEME_ARGENTINE";
+    public static final String DYNASTY_THEME_SUPERCOLONY = "DYNASTY_THEME_SUPERCOLONY";
+    public static final String DYNASTY_THEME_PAMPA = "DYNASTY_THEME_PAMPA";
     public static final String SAVE_ENTER_DYNASTY_TITLE = "SAVE_ENTER_DYNASTY_TITLE";
     public static final String SAVE_DYNASTY_PREVIEW = "SAVE_DYNASTY_PREVIEW";
     public static final String SAVE_DYNASTY_CONFIRM = "SAVE_DYNASTY_CONFIRM";
@@ -1787,6 +1802,7 @@ public final class LanguageStrings {
     public static final String BIOME_PEAK = "BIOME_PEAK";
     public static final String BIOME_ABYSS = "BIOME_ABYSS";
     public static final String BIOME_BARREN = "BIOME_BARREN";
+    public static final String BIOME_SAVANNA = "BIOME_SAVANNA";
     public static final String CONTINENT_LABEL = "CONTINENT_LABEL";
     public static final String CONTINENT_FMT = "CONTINENT_FMT";
     public static final String ARCHIPELAGO_LABEL = "ARCHIPELAGO_LABEL";
@@ -2537,6 +2553,46 @@ public final class LanguageStrings {
     public static final String ASSIMILATED_ASSIMILATION_DESC = "ASSIMILATED_ASSIMILATION_DESC";
     public static final String ASSIMILATION_OMNI = "ASSIMILATION_OMNI";
     public static final String ASSIMILATION_OMNI_DESC = "ASSIMILATION_OMNI_DESC";
+
+    public static final String SPECIES_MATABELE = "SPECIES_MATABELE";
+    public static final String SPECIES_MATABELE_SCIENTIFIC = "SPECIES_MATABELE_SCIENTIFIC";
+    public static final String ASSIMILATED_MEDIC = "ASSIMILATED_MEDIC";
+    public static final String ASSIMILATED_MEDIC_FLAVOR = "ASSIMILATED_MEDIC_FLAVOR";
+    public static final String ASSIMILATED_MEDIC_DESC = "ASSIMILATED_MEDIC_DESC";
+    public static final String ASSIMILATION_MEDIC = "ASSIMILATION_MEDIC";
+    public static final String ASSIMILATION_MEDIC_DESC = "ASSIMILATION_MEDIC_DESC";
+
+    public static final String SPECIES_ACACIA = "SPECIES_ACACIA";
+    public static final String SPECIES_ACACIA_SCIENTIFIC = "SPECIES_ACACIA_SCIENTIFIC";
+    public static final String ASSIMILATED_SYMBIOSIS = "ASSIMILATED_SYMBIOSIS";
+    public static final String ASSIMILATED_SYMBIOSIS_FLAVOR = "ASSIMILATED_SYMBIOSIS_FLAVOR";
+    public static final String ASSIMILATED_SYMBIOSIS_DESC = "ASSIMILATED_SYMBIOSIS_DESC";
+    public static final String ASSIMILATION_SYMBIOSIS = "ASSIMILATION_SYMBIOSIS";
+    public static final String ASSIMILATION_SYMBIOSIS_DESC = "ASSIMILATION_SYMBIOSIS_DESC";
+
+    public static final String SPECIES_SIBERIAN = "SPECIES_SIBERIAN";
+    public static final String SPECIES_SIBERIAN_SCIENTIFIC = "SPECIES_SIBERIAN_SCIENTIFIC";
+    public static final String ASSIMILATED_COLDRESIST = "ASSIMILATED_COLDRESIST";
+    public static final String ASSIMILATED_COLDRESIST_FLAVOR = "ASSIMILATED_COLDRESIST_FLAVOR";
+    public static final String ASSIMILATED_COLDRESIST_DESC = "ASSIMILATED_COLDRESIST_DESC";
+    public static final String ASSIMILATION_COLDRESIST = "ASSIMILATION_COLDRESIST";
+    public static final String ASSIMILATION_COLDRESIST_DESC = "ASSIMILATION_COLDRESIST_DESC";
+
+    public static final String SPECIES_HARVESTER = "SPECIES_HARVESTER";
+    public static final String SPECIES_HARVESTER_SCIENTIFIC = "SPECIES_HARVESTER_SCIENTIFIC";
+    public static final String ASSIMILATED_GRANARY = "ASSIMILATED_GRANARY";
+    public static final String ASSIMILATED_GRANARY_FLAVOR = "ASSIMILATED_GRANARY_FLAVOR";
+    public static final String ASSIMILATED_GRANARY_DESC = "ASSIMILATED_GRANARY_DESC";
+    public static final String ASSIMILATION_GRANARY = "ASSIMILATION_GRANARY";
+    public static final String ASSIMILATION_GRANARY_DESC = "ASSIMILATION_GRANARY_DESC";
+
+    public static final String SPECIES_ARGENTINE = "SPECIES_ARGENTINE";
+    public static final String SPECIES_ARGENTINE_SCIENTIFIC = "SPECIES_ARGENTINE_SCIENTIFIC";
+    public static final String ASSIMILATED_SUPERCOLONY = "ASSIMILATED_SUPERCOLONY";
+    public static final String ASSIMILATED_SUPERCOLONY_FLAVOR = "ASSIMILATED_SUPERCOLONY_FLAVOR";
+    public static final String ASSIMILATED_SUPERCOLONY_DESC = "ASSIMILATED_SUPERCOLONY_DESC";
+    public static final String ASSIMILATION_SUPERCOLONY = "ASSIMILATION_SUPERCOLONY";
+    public static final String ASSIMILATION_SUPERCOLONY_DESC = "ASSIMILATION_SUPERCOLONY_DESC";
 
     public static final String METHOD_LAND = "METHOD_LAND";
     public static final String METHOD_AIR = "METHOD_AIR";
@@ -3315,6 +3371,8 @@ public final class LanguageStrings {
     public static final String GEOGRAPHIC_FEATURE_ICE_CAP = "GEOGRAPHIC_FEATURE_ICE_CAP";
     public static final String GEOGRAPHIC_FEATURE_CONTINENT = "GEOGRAPHIC_FEATURE_CONTINENT";
     public static final String GEOGRAPHIC_FEATURE_TRENCH = "GEOGRAPHIC_FEATURE_TRENCH";
+    public static final String GEOGRAPHIC_FEATURE_SEA = "GEOGRAPHIC_FEATURE_SEA";
+    public static final String GEOGRAPHIC_FEATURE_REGION = "GEOGRAPHIC_FEATURE_REGION";
     public static final String SAVE_SPECTATOR_MODE = "SAVE_SPECTATOR_MODE";
     public static final String UI_SPEED_HYPER_TURBO = "UI_SPEED_HYPER_TURBO";
     public static final String MAP_WORLD_LOGS_TITLE_FMT = "MAP_WORLD_LOGS_TITLE_FMT";
@@ -3408,6 +3466,7 @@ public final class LanguageStrings {
     public static final String UI_WORLD_STAGE_PLATES = "UI_WORLD_STAGE_PLATES";
     public static final String UI_WORLD_STAGE_LAND = "UI_WORLD_STAGE_LAND";
     public static final String UI_WORLD_STAGE_BIOMES = "UI_WORLD_STAGE_BIOMES";
+    public static final String UI_WORLD_STAGE_LABELS = "UI_WORLD_STAGE_LABELS";
     public static final String UI_WORLD_STAGE_DYNASTIES = "UI_WORLD_STAGE_DYNASTIES";
     public static final String UI_WORLD_AUTO_GENERATE = "UI_WORLD_AUTO_GENERATE";
     public static final String UI_WORLD_SAVE_MAP = "UI_WORLD_SAVE_MAP";
@@ -3535,6 +3594,14 @@ public final class LanguageStrings {
     public static final String WORLD_BUILDER_ERR_LAUNCH_FMT = "WORLD_BUILDER_ERR_LAUNCH_FMT";
     public static final String WORLD_BUILDER_CAPITAL_FMT = "WORLD_BUILDER_CAPITAL_FMT";
     public static final String WORLD_BUILDER_OUTPOST_FMT = "WORLD_BUILDER_OUTPOST_FMT";
+    public static final String WORLD_BUILDER_LABELS_LABEL = "WORLD_BUILDER_LABELS_LABEL";
+    public static final String WORLD_BUILDER_LABEL_NEW = "WORLD_BUILDER_LABEL_NEW";
+    public static final String WORLD_BUILDER_LABEL_RENAME = "WORLD_BUILDER_LABEL_RENAME";
+    public static final String WORLD_BUILDER_LABEL_DELETE = "WORLD_BUILDER_LABEL_DELETE";
+    public static final String WORLD_BUILDER_LABEL_NAME_PROMPT = "WORLD_BUILDER_LABEL_NAME_PROMPT";
+    public static final String WORLD_BUILDER_LABEL_NONE = "WORLD_BUILDER_LABEL_NONE";
+    public static final String WORLD_BUILDER_STATUS_GEN_LABELS = "WORLD_BUILDER_STATUS_GEN_LABELS";
+    public static final String WORLD_BUILDER_STATUS_SELECT_LABEL = "WORLD_BUILDER_STATUS_SELECT_LABEL";
     public static final String WORLDGEN_STEP_PROGRESS_FMT = "WORLDGEN_STEP_PROGRESS_FMT";
     public static final String WORLDGEN_STEP_INIT = "WORLDGEN_STEP_INIT";
     public static final String WORLDGEN_STEP_ALLOCATE = "WORLDGEN_STEP_ALLOCATE";
@@ -3582,7 +3649,6 @@ public final class LanguageStrings {
     public static final String HOTKEY_G = "HOTKEY_G";
     public static final String CHEAT_GLOSSARY_REVEALED_TITLE = "CHEAT_GLOSSARY_REVEALED_TITLE";
     public static final String CHEAT_GLOSSARY_REVEALED_MSG = "CHEAT_GLOSSARY_REVEALED_MSG";
-    public static final String CHEAT_GLOSSARY_HIDDEN_MSG = "CHEAT_GLOSSARY_HIDDEN_MSG";
     public static final String HELP_UNDISCOVERED_TITLE = "HELP_UNDISCOVERED_TITLE";
     public static final String HELP_DISCOVERY_PROGRESS_FMT = "HELP_DISCOVERY_PROGRESS_FMT";
     public static final String HELP_DISCOVERY_REVEAL_ALL_BADGE = "HELP_DISCOVERY_REVEAL_ALL_BADGE";

@@ -304,7 +304,8 @@ public class BattleSimulatorDialog extends ZeroDialog {
             GameConstants.BIOME_CLIFFS,
             GameConstants.BIOME_WETLANDS,
             GameConstants.BIOME_MANGROVE,
-            GameConstants.BIOME_PRAIRIE
+            GameConstants.BIOME_PRAIRIE,
+            GameConstants.BIOME_SAVANNA
     };
 
     private static final int DEFAULT_ROLE_MAX_COUNT = 5000;
@@ -362,7 +363,8 @@ public class BattleSimulatorDialog extends ZeroDialog {
             GameUnlocks.ASSIMILATED_ACIDSPIT,
             GameUnlocks.ASSIMILATED_SELFDESTRUCT,
             GameUnlocks.SYNERGY_CORROSIVE_BOMBS,
-            GameUnlocks.ASSIMILATED_RAFTING
+            GameUnlocks.ASSIMILATED_RAFTING,
+            GameUnlocks.ASSIMILATED_MEDIC
     );
 
     static List<Upgrade> getCombatUpgrades() {

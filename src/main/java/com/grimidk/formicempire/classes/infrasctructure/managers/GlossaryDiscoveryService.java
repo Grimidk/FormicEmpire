@@ -219,6 +219,79 @@ public class GlossaryDiscoveryService {
         version.incrementAndGet();
     }
 
+    public boolean discoverAll() {
+        boolean changed = false;
+        for (AntSpecies s : GameConstants.getSpecies()) {
+            changed |= discoverSilent(Category.ANT_SPECIES, s.getId());
+            if (s.getAssimilation() != null) {
+                changed |= discoverSilent(Category.ASSIMILATION, s.getAssimilation().getId());
+            }
+        }
+        for (Assimilation a : GameUnlocks.getAssimilations()) {
+            changed |= discoverSilent(Category.ASSIMILATION, a.getId());
+        }
+        for (AntClass c : GameConstants.getAntClasses()) {
+            if (c != GameConstants.CLASS_DEAD && c != GameConstants.CLASS_ZOMBIE) {
+                changed |= discoverSilent(Category.ANT_CLASS, c.getId());
+            }
+        }
+        for (AntModSlot slot : GameConstants.getConfigurableModSlots()) {
+            for (AntMod mod : GameConstants.getModsForSlot(slot)) {
+                if (!mod.isNone()) {
+                    changed |= discoverSilent(Category.ANT_MOD, mod.getId());
+                }
+            }
+        }
+        for (Species s : GameConstants.getCritterSpecies()) {
+            changed |= discoverSilent(Category.CRITTER_SPECIES, s.getId());
+        }
+        for (AntRole role : GameConstants.getAntRoles()) {
+            changed |= discoverSilent(Category.ANT_ROLE, role.getId());
+        }
+        for (Rank rank : GameConstants.getColonyRanks()) {
+            changed |= discoverSilent(Category.RANK, rank.getId());
+        }
+        for (TradeMethod m : GameConstants.getTradeMethods()) {
+            changed |= discoverSilent(Category.TRADE_METHOD, m.getId());
+        }
+        for (ColonyLoyaltyModifier m : GameConstants.getColonyLoyaltyModifiers()) {
+            changed |= discoverSilent(Category.LOYALTY_MODIFIER, m.getId());
+        }
+        for (Upgrade u : GameUnlocks.getUpgrades()) {
+            changed |= discoverSilent(Category.UPGRADE, u.getId());
+        }
+        for (Building b : GameUnlocks.getBuildings()) {
+            changed |= discoverSilent(Category.BUILDING, b.getId());
+        }
+        for (Synergy s : GameUnlocks.getSynergies()) {
+            changed |= discoverSilent(Category.SYNERGY, s.getId());
+        }
+        for (Skill skill : GameConstants.getSkills()) {
+            changed |= discoverSilent(Category.SKILL, skill.getId());
+        }
+        for (ResourceType r : GameConstants.getResources()) {
+            changed |= discoverSilent(Category.RESOURCE, r.getId());
+        }
+        for (Biome b : GameConstants.getBiomes()) {
+            changed |= discoverSilent(Category.BIOME, b.getId());
+        }
+        for (Weather w : GameConstants.getWeathers()) {
+            changed |= discoverSilent(Category.WEATHER, w.getId());
+        }
+        for (DisasterType d : GameConstants.getDisasterTypes()) {
+            changed |= discoverSilent(Category.DISASTER, d.getId());
+        }
+        if (changed) {
+            dirty.set(true);
+            version.incrementAndGet();
+        }
+        return changed;
+    }
+
+    private boolean discoverSilent(Category category, int id) {
+        return category != null && id > 0 && discovered.get(category).add(id);
+    }
+
     public boolean isDirty() {
         return dirty.get();
     }

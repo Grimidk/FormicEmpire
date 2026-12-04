@@ -649,7 +649,11 @@ public final class WarCreatureCombatService {
         }
         boolean killed = target.applyBattleDamage(dealt) <= 0f;
         if (killed) {
-            killParticipant(state, target, targetSide, ctx.touchedColonies);
+            if (tryTriageParticipant(state, target, targetSide, GameRandom.nextDouble())) {
+                killed = false;
+            } else {
+                killParticipant(state, target, targetSide, ctx.touchedColonies);
+            }
         }
         state.getNumericFeed().recordD6Roll(
                 state.getTickIndex(), attackerIsAttackerSide, d6Roll, d6Target, false, dealt, killed,
@@ -692,6 +696,30 @@ public final class WarCreatureCombatService {
             }
         }
         return mult;
+    }
+
+    static boolean tryTriageParticipant(WarBattleState state, WarBattleParticipant victim, WarBattleSideState side,
+            double roll) {
+        if (victim == null || side == null || side.getDynasty() == null || victim.hasBeenTriaged()) {
+            return false;
+        }
+        if (!side.getDynasty().hasUpgrade(GameUnlocks.ASSIMILATED_MEDIC)) {
+            return false;
+        }
+        if (roll >= GameNumbers.ASSIMILATED_MEDIC_RESCUE_CHANCE) {
+            return false;
+        }
+        synchronized (side) {
+            List<WarBattleParticipant> active = side.getActive(victim.getBattleLine());
+            if (!active.remove(victim)) {
+                return false;
+            }
+            victim.markTriaged();
+            victim.reviveAtFraction(GameNumbers.ASSIMILATED_MEDIC_RESCUE_HP_FRACTION);
+            side.getReserve(victim.getBattleLine()).add(victim);
+        }
+        clearFocusOn(state, victim);
+        return true;
     }
 
     private static void killParticipant(WarBattleState state, WarBattleParticipant victim, WarBattleSideState side,

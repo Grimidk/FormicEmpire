@@ -131,7 +131,8 @@ public class WorldBiomeTransformationService {
                 || biome == GameConstants.BIOME_WETLANDS
                 || biome == GameConstants.BIOME_SWAMP
                 || biome == GameConstants.BIOME_PRAIRIE
-                || biome == GameConstants.BIOME_PLAINS;
+                || biome == GameConstants.BIOME_PLAINS
+                || biome == GameConstants.BIOME_SAVANNA;
     }
 
     public static Biome getOverharvestDegradationBiome(Biome current) {
@@ -143,7 +144,8 @@ public class WorldBiomeTransformationService {
         if (current == GameConstants.BIOME_WETLANDS
                 || current == GameConstants.BIOME_SWAMP
                 || current == GameConstants.BIOME_PRAIRIE
-                || current == GameConstants.BIOME_PLAINS) {
+                || current == GameConstants.BIOME_PLAINS
+                || current == GameConstants.BIOME_SAVANNA) {
             return GameConstants.BIOME_BARREN;
         }
         return null;
@@ -153,7 +155,8 @@ public class WorldBiomeTransformationService {
         if (hex == null || hex.getBiome() == null) {
             return false;
         }
-        if (colony != null && colony.hasUpgrade(GameUnlocks.STAT_HEX_SUSTAIN)) {
+        if (colony != null && (colony.hasUpgrade(GameUnlocks.STAT_HEX_SUSTAIN)
+                || colony.hasUpgrade(GameUnlocks.ASSIMILATED_SYMBIOSIS))) {
             return false;
         }
         if (hex.getResourceDepletionPercent() < 100) {

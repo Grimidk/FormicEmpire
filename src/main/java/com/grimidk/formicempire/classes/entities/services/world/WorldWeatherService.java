@@ -115,8 +115,13 @@ public final class WorldWeatherService {
                     || biome == GameConstants.BIOME_PEAK
                     || biome == GameConstants.BIOME_TAIGA;
         }
-        if (weather == GameConstants.WEATHER_SAND_STORM || weather == GameConstants.WEATHER_HEAT) {
+        if (weather == GameConstants.WEATHER_SAND_STORM) {
             return biome == GameConstants.BIOME_DESERT || biome == GameConstants.BIOME_BARREN;
+        }
+        if (weather == GameConstants.WEATHER_HEAT) {
+            return biome == GameConstants.BIOME_DESERT
+                    || biome == GameConstants.BIOME_BARREN
+                    || biome == GameConstants.BIOME_SAVANNA;
         }
         if (weather == GameConstants.WEATHER_PYROCLASTIC_FOG) {
             return biome == GameConstants.BIOME_VOLCANIC;
@@ -227,6 +232,9 @@ public final class WorldWeatherService {
     private static Weather pickFrontWeather(Biome biome, World world) {
         if (biome == GameConstants.BIOME_DESERT) {
             return GameRandom.nextInt(100) < 25 ? GameConstants.WEATHER_SAND_STORM : GameConstants.WEATHER_HEAT;
+        }
+        if (biome == GameConstants.BIOME_SAVANNA && GameRandom.nextInt(100) < 35) {
+            return GameConstants.WEATHER_HEAT;
         }
         if (biome == GameConstants.BIOME_VOLCANIC) {
             return GameConstants.WEATHER_PYROCLASTIC_FOG;

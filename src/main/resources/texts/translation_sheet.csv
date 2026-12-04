@@ -2971,7 +2971,8 @@ UI_WORLD_STAGE_SETUP,1. Setup,1. Configuración,1. Configuração,1. Configurati
 UI_WORLD_STAGE_PLATES,2. Tectonic Plates,2. Placas Tectónicas,2. Placas Tectônicas,2. Plaques Tectoniques
 UI_WORLD_STAGE_LAND,3. Landmasses,3. Masas de Tierra,3. Massas de Terra,3. Masses Terrestres
 UI_WORLD_STAGE_BIOMES,4. Biomes,4. Biomas,4. Biomas,4. Biomes
-UI_WORLD_STAGE_DYNASTIES,5. Dynasties,5. Dinastías,5. Dinastias,5. Dynasties
+UI_WORLD_STAGE_LABELS,5. Labels,5. Etiquetas,5. Rótulos,5. Étiquettes
+UI_WORLD_STAGE_DYNASTIES,6. Dynasties,6. Dinastías,6. Dinastias,6. Dynasties
 UI_WORLD_AUTO_GENERATE,Auto-Generate Step,Autogenerar Paso,Autogerar Passo,Générer Automatiquement l'Étape
 UI_WORLD_SAVE_MAP,Save World,Guardar Mundo,Salvar Mundo,Sauvegarder le Monde
 UI_WORLD_SAVE_SUCCESS,World saved successfully to saved worlds!,¡Mundo guardado exitosamente en mundos guardados!,Mundo salvo com sucesso nos mundos salvos!,Monde sauvegardé avec succès dans les mondes sauvegardés !
@@ -3147,8 +3148,7 @@ HELP_TUTORIAL_PAGE_DYNASTY,Dynasty & Expansion,Dinastía y expansión,Dinastia e
 HELP_TUTORIAL_COMBAT_ABILITIES,"<b>Hunts, Invasions & Abilities:</b><br><br><b>Hunts (H):</b> Scouts spot prey critters on the surface. Dispatch unassigned combat squads within the troop limit before prey escapes.<br><br><b>Invasions:</b> Hostile bugs warn you 72 hours before attacking—assign defenders in time.<br><br><b>Abilities (C):</b> Trigger forced Nuptial Flights, Mass Flights, Pheromone Storms, or Creatine Diets once unlocked; watch live resource stocks and buff timers in the dialog.","<b>Cacerías, Invasiones y Habilidades:</b><br><br><b>Cacerías (H):</b> Las exploradoras hallan presas. Envía escuadrones sin asignar dentro del límite de tropas antes de que huyan.<br><br><b>Invasiones:</b> Los bichos hostiles avisan con 72 h de antelación; asigna defensores a tiempo.<br><br><b>Habilidades (C):</b> Activa vuelos nupciales, Tormenta de feromonas o Dieta de creatina con contadores en vivo.","<b>Caçadas, Invasões e Habilidades:</b><br><br><b>Caçadas (H):</b> Batedoras encontram presas. Envie esquadrões sem função dentro do limite de tropas antes que fujam.<br><br><b>Invasões:</b> Insetos hostis avisam 72 h antes; defenda a tempo.<br><br><b>Habilidades (C):</b> Ative voos nupciais, Tempestade de feromônios ou Dieta de creatina com tempo restante visível.","<b>Chasses, Invasions et Capacités :</b><br><br><b>Chasses (H) :</b> Les éclaireuses repèrent des proies. Envoyez des escouades non assignées dans la limite de troupes avant leur fuite.<br><br><b>Invasions :</b> Les insectes préviennent 72 h avant l'attaque ; défendez à temps.<br><br><b>Capacités (C) :</b> Déclenchez essaims, Tempête de phéromones ou Régime créatine avec suivi en direct."
 HOTKEY_G,Help encyclopedia (toggles),Enciclopedia de ayuda (alternar),Enciclopédia de ajuda (alternar),Encyclopédie d'aide (basculer)
 CHEAT_GLOSSARY_REVEALED_TITLE,Encyclopedia Cheat,Truco de enciclopedia,Trapaça da enciclopédia,Code encyclopédie
-CHEAT_GLOSSARY_REVEALED_MSG,All Help glossaries have been revealed across this device.,Se han revelado todos los glosarios de Ayuda en este dispositivo.,Todos os glossários da Ajuda foram revelados neste dispositivo.,Tous les glossaires d'Aide ont été révélés sur cet appareil.
-CHEAT_GLOSSARY_HIDDEN_MSG,Undiscovered Help glossary entries are obscured again.,Las entradas no descubiertas de Ayuda vuelven a estar ocultas.,Entradas não descobertas da Ajuda voltaram a ficar ocultas.,Les entrées non découvertes de l'Aide sont à nouveau masquées.
+CHEAT_GLOSSARY_REVEALED_MSG,All Help glossary entries have been marked as discovered across this device.,Todas las entradas de los glosarios de Ayuda se han marcado como descubiertas en este dispositivo.,Todas as entradas dos glossários da Ajuda foram marcadas como descobertas neste dispositivo.,Toutes les entrées des glossaires d'Aide ont été marquées comme découvertes sur cet appareil.
 HELP_UNDISCOVERED_TITLE,???,???,???,???
 HELP_DISCOVERY_PROGRESS_FMT,Discovered: %s / %s (%s%%),Descubierto: %s / %s (%s%%),Descoberto: %s / %s (%s%%),Découvert : %s / %s (%s %%)
 HELP_DISCOVERY_REVEAL_ALL_BADGE,(All Revealed),(Todo revelado),(Tudo revelado),(Tout révélé)
@@ -3242,3 +3242,65 @@ DIALOG_TUT_MAP_TUNNELS_TITLE,Underground Tunnel Network,Red de túneles subterr�
 DIALOG_TUT_MAP_TUNNELS_BODY,"Tunnels are now unlocked! Dig subterranean links between connected colonies on the world map for fast, weather-proof transport and troop movement.","¡Los túneles están desbloqueados! Excava conexiones subterráneas entre colonias en el mapa mundial para transportar recursos y tropas a salvo del clima.","Túneis desbloqueados! Cave conexões subterrâneas entre colônias no mapa-múndi para transporte rápido de recursos e tropas protegido do clima.","Les tunnels sont débloqués ! Creusez des liaisons souterraines entre vos colonies sur la carte pour un transport rapide protégé des intempéries."
 DIALOG_TUT_STATS_BASE_TITLE,Colony Statistics & Logs,Estadísticas y registros,Estatísticas e registros,Statistiques et journaux
 DIALOG_TUT_STATS_BASE_BODY,"Review breakdowns of General status, Dynasty totals, World History, Economy, Population, Local Hex yields, Rates, Mortality, and detailed Colony Logs across tabs.","Revisa desgloses de estado General, totales de Dinastía, Historia Mundial, Economía, Población, Hexágono local, Tasas, Mortalidad y el Registro de Colonia en cada pestaña.","Veja detalhes de status Geral, totais da Dinastia, História Mundial, Economia, População, Hexágono Local, Taxas, Mortalidade e o Registro da Colônia entre as abas.","Consultez état général, totaux dynastiques, histoire mondiale, économie, population, case locale, taux, mortalité et journaux détaillés de la colonie dans chaque onglet."
+BIOME_SAVANNA,Savanna,Sabana,Savana,Savane
+
+SPECIES_MATABELE,Matabele Ant,Hormiga Matabele,Formiga Matabele,Fourmi Matabélé
+SPECIES_MATABELE_SCIENTIFIC,Megaponera analis,Megaponera analis,Megaponera analis,Megaponera analis
+ASSIMILATION_MEDIC,Field Medicine,Medicina de campo,Medicina de campo,Médecine de terrain
+ASSIMILATION_MEDIC_DESC,After assimilating the matabele ant genome:,Tras asimilar el genoma de la hormiga matabele:,Após assimilar o genoma da formiga matabele:,Après assimilation du génome de la fourmi matabélé :
+ASSIMILATED_MEDIC,Field Medicine,Medicina de Campo,Medicina de Campo,Médecine de Terrain
+ASSIMILATED_MEDIC_FLAVOR,Combat Rescue,Rescate en combate,Resgate em combate,Secours au combat
+ASSIMILATED_MEDIC_DESC,"35% chance for fatally struck ants in war, hunt, and invasion battles to be triaged alive at 25% HP (once per battle); -15% abstract war casualties.","35% de probabilidad de rescatar vivas al 25% de PS a las hormigas heridas mortalmente en guerra, caza e invasiones (una vez por batalla); -15% de bajas en guerra abstracta.","35% de chance de resgatar vivas com 25% de PV formigas feridas mortalmente em guerra, caça e invasões (uma vez por batalha); -15% de baixas em guerra abstrata.","35 % de chance de secourir vivantes à 25 % de PV les fourmis mortellement touchées en guerre, chasse et invasion (une fois par bataille) ; -15 % de pertes en guerre abstraite."
+SPECIES_ACACIA,Acacia Ant,Hormiga de la Acacia,Formiga da Acácia,Fourmi d'Acacia
+SPECIES_ACACIA_SCIENTIFIC,Pseudomyrmex ferruginea,Pseudomyrmex ferruginea,Pseudomyrmex ferruginea,Pseudomyrmex ferruginea
+ASSIMILATION_SYMBIOSIS,Plant Symbiosis,Simbiosis vegetal,Simbiose vegetal,Symbiose végétale
+ASSIMILATION_SYMBIOSIS_DESC,After assimilating the acacia ant genome:,Tras asimilar el genoma de la hormiga de la acacia:,Após assimilar o genoma da formiga da acácia:,Après assimilation du génome de la fourmi d'acacia :
+ASSIMILATED_SYMBIOSIS,Plant Symbiosis,Simbiosis Vegetal,Simbiose Vegetal,Symbiose Végétale
+ASSIMILATED_SYMBIOSIS_FLAVOR,Thorn Mutualism,Mutualismo espinoso,Mutualismo espinhoso,Mutualisme d'épines
+ASSIMILATED_SYMBIOSIS_DESC,"Plant sources never deplete below 100 and never exhaust, colonies never cause overharvest barren depletion, and plant gathering secretes 15% extrafloral syrup without aphids.","Las fuentes de plantas nunca bajan de 100 ni se agotan, las colonias nunca degradan el suelo por sobreexplotación y recolectar plantas secreta 15% de jarabe sin pulgones.","Fontes de plantas nunca caem abaixo de 100 nem se esgotam, colônias nunca degradam o solo por coleta excessiva e coletar plantas secreta 15% de xarope sem pulgões.","Les sources de plantes ne tombent jamais sous 100 ni ne s'épuisent, les colonies ne causent jamais d'appauvrissement et la récolte sécrète 15 % de sirop sans pucerons."
+SPECIES_SIBERIAN,Siberian Ant,Hormiga Siberiana,Formiga Siberiana,Fourmi de Sibérie
+SPECIES_SIBERIAN_SCIENTIFIC,Formica gagatoides,Formica gagatoides,Formica gagatoides,Formica gagatoides
+ASSIMILATION_COLDRESIST,Cold Resistance,Resistencia al frío,Resistência ao frio,Résistance au froid
+ASSIMILATION_COLDRESIST_DESC,After assimilating the siberian ant genome:,Tras asimilar el genoma de la hormiga siberiana:,Após assimilar o genoma da formiga siberiana:,Après assimilation du génome de la fourmi de Sibérie :
+ASSIMILATED_COLDRESIST,Cold Resistance,Resistencia al Frío,Resistência ao Frio,Résistance au Froid
+ASSIMILATED_COLDRESIST_FLAVOR,Cryoprotectant Chitin,Quitina crioprotectora,Quitina crioprotetora,Chitine cryoprotectrice
+ASSIMILATED_COLDRESIST_DESC,"+50 temperature resistance, 50% colony food and water consumption with no starvation or dehydration deaths in cold or freezing weather, and ice-shelf collapse spares the colony (10% outside casualties).","+50 de resistencia térmica, -50% de consumo de comida y agua sin muertes por hambre o sed en clima frío o helado, y los colapsos de hielo respetan la colonia (10% de bajas exteriores).","+50 de resistência térmica, -50% de consumo de comida e água sem mortes por fome ou sede em clima frio ou congelante, e colapsos de gelo poupam a colônia (10% de baixas externas).","+50 de résistance thermique, -50 % de consommation d'eau et nourriture sans famine ni soif par temps froid ou glacial, et la colonie survit aux effondrements de glace (10 % de pertes extérieures)."
+SPECIES_HARVESTER,Harvester Ant,Hormiga Cosechadora,Formiga Ceifeira,Fourmi Moissonneuse
+SPECIES_HARVESTER_SCIENTIFIC,Messor barbarus,Messor barbarus,Messor barbarus,Messor barbarus
+ASSIMILATION_GRANARY,Seed Granaries,Graneros de semillas,Celeiros de sementes,Greniers à graines
+ASSIMILATION_GRANARY_DESC,After assimilating the harvester ant genome:,Tras asimilar el genoma de la hormiga cosechadora:,Após assimilar o genoma da formiga ceifeira:,Après assimilation du génome de la fourmi moissonneuse :
+ASSIMILATED_GRANARY,Seed Granaries,Graneros de Semillas,Celeiros de Sementes,Greniers à Graines
+ASSIMILATED_GRANARY_FLAVOR,Millstone Chambers,Cámaras de molienda,Câmaras de moagem,Chambres de mouture
+ASSIMILATED_GRANARY_DESC,"2x plant chamber storage capacity and all colonies can eat raw plants directly as Ant Bread (1.0 efficiency).","2x capacidad de cámara de plantas y todas las colonias pueden comer plantas crudas directamente como Pan de Hormiga (eficiencia 1.0).","2x capacidade da câmara de plantas e todas as colônias podem comer plantas cruas diretamente como Pão de Formiga (eficiência 1.0).","2x capacité des chambres de plantes et toutes les colonies peuvent consommer des plantes brutes en Pain de Fourmi (efficacité 1,0)."
+SPECIES_ARGENTINE,Argentine Ant,Hormiga Argentina,Formiga Argentina,Fourmi d'Argentine
+SPECIES_ARGENTINE_SCIENTIFIC,Linepithema humile,Linepithema humile,Linepithema humile,Linepithema humile
+ASSIMILATION_SUPERCOLONY,Supercolony Cohesion,Cohesión de supercolonia,Coesão de supercolônia,Cohésion de supercolonie
+ASSIMILATION_SUPERCOLONY_DESC,After assimilating the argentine ant genome:,Tras asimilar el genoma de la hormiga argentina:,Após assimilar o genoma da formiga argentina:,Après assimilation du génome de la fourmi d'Argentine :
+ASSIMILATED_SUPERCOLONY,Supercolony Cohesion,Cohesión de Supercolonia,Coesão de Supercolônia,Cohésion de Supercolonie
+ASSIMILATED_SUPERCOLONY_FLAVOR,Unified Pheromones,Feromonas unificadas,Feromônios unificados,Phéromones unifiées
+ASSIMILATED_SUPERCOLONY_DESC,"Immune to capital-distance loyalty penalties and civil-war rebellions; halves the military dominance required for diplomatic integration and removes the shared-border requirement.","Inmune a penalizaciones de lealtad por distancia y a rebeliones; reduce a la mitad el poder militar requerido para integración diplomática y elimina el requisito de frontera compartida.","Imune a penalidades de lealdade por distância e a rebeliões; reduz pela metade o poder militar exigido para integração diplomática e dispensa fronteira compartilhada.","Immunisé contre les pénalités de loyauté liées à la distance et les rébellions ; réduit de moitié la puissance militaire requise pour l'intégration diplomatique sans exiger de frontière commune."
+DYNASTY_THEME_MATABELE,Matabele,Matabele,Matabele,Matabélé
+DYNASTY_THEME_MEDIC,Medic,Médica,Médica,Médic
+DYNASTY_THEME_SAVANNA,Savanna,Sabana,Savana,Savane
+DYNASTY_THEME_ACACIA,Acacia,Acacia,Acácia,Acacia
+DYNASTY_THEME_THORN,Thorn,Espina,Espinho,Épine
+DYNASTY_THEME_NECTAR,Nectar,Néctar,Néctar,Nectar
+DYNASTY_THEME_SIBERIAN,Siberian,Siberiana,Siberiana,Sibérienne
+DYNASTY_THEME_FROST,Frost,Escarcha,Geada,Givre
+DYNASTY_THEME_TUNDRA,Tundra,Tundra,Tundra,Toundra
+DYNASTY_THEME_HARVESTER,Harvester,Cosechadora,Ceifeira,Moissonneuse
+DYNASTY_THEME_GRAIN,Grain,Grano,Grão,Grain
+DYNASTY_THEME_GRANARY,Granary,Granero,Celeiro,Grenier
+DYNASTY_THEME_ARGENTINE,Argentine,Argentina,Argentina,Argentine
+DYNASTY_THEME_SUPERCOLONY,Supercolony,Supercolonia,Supercolônia,Supercolonie
+DYNASTY_THEME_PAMPA,Pampa,Pampa,Pampa,Pampa
+GEOGRAPHIC_FEATURE_SEA,Sea,Mar,Mar,Mer
+GEOGRAPHIC_FEATURE_REGION,Region,Región,Região,Région
+WORLD_BUILDER_LABELS_LABEL,Labels:,Etiquetas:,Rótulos:,Étiquettes :
+WORLD_BUILDER_LABEL_NEW,New,Nueva,Novo,Nouveau
+WORLD_BUILDER_LABEL_RENAME,Rename,Renombrar,Renomear,Renommer
+WORLD_BUILDER_LABEL_DELETE,Delete,Eliminar,Excluir,Supprimer
+WORLD_BUILDER_LABEL_NAME_PROMPT,Enter label name:,Ingresa el nombre de la etiqueta:,Digite o nome do rótulo:,Entrez le nom de l'étiquette :
+WORLD_BUILDER_LABEL_NONE,(No Labels),(Sin Etiquetas),(Sem Rótulos),(Aucune Étiquette)
+WORLD_BUILDER_STATUS_GEN_LABELS,Auto-generated geographic labels.,Etiquetas geográficas generadas automáticamente.,Rótulos geográficos gerados automaticamente.,Étiquettes géographiques générées automatiquement.
+WORLD_BUILDER_STATUS_SELECT_LABEL,Create or select a label first to paint hexes.,Crea o selecciona primero una etiqueta para pintar hexágonos.,Crie ou selecione um rótulo primeiro para pintar hexágonos.,Créez ou sélectionnez d'abord une étiquette pour peindre des hexagones.

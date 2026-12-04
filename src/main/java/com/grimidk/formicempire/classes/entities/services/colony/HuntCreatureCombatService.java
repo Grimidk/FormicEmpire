@@ -17,6 +17,7 @@ import com.grimidk.formicempire.classes.entities.services.shared.CritterSkillSer
 import com.grimidk.formicempire.classes.infrasctructure.registries.DeathCause;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 
 public final class HuntCreatureCombatService {
@@ -275,7 +276,11 @@ public final class HuntCreatureCombatService {
                 float dealt = GameNumbers.damageAfterDefense(raw, ant.getDefense());
                 boolean killed = target.applyBattleDamage(dealt) <= 0f;
                 if (killed) {
-                    killHunter(state, target);
+                    if (tryTriageHunter(state, target, GameRandom.nextDouble())) {
+                        killed = false;
+                    } else {
+                        killHunter(state, target);
+                    }
                 }
                 state.getNumericFeed().recordD6Roll(
                         state.getTickIndex(), false, d6Roll, d6Target, false, dealt, killed,
@@ -284,6 +289,20 @@ public final class HuntCreatureCombatService {
             state.rotateFocusTarget();
             living = state.livingFrontlineHunters();
         }
+    }
+
+    public static boolean tryTriageHunter(HuntBattleState state, HuntBattleParticipant target, double roll) {
+        if (state == null || state.getColony() == null || target == null || target.isEvacuated()) {
+            return false;
+        }
+        if (!state.getColony().hasUpgrade(GameUnlocks.ASSIMILATED_MEDIC)) {
+            return false;
+        }
+        if (roll >= GameNumbers.ASSIMILATED_MEDIC_RESCUE_CHANCE) {
+            return false;
+        }
+        target.evacuateWounded(GameNumbers.ASSIMILATED_MEDIC_RESCUE_HP_FRACTION);
+        return true;
     }
 
     private static List<Skill> pickBugAttackSkills(Species species) {

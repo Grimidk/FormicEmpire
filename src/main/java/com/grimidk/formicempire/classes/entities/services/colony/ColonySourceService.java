@@ -125,6 +125,17 @@ public class ColonySourceService {
         int available = source.getQuantity();
         int gathered = Math.min(available, amountWanted);
 
+        if (colony != null
+                && colony.hasUpgrade(GameUnlocks.ASSIMILATED_SYMBIOSIS)
+                && source.getResourceType() == GameConstants.RESOURCE_PLANT) {
+            int floor = Math.min(available, GameNumbers.ASSIMILATED_SYMBIOSIS_MIN_SOURCE_QUANTITY);
+            int drain = Math.max(0, Math.min(gathered, available - floor));
+            if (drain > 0) {
+                source.decreaseQuantity(drain);
+            }
+            return gathered;
+        }
+
         source.decreaseQuantity(gathered);
 
         if (source.getQuantity() <= 0) {

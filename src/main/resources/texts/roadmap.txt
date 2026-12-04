@@ -6,8 +6,8 @@ To Fix (By decreasing priority):
 	High:
 		(none right now)
 	Mid:
-		is savanah in the game? have earhly biomes and upgrade earth map
-	Low:plea
+		(none right now)
+	Low:
 		(none right now)
 	Important not Urgent:
 		look into rust refactor
@@ -74,7 +74,7 @@ To Compose (.mp3 in resources/audio)
 	Songs:
 		Main menu
 	Sounds: 
-		(none right now)
+		Secret code
 
 Other assets:
 	Game Font
@@ -88,6 +88,7 @@ Needed for launch (v1.0) (Launch Version):
 	Everything else :
 		critter system:
 			swarm vs swarm system
+			lithodotes lyneatus frog as pet critter inside the nest with assimilation that gives big defense boost and critter auxiliary in battles
 			launch creatures (single battle or swarm; needs battle system):
 				Bugs: Bombardier(B), Ant lion(I), CommonFly(H)
 				Arachnids: Spider(I), Tarantula(H)
@@ -149,7 +150,24 @@ Post launch (v1.1) (Improvements Update):
 	sound board
 
 Post launch (v1.2) (Civilization Update):
-	(Secret for now)
+	S T O N E	A G E
+	B O N E S	A N D	B O N E S M I T H 
+	E Q U I P M E N T (with qualities by rarity)
+	P R O D U C T I O N	L I N E S  (of equipment)
+	M A N Y 		U P G R A D E S
+	dynastic ideologies (balanced (neutral) militarist (boost to attack and health nerf to diplomacy and research) unionist (boost to diplomacy and assimilation nerf to attack and building) technologist (boost to research and and building nerf to diplomacy and health) 
+	radioactive bunker queenless canibal ants (special class)
+	new classes cant be hatchet, just evolve from legacy types, needs age and uses molt class
+	(introduce the industrious class, same as worker but bigger and better in every way)
+	(introduce the aerial class, same as princess but bigger and better, cant become queen
+	Fungal vaccines
+	Butterfly bombarments
 
 Post launch (v1.3) (Globalization Update):
 	(Secret for now)
+
+Post launch (v1.4) (Solar Empire Update):
+	(Secret for now)
+
+Post launch (v1.5) (Multiplayer Update):
+	P2P Multiplayer

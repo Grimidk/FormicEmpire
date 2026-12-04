@@ -16,6 +16,7 @@ import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.infrasctructure.registries.SoundEffects;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 
@@ -865,7 +866,56 @@ public final class WarProgressService {
         return Math.min(power, Math.max(0, loss));
     }
 
+    public static int applyMedicCasualtyReduction(Dynasty dynasty, int powerLoss) {
+        if (dynasty == null || powerLoss <= 0 || !dynasty.hasUpgrade(GameUnlocks.ASSIMILATED_MEDIC)) {
+            return powerLoss;
+        }
+        return Math.max(0, Math.round(powerLoss * (1f - GameNumbers.ASSIMILATED_MEDIC_CASUALTY_REDUCTION)));
+    }
+
     private static void applyActivePoolLoss(Dynasty dynasty, int powerLoss) {
+        int effectiveLoss = applyMedicCasualtyReduction(dynasty, powerLoss);
+        if (dynasty == null || effectiveLoss <= 0) {
+            return;
+        }
+        int totalActive = ColonyMilitaryService.powerForWarStanding(dynasty);
+        if (totalActive <= 0) {
+            return;
+        }
+        for (Colony colony : dynasty.getColonies()) {
+            int colonyActive = colony.getActiveMilitaryPower();
+            if (colonyActive <= 0) {
+                continue;
+            }
+            int colonyLoss = Math.min(colonyActive,
+                    (int) Math.round(effectiveLoss * (colonyActive / (double) totalActive)));
+            reduceColonyActiveMilitary(colony, colonyLoss);
+        }
+    }
+
+    private static void applyHexAssaultAttackerLoss(Dynasty dynasty, int powerLoss) {
+        int effectiveLoss = applyMedicCasualtyReduction(dynasty, powerLoss);
+        if (dynasty == null || effectiveLoss <= 0) {
+            return;
+        }
+        int siegePower = ColonyMilitaryService.computeSiegeAssaultPower(dynasty);
+        int borderPower = ColonyMilitaryService.powerForWarStanding(dynasty);
+        int total = siegePower + borderPower;
+        if (total <= 0) {
+            return;
+        }
+        int siegeLoss = Math.min(siegePower,
+                (int) Math.round(effectiveLoss * (siegePower / (double) total)));
+        int borderLoss = Math.max(0, effectiveLoss - siegeLoss);
+        if (borderLoss > 0) {
+            applyActivePoolLossRaw(dynasty, borderLoss);
+        }
+        if (siegeLoss > 0) {
+            reduceSiegeAssaultPower(dynasty, siegeLoss);
+        }
+    }
+
+    private static void applyActivePoolLossRaw(Dynasty dynasty, int powerLoss) {
         if (dynasty == null || powerLoss <= 0) {
             return;
         }
@@ -881,27 +931,6 @@ public final class WarProgressService {
             int colonyLoss = Math.min(colonyActive,
                     (int) Math.round(powerLoss * (colonyActive / (double) totalActive)));
             reduceColonyActiveMilitary(colony, colonyLoss);
-        }
-    }
-
-    private static void applyHexAssaultAttackerLoss(Dynasty dynasty, int powerLoss) {
-        if (dynasty == null || powerLoss <= 0) {
-            return;
-        }
-        int siegePower = ColonyMilitaryService.computeSiegeAssaultPower(dynasty);
-        int borderPower = ColonyMilitaryService.powerForWarStanding(dynasty);
-        int total = siegePower + borderPower;
-        if (total <= 0) {
-            return;
-        }
-        int siegeLoss = Math.min(siegePower,
-                (int) Math.round(powerLoss * (siegePower / (double) total)));
-        int borderLoss = Math.max(0, powerLoss - siegeLoss);
-        if (borderLoss > 0) {
-            applyActivePoolLoss(dynasty, borderLoss);
-        }
-        if (siegeLoss > 0) {
-            reduceSiegeAssaultPower(dynasty, siegeLoss);
         }
     }
 

@@ -118,6 +118,11 @@ public class ColonyLabourService {
             if (actualGathered > 0) {
                 resources.addResource(colony, type, actualGathered);
 
+                if (type == GameConstants.RESOURCE_PLANT && colony.hasUpgrade(GameUnlocks.ASSIMILATED_SYMBIOSIS)) {
+                    double nectar = actualGathered * GameNumbers.ASSIMILATED_SYMBIOSIS_NECTAR_RATIO;
+                    resources.addResource(colony, GameConstants.RESOURCE_SYRUP, nectar);
+                }
+
                 if (type == GameConstants.RESOURCE_PLANT
                         && colony.hasUpgrade(GameUnlocks.ABILITY_RESIN)
                         && resinForagerCount > 0) {

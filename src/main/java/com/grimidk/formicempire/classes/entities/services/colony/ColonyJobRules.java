@@ -50,7 +50,7 @@ public final class ColonyJobRules {
     public static void runDailyLiteEssential(Colony colony, Temperature currentTemp) {
         colony.rankUp();
         applyDailyNursing(colony);
-        applyDailyEating(colony);
+        applyDailyEating(colony, currentTemp);
         colony.getPopulationService().runHatching(colony);
         colony.getPopulationService().runAging(colony);
         applyDailyComposting(colony);
@@ -140,6 +140,11 @@ public final class ColonyJobRules {
             if (resinSourceGain > 0 && resources.hasCapacity(colony, GameConstants.RESOURCE_RESIN)) {
                 resources.addResource(colony, GameConstants.RESOURCE_RESIN, resinSourceGain);
             }
+        }
+
+        if (plantGain > 0 && colony.hasUpgrade(GameUnlocks.ASSIMILATED_SYMBIOSIS)) {
+            resources.addResource(colony, GameConstants.RESOURCE_SYRUP,
+                    plantGain * GameNumbers.ASSIMILATED_SYMBIOSIS_NECTAR_RATIO);
         }
 
         if (plantGain > 0
@@ -265,11 +270,19 @@ public final class ColonyJobRules {
     }
 
     public static void applyDailyEating(Colony colony) {
+        applyDailyEating(colony, null);
+    }
+
+    public static void applyDailyEating(Colony colony, Temperature currentTemp) {
         ColonyStatsService stats = colony.getStatsService();
         ColonyResourceService resources = colony.getResourceService();
+        boolean cryobiosis = ColonyStatsService.isInCryobiosis(colony, currentTemp);
 
         int totalConsumption = colony.getTotalConsumption();
         totalConsumption += colony.getParasiteAnts();
+        if (cryobiosis) {
+            totalConsumption = (int) Math.floor(totalConsumption * GameNumbers.ASSIMILATED_COLDRESIST_CRYOBIOSIS_CONSUMPTION_MULT);
+        }
 
         double foodDeficit = totalConsumption;
         if (colony.canEatFungi()) {
@@ -282,17 +295,21 @@ public final class ColonyJobRules {
             double consumedMeat = resources.consumeResource(colony, GameConstants.RESOURCE_MEAT, meatNeeded);
             foodDeficit = Math.max(0.0, foodDeficit - (consumedMeat * meatEff));
         }
+        foodDeficit = ColonyPopulationService.consumeAntBread(colony, resources, foodDeficit);
 
         if (foodDeficit > 0) {
             double consumedSyrup = resources.consumeResource(colony, GameConstants.RESOURCE_SYRUP, foodDeficit);
             foodDeficit -= consumedSyrup;
 
-            if (foodDeficit > 0) {
+            if (foodDeficit > 0 && !cryobiosis) {
                 applyStarvation(colony, (int) foodDeficit, DeathCause.STARVATION);
             }
         }
 
         int waterDemand = stats.getWaterConsumption(colony);
+        if (cryobiosis) {
+            waterDemand = (int) Math.floor(waterDemand * GameNumbers.ASSIMILATED_COLDRESIST_CRYOBIOSIS_CONSUMPTION_MULT);
+        }
         double consumedWater = resources.consumeResource(colony, GameConstants.RESOURCE_WATER, waterDemand);
         double waterDeficit = waterDemand - consumedWater;
 
@@ -300,7 +317,7 @@ public final class ColonyJobRules {
             double consumedSyrup = resources.consumeResource(colony, GameConstants.RESOURCE_SYRUP, waterDeficit);
             waterDeficit -= consumedSyrup;
 
-            if (waterDeficit > 0) {
+            if (waterDeficit > 0 && !cryobiosis) {
                 applyStarvation(colony, (int) (waterDeficit / 2), DeathCause.DEHYDRATION);
             }
         }

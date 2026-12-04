@@ -19,6 +19,7 @@ final class WarBattleParticipant {
     private final List<WarBattleParticipant> focusTargets = new ArrayList<>();
     private float battleMaxHealth;
     private float battleHealth;
+    private boolean triaged;
 
     WarBattleParticipant(Ant ant, BattleLine battleLine, AntRole previousRole, boolean roleOverridden) {
         this(ant, null, battleLine, previousRole, roleOverridden);
@@ -83,6 +84,25 @@ final class WarBattleParticipant {
 
     boolean isAlive() {
         return ant != null && ant.isAlive() && battleHealth > 0f;
+    }
+
+    boolean hasBeenTriaged() {
+        return triaged;
+    }
+
+    void markTriaged() {
+        this.triaged = true;
+    }
+
+    void reviveAtFraction(float fraction) {
+        if (ant == null) {
+            return;
+        }
+        float max = battleMaxHealth > 0f ? battleMaxHealth : GameNumbers.MILITARY_BASELINE_HEALTH;
+        battleHealth = Math.max(1f, max * Math.max(0.01f, fraction));
+        if (ant.getMaxHealth() > 0f) {
+            ant.setHealth(Math.max(1, Math.min(Math.round(ant.getMaxHealth()), Math.round(battleHealth))));
+        }
     }
 
     boolean isQueen() {

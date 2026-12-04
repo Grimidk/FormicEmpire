@@ -420,6 +420,18 @@ public final class GameNumbers {
     // --- Research ---
     public static final int RESEARCH_ASSISTANT_EFFICIENCY_DIVISOR = 50;
 
+    public static final double ASSIMILATED_MEDIC_RESCUE_CHANCE = 0.35;
+    public static final float ASSIMILATED_MEDIC_RESCUE_HP_FRACTION = 0.25f;
+    public static final float ASSIMILATED_MEDIC_CASUALTY_REDUCTION = 0.15f;
+    public static final int ASSIMILATED_SYMBIOSIS_MIN_SOURCE_QUANTITY = 100;
+    public static final double ASSIMILATED_SYMBIOSIS_NECTAR_RATIO = 0.15;
+    public static final int ASSIMILATED_COLDRESIST_TEMP_RES_BONUS = 50;
+    public static final double ASSIMILATED_COLDRESIST_CRYOBIOSIS_CONSUMPTION_MULT = 0.5;
+    public static final double ASSIMILATED_COLDRESIST_ICE_COLLAPSE_CASUALTY_FRACTION = 0.10;
+    public static final double ASSIMILATED_GRANARY_PLANT_CAPACITY_MULT = 2.0;
+    public static final double ASSIMILATED_GRANARY_ANT_BREAD_EFFICIENCY = 1.0;
+    public static final float ASSIMILATED_SUPERCOLONY_INTEGRATION_MILITARY_MULT = 0.5f;
+
     // --- Audio ---
     public static final int VOLUME_MIN_PERCENT = 0;
     public static final int VOLUME_MAX_PERCENT = 100;

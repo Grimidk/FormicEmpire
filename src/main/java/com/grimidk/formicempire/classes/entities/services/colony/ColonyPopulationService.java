@@ -264,13 +264,27 @@ public class ColonyPopulationService {
         return colony != null && colony.getAntTotal() > GameNumbers.EATING_AGGREGATE_ANT_THRESHOLD;
     }
 
+    static double consumeAntBread(Colony colony, ColonyResourceService resources, double foodDeficit) {
+        if (foodDeficit <= 0 || colony == null || resources == null || !colony.hasUpgrade(GameUnlocks.ASSIMILATED_GRANARY)) {
+            return foodDeficit;
+        }
+        double eff = GameNumbers.ASSIMILATED_GRANARY_ANT_BREAD_EFFICIENCY;
+        double plantsNeeded = Math.ceil(foodDeficit / eff);
+        double consumedPlants = resources.consumeResource(colony, GameConstants.RESOURCE_PLANT, plantsNeeded);
+        return Math.max(0.0, foodDeficit - (consumedPlants * eff));
+    }
+
     private void runEatingAggregate(Colony colony, Temperature currentTemp) {
         ColonyStatsService stats = colony.getStatsService();
         ColonyResourceService resources = colony.getResourceService();
+        boolean cryobiosis = ColonyStatsService.isInCryobiosis(colony, currentTemp);
 
         int adultCount = countAdultAnts(colony);
         int resistanceChance = stats.getThirstResistance(colony, currentTemp);
         int waterNeeded = probabilisticRound(adultCount * (100.0 - resistanceChance) / 100.0);
+        if (cryobiosis) {
+            waterNeeded = (int) Math.floor(waterNeeded * GameNumbers.ASSIMILATED_COLDRESIST_CRYOBIOSIS_CONSUMPTION_MULT);
+        }
 
         double consumedWater = resources.consumeResource(colony, GameConstants.RESOURCE_WATER, waterNeeded);
         double waterDeficit = waterNeeded - consumedWater;
@@ -285,6 +299,9 @@ public class ColonyPopulationService {
         if (parasiteCount > 0) {
             foodNeeded += parasiteCount;
         }
+        if (cryobiosis) {
+            foodNeeded = (int) Math.floor(foodNeeded * GameNumbers.ASSIMILATED_COLDRESIST_CRYOBIOSIS_CONSUMPTION_MULT);
+        }
 
         double foodDeficit = foodNeeded;
         if (colony.canEatFungi()) {
@@ -297,6 +314,7 @@ public class ColonyPopulationService {
             double consumedMeat = resources.consumeResource(colony, GameConstants.RESOURCE_MEAT, meatNeeded);
             foodDeficit = Math.max(0.0, foodDeficit - (consumedMeat * meatEff));
         }
+        foodDeficit = consumeAntBread(colony, resources, foodDeficit);
 
         if (foodDeficit > 0 && (colony.hasUpgrade(GameUnlocks.ROLE_RANCHER) || colony.canEatMeat())) {
             double syrupConsumed = resources.consumeResource(colony, GameConstants.RESOURCE_SYRUP, foodDeficit);
@@ -304,7 +322,7 @@ public class ColonyPopulationService {
         }
 
         List<Ant> doomedThirsty = List.of();
-        if (waterDeficit > 0) {
+        if (waterDeficit > 0 && !cryobiosis) {
             doomedThirsty = ColonyResourceDeathSelection.selectVictims(
                     buildAdultCandidates(colony),
                     (int) waterDeficit,
@@ -312,7 +330,7 @@ public class ColonyPopulationService {
         }
 
         List<Ant> doomedHungry = List.of();
-        if (foodDeficit > 0) {
+        if (foodDeficit > 0 && !cryobiosis) {
             int approxAntsToKill = (int) (foodDeficit / Math.max(1, stats.getBaseConsumption(colony)));
             doomedHungry = ColonyResourceDeathSelection.selectVictims(
                     buildEaterCandidates(colony),
@@ -327,6 +345,7 @@ public class ColonyPopulationService {
     private void runEatingDetailed(Colony colony, Temperature currentTemp) {
         ColonyStatsService stats = colony.getStatsService();
         ColonyResourceService resources = colony.getResourceService();
+        boolean cryobiosis = ColonyStatsService.isInCryobiosis(colony, currentTemp);
         
         List<AntClass> adultDrinkOrder = Arrays.asList(
             GameConstants.CLASS_DRONE, GameConstants.CLASS_PRINCESS, GameConstants.CLASS_MAJOR,
@@ -346,6 +365,9 @@ public class ColonyPopulationService {
         }
         
         int waterNeeded = thirstyCandidates.size();
+        if (cryobiosis) {
+            waterNeeded = (int) Math.floor(waterNeeded * GameNumbers.ASSIMILATED_COLDRESIST_CRYOBIOSIS_CONSUMPTION_MULT);
+        }
         double consumedWater = resources.consumeResource(colony, GameConstants.RESOURCE_WATER, waterNeeded);
         double waterDeficit = waterNeeded - consumedWater;
         
@@ -354,8 +376,9 @@ public class ColonyPopulationService {
             waterDeficit -= syrupConsumed;
         }
 
-        List<Ant> doomedThirsty = ColonyResourceDeathSelection.selectVictims(
-            thirstyCandidates, (int) waterDeficit, null);
+        List<Ant> doomedThirsty = (waterDeficit > 0 && !cryobiosis)
+                ? ColonyResourceDeathSelection.selectVictims(thirstyCandidates, (int) waterDeficit, null)
+                : List.of();
 
         List<AntClass> eatTypes = Arrays.asList(
             GameConstants.CLASS_DRONE, GameConstants.CLASS_PRINCESS, GameConstants.CLASS_MAJOR,
@@ -381,6 +404,9 @@ public class ColonyPopulationService {
         if (parasiteCount > 0) {
             foodNeeded += parasiteCount; 
         }
+        if (cryobiosis) {
+            foodNeeded = (int) Math.floor(foodNeeded * GameNumbers.ASSIMILATED_COLDRESIST_CRYOBIOSIS_CONSUMPTION_MULT);
+        }
 
         double foodDeficit = foodNeeded;
         if (colony.canEatFungi()) {
@@ -393,6 +419,7 @@ public class ColonyPopulationService {
             double consumedMeat = resources.consumeResource(colony, GameConstants.RESOURCE_MEAT, meatNeeded);
             foodDeficit = Math.max(0.0, foodDeficit - (consumedMeat * meatEff));
         }
+        foodDeficit = consumeAntBread(colony, resources, foodDeficit);
 
         if (foodDeficit > 0 && (colony.hasUpgrade(GameUnlocks.ROLE_RANCHER) || colony.canEatMeat())) {
             double syrupConsumed = resources.consumeResource(colony, GameConstants.RESOURCE_SYRUP, foodDeficit);
@@ -400,8 +427,9 @@ public class ColonyPopulationService {
         }
 
         int approxAntsToKill = (int) (foodDeficit / Math.max(1, stats.getBaseConsumption(colony)));
-        List<Ant> doomedHungry = ColonyResourceDeathSelection.selectVictims(
-            hungryCandidates, approxAntsToKill, new HashSet<>(doomedThirsty));
+        List<Ant> doomedHungry = (foodDeficit > 0 && !cryobiosis)
+                ? ColonyResourceDeathSelection.selectVictims(hungryCandidates, approxAntsToKill, new HashSet<>(doomedThirsty))
+                : List.of();
 
         processDeaths(colony, doomedThirsty, DeathCause.DEHYDRATION);
         processDeaths(colony, doomedHungry, DeathCause.STARVATION);

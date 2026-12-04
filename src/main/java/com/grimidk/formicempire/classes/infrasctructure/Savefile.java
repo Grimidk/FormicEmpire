@@ -63,6 +63,7 @@ public class Savefile implements Serializable {
     private List<SavedTrade> trades;
     private List<SavedWar> wars;
     private List<SavedWorldHistoryEvent> worldHistory;
+    private List<SavedGeographicFeature> geographicFeatures;
     private boolean allowsAchievements = true;
     private boolean spectatorMode = false;
 
@@ -81,6 +82,7 @@ public class Savefile implements Serializable {
         this.trades = new ArrayList<>();
         this.wars = new ArrayList<>();
         this.worldHistory = new ArrayList<>();
+        this.geographicFeatures = new ArrayList<>();
         this.minute = 0;
         this.hour = 0;
         this.day = 1;
@@ -235,6 +237,15 @@ public class Savefile implements Serializable {
         public int nextInvasionAlertId = 1;
         public List<SavedInvasionAlert> invasionAlerts = new ArrayList<>();
         public List<SavedInvasionDefense> activeInvasionDefenses = new ArrayList<>();
+    }
+
+    public static class SavedGeographicFeature implements Serializable {
+        private static final long serialVersionUID = 1L;
+        public int id;
+        public String type;
+        public String name;
+        public String nameKey;
+        public List<int[]> hexCoords = new ArrayList<>();
     }
 
     public static class SavedInvasionDefense implements Serializable {
@@ -582,6 +593,9 @@ public class Savefile implements Serializable {
 
     public List<SavedWorldHistoryEvent> getWorldHistory() { return worldHistory; }
     public void setWorldHistory(List<SavedWorldHistoryEvent> worldHistory) { this.worldHistory = worldHistory; }
+
+    public List<SavedGeographicFeature> getGeographicFeatures() { return geographicFeatures; }
+    public void setGeographicFeatures(List<SavedGeographicFeature> geographicFeatures) { this.geographicFeatures = geographicFeatures; }
 
     public boolean allowsAchievements() { return allowsAchievements; }
 

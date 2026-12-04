@@ -992,6 +992,9 @@ public class Colony {
         if (isDynastyCapital() || dynasty == null || world == null) {
             return 0;
         }
+        if (dynasty.hasUpgrade(GameUnlocks.ASSIMILATED_SUPERCOLONY)) {
+            return 0;
+        }
         Colony capital = dynasty.getCapital();
         if (capital == null || capital == this) {
             return 0;
