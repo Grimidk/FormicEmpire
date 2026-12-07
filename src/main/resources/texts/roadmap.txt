@@ -7,7 +7,6 @@ To Fix (By decreasing priority):
 		(none right now)
 	Mid:
 		make sure scripts run in all machines without addiontal downloads
-		map gallery is cutting off the 4th map 
 	Low:
 		(none right now)
 	Important not Urgent:
