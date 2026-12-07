@@ -2,6 +2,7 @@ package com.grimidk.formicempire.classes.interfaces.game.dialogs;
 
 import com.grimidk.formicempire.classes.constants.world.Weather;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.services.world.WorldHistoryEventType;
 import com.grimidk.formicempire.classes.entities.world.FaultLine;
 import com.grimidk.formicempire.classes.entities.world.Hex;
@@ -9,6 +10,9 @@ import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
+import com.grimidk.formicempire.classes.interfaces.game.rendering.HexMapGeometry;
+import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
+import com.grimidk.formicempire.classes.interfaces.ui.plaf.FlatChevronButton;
 
 import org.junit.jupiter.api.Test;
 
@@ -373,6 +377,95 @@ class MapDialogModeTest {
                 }
                 assertTrue(seen.size() > 3);
                 assertFalse(world.allowsAchievements());
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
+    void defeatedDynastyRemnantsRenderGrayAcrossMapAndSwatches() {
+        Dynasty alive = new Dynasty(10, "Living", false, GameConstants.SPECIES_FIRE);
+        alive.setColor(Color.RED);
+        Colony aliveColony = new Colony(10, "Living Prime", false);
+        aliveColony.setDynasty(alive);
+        Hex aliveHex = new Hex();
+        aliveHex.setBiome(GameConstants.BIOME_PLAINS);
+        aliveHex.setColony(aliveColony);
+
+        assertEquals(Color.RED, HexMapGeometry.dynastyPaintColor(alive, Color.BLACK));
+        assertEquals(Color.RED, MapDialog.resolveDynasticColorForHex(aliveHex));
+
+        alive.setDefeated(true);
+        assertEquals(AssetStyles.COLOR_MEDIUM_GRAY, HexMapGeometry.dynastyPaintColor(alive, Color.BLACK));
+        assertEquals(AssetStyles.COLOR_MEDIUM_GRAY, MapDialog.resolveDynasticColorForHex(aliveHex));
+    }
+
+    @Test
+    void worldLogsToggleButtonStaysFixedSizeAcrossExpandCollapseAndEvents() throws Exception {
+        World world = new World();
+        world.setSpectatorMode(true);
+        world.generateRectangularWorld(
+                GameConstants.BIOME_PLAINS,
+                null,
+                "Spectator",
+                LanguageStrings.DYNASTY_TITLE_DYNASTY,
+                32,
+                16,
+                true);
+        for (int i = 0; i < 30; i++) {
+            world.getHistoryService().record(
+                    WorldHistoryEventType.DISASTER,
+                    LanguageStrings.MAP_WORLD_LOGS_SHOW);
+        }
+
+        SwingUtilities.invokeAndWait(() -> {
+            MapDialog dialog = new MapDialog(null, null, world, null, null);
+            try {
+                dialog.pack();
+                dialog.setSize(1000, 700);
+                dialog.validate();
+
+                java.lang.reflect.Field legendField = MapDialog.class.getDeclaredField("legendPanel");
+                legendField.setAccessible(true);
+                Object legendPanel = legendField.get(dialog);
+
+                java.lang.reflect.Field toggleField = legendPanel.getClass().getDeclaredField("worldLogsToggle");
+                toggleField.setAccessible(true);
+                FlatChevronButton toggle = (FlatChevronButton) toggleField.get(legendPanel);
+
+                java.lang.reflect.Field logsSectionField = legendPanel.getClass().getDeclaredField("worldLogsSection");
+                logsSectionField.setAccessible(true);
+                javax.swing.JPanel logsSection = (javax.swing.JPanel) logsSectionField.get(legendPanel);
+                assertTrue(logsSection.isVisible());
+
+                BufferedImage paintImg = new BufferedImage(1000, 700, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D paintG = paintImg.createGraphics();
+                try {
+                    dialog.paint(paintG);
+                } finally {
+                    paintG.dispose();
+                }
+                dialog.validate();
+
+                int expandedHeight = toggle.getHeight();
+                int expandedWidth = toggle.getWidth();
+                assertTrue(expandedHeight > 0 && expandedHeight <= AssetStyles.MIN_CONTROL_HIT_SIZE + 8,
+                        "Unexpected toggle size: " + expandedWidth + "x" + expandedHeight);
+                assertTrue(expandedWidth > 0 && expandedWidth <= AssetStyles.MIN_CONTROL_HIT_SIZE + 8,
+                        "Unexpected toggle size: " + expandedWidth + "x" + expandedHeight);
+
+                toggle.doClick();
+                dialog.validate();
+                assertEquals(expandedHeight, toggle.getHeight());
+                assertEquals(expandedWidth, toggle.getWidth());
+
+                toggle.doClick();
+                dialog.validate();
+                assertEquals(expandedHeight, toggle.getHeight());
+                assertEquals(expandedWidth, toggle.getWidth());
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException(e);
             } finally {
                 dialog.dispose();
             }

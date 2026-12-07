@@ -147,6 +147,7 @@ public class Colony {
     private Tunnel currentTunnelProject = null;
     private Bridge currentBridgeProject = null;
     private double buildingProgressHours = 0.0;
+    private transient int lastAutomationFingerprint = Integer.MIN_VALUE;
     private static final int MAX_EVENT_LOG_SIZE = 200;
     private static final String[] KNOWN_LOG_PREFIXES = {
         ColonyLogPrefixes.INVASION_SUCCESS,
@@ -1861,8 +1862,6 @@ public class Colony {
         key = 31 * key + listSize(getDrones());
         key = 31 * key + listSize(getPrincesses());
         key = 31 * key + listSize(getQueens());
-        key = 31 * key + listSize(getEggs());
-        key = 31 * key + listSize(getPupae());
         key = 31 * key + getParasiteAnts();
         key = 31 * key + Float.floatToIntBits(getBaseConsumption());
         return key;
@@ -2465,8 +2464,15 @@ public class Colony {
             }
             physicsService.rollAntSpriteAnimHourly(this, lastPhysicsDimension, lastPhysicsViewport);
         } else {
+            int worldHour = engine != null && engine.getWorld() != null ? engine.getWorld().getHour() : 0;
             if (this.automationEnabled) {
-                this.automationService.runAutomation(this, biome, season);
+                int fp = automationFingerprint(biome, season);
+                if (worldHour == 0 || fp != lastAutomationFingerprint) {
+                    this.automationService.runAutomation(this, biome, season);
+                    lastAutomationFingerprint = fp;
+                }
+            } else {
+                lastAutomationFingerprint = Integer.MIN_VALUE;
             }
             if (this.isActive) {
                 this.runRoleAssignmentIfNeeded(engine);
@@ -2532,6 +2538,9 @@ public class Colony {
             if (!this.isPlayer() && world != null
                     && !GameNumbers.runsNpcDailyWorkToday(worldDay, this.getId())) {
                 ColonyJobRules.runDailyLiteEssential(this, currentTemp);
+                if (hasUpgrade(GameUnlocks.ROLE_SCOUT) && isMissingCriticalSource()) {
+                    this.runScoutting(biome, currentHex);
+                }
             } else {
                 ColonyJobRules.runDailyLite(this, currentTemp, biome, currentHex);
             }
@@ -2539,6 +2548,57 @@ public class Colony {
 
         this.age++;
         ColonyMilitaryService.refreshColonyMilitaryPower(this);
+    }
+
+    private boolean isMissingCriticalSource() {
+        if (locationService == null) {
+            return false;
+        }
+        if (locationService.getTotalQuantityAvailable(GameConstants.RESOURCE_WATER) <= 0) {
+            return true;
+        }
+        if (canEatFungi() && locationService.getTotalQuantityAvailable(GameConstants.RESOURCE_PLANT) <= 0) {
+            return true;
+        }
+        return !canEatFungi() && locationService.getTotalQuantityAvailable(GameConstants.RESOURCE_MEAT) <= 0;
+    }
+
+    private int automationFingerprint(Biome biome, Season season) {
+        int eggsSize = getEggs().size();
+        int brood = eggsSize + getLarvae().size() + getPupae().size();
+        float nursingRate = Math.max(1f, statsService.getNursingRate(this));
+        int nurseBuckets = (int) Math.ceil(brood / nursingRate);
+        int deadSize = getDeadAnts().size();
+        int deadBucket = deadSize >= 50 ? 10 + (deadSize / 50) : deadSize / 5;
+        int h = 17;
+        h = 31 * h + getWorkers().size();
+        h = 31 * h + getSoldiers().size();
+        h = 31 * h + getMajors().size();
+        h = 31 * h + getPrincesses().size();
+        h = 31 * h + getQueens().size();
+        h = 31 * h + Math.min(eggsSize, 40);
+        h = 31 * h + nurseBuckets;
+        h = 31 * h + deadBucket;
+        h = 31 * h + parasiteAnts;
+        h = 31 * h + parasiticMites;
+        h = 31 * h + symbioticMites;
+        h = 31 * h + aphids;
+        h = 31 * h + (currentBuildingProject != null ? 1 : 0);
+        h = 31 * h + (currentTunnelProject != null ? 2 : 0);
+        h = 31 * h + (currentBridgeProject != null ? 4 : 0);
+        h = 31 * h + (autoTunnelsEnabled ? 8 : 0);
+        h = 31 * h + (dynasty != null && dynasty.isAtWar() ? 16 : 0);
+        h = 31 * h + (dynasty != null ? dynasty.getColonies().size() : 0);
+        h = 31 * h + (dynasty != null ? dynasty.getUnlockedUpgrades().size() : 0);
+        h = 31 * h + (water < statsService.getWaterCapacity(this) * 0.2 ? 1 : 0);
+        h = 31 * h + (mushrooms < statsService.getMushroomsCapacity(this) * 0.2 ? 2 : 0);
+        h = 31 * h + (protein < statsService.getProteinCapacity(this) * 0.4 ? 4 : 0);
+        h = 31 * h + (minerals >= statsService.getMineralsCapacity(this) ? 8 : 0);
+        h = 31 * h + (eggsSize >= statsService.getEggsCapacity(this) ? 16 : 0);
+        h = 31 * h + (isMissingCriticalSource() ? 32 : 0);
+        h = 31 * h + (biome != null ? biome.getId() : 0);
+        h = 31 * h + (season != null ? season.getId() : 0);
+        return h;
     }
 
     public void matureColony() {

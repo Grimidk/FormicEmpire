@@ -31,6 +31,7 @@ import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
 import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
+import com.grimidk.formicempire.classes.interfaces.game.rendering.HexMapGeometry;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.DynastyColorSwatch;
 import com.grimidk.formicempire.classes.interfaces.ui.styles.UiTableStyles;
@@ -2265,7 +2266,9 @@ public class DynastyManagementDialog extends ZeroDialog {
                 if (row >= 0 && row < displayedDynasties.size()) {
                     Dynasty other = displayedDynasties.get(row);
                     boolean discovered = isDynastyDiscovered(other);
-                    swatch.setDynastyColor(discovered ? other.getColor() : AssetStyles.COLOR_FOG);
+                    swatch.setDynastyColor(discovered
+                            ? HexMapGeometry.dynastyPaintColor(other, AssetStyles.COLOR_MEDIUM_GRAY)
+                            : AssetStyles.COLOR_FOG);
                     if (!discovered) {
                         nameLabel.setText(LanguageStrings.get(LanguageStrings.DIPLO_UNKNOWN_DYNASTY));
                     } else if (other.isDefeated()) {

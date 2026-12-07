@@ -6,6 +6,7 @@ import java.awt.Polygon;
 
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
+import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 
 public final class HexMapGeometry {
     public static final int[][] FLAT_TOP_NEIGHBOR_OFFSETS = {
@@ -103,8 +104,13 @@ public final class HexMapGeometry {
     }
 
     public static Color dynastyPaintColor(Dynasty dynasty, Color fallback) {
-        if (dynasty != null && dynasty.getColor() != null) {
-            return dynasty.getColor();
+        if (dynasty != null) {
+            if (dynasty.isDefeated()) {
+                return AssetStyles.COLOR_MEDIUM_GRAY;
+            }
+            if (dynasty.getColor() != null) {
+                return dynasty.getColor();
+            }
         }
         return fallback;
     }

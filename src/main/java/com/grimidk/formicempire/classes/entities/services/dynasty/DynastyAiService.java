@@ -11,7 +11,9 @@ import com.grimidk.formicempire.classes.constants.unlocks.Assimilation;
 import com.grimidk.formicempire.classes.entities.dynasty.CrossDynastyTradeProposal;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
+import com.grimidk.formicempire.classes.entities.world.Bridge;
 import com.grimidk.formicempire.classes.entities.world.Hex;
+import com.grimidk.formicempire.classes.entities.world.Tunnel;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
@@ -50,6 +52,7 @@ public class DynastyAiService {
         runCrossDynastyTrade(dynasty, world, tradeManager);
         runIntegrationAttempts(dynasty, world, tradeManager);
         runAssimilationSelection(dynasty);
+        runInfrastructure(dynasty, world);
         runAbilities(dynasty, world);
     }
 
@@ -455,6 +458,137 @@ public class DynastyAiService {
         }
     }
 
+    private void runInfrastructure(Dynasty dynasty, World world) {
+        if (dynasty.getColonies().size() < 2) {
+            return;
+        }
+        boolean autoTunnels = dynasty.hasUpgrade(GameUnlocks.ABILITY_AUTO_TUNNELS);
+        if (autoTunnels) {
+            for (Colony colony : dynasty.getColonies()) {
+                if (colony != null && colony.getAge() >= 7 && !colony.isAutoTunnelsEnabled()) {
+                    colony.setAutoTunnelsEnabled(true);
+                }
+            }
+        }
+
+        boolean canDig = dynasty.hasUpgrade(GameUnlocks.ROLE_BORER) || dynasty.hasUpgrade(GameUnlocks.ROLE_ENGINEER);
+        if (!canDig) {
+            return;
+        }
+
+        if (dynasty.hasUpgrade(GameUnlocks.ABILITY_TUNNELS)) {
+            boolean anyTunnelActive = false;
+            for (Colony colony : dynasty.getColonies()) {
+                if (colony != null && colony.getCurrentTunnelProject() != null) {
+                    anyTunnelActive = true;
+                    break;
+                }
+            }
+            if (!anyTunnelActive) {
+                tryStartDynastyTunnel(dynasty, world);
+            }
+        }
+
+        if (dynasty.hasUpgrade(GameUnlocks.ABILITY_BRIDGES)) {
+            boolean anyBridgeActive = false;
+            for (Colony colony : dynasty.getColonies()) {
+                if (colony != null && colony.getCurrentBridgeProject() != null) {
+                    anyBridgeActive = true;
+                    break;
+                }
+            }
+            if (!anyBridgeActive) {
+                tryStartDynastyBridge(dynasty, world);
+            }
+        }
+    }
+
+    private void tryStartDynastyTunnel(Dynasty dynasty, World world) {
+        Colony capital = dynasty.getCapital();
+        if (capital != null && tryStartTunnelFromColony(dynasty, world, capital)) {
+            return;
+        }
+        for (Colony colony : dynasty.getColonies()) {
+            if (colony != null && colony != capital && tryStartTunnelFromColony(dynasty, world, colony)) {
+                return;
+            }
+        }
+    }
+
+    private boolean tryStartTunnelFromColony(Dynasty dynasty, World world, Colony colony) {
+        if (colony.getAge() < 7 || colony.getCurrentTunnelProject() != null) {
+            return false;
+        }
+        Hex originHex = world.getHexOfColony(colony);
+        if (originHex == null || dynasty.hasIncompleteTunnelAt(originHex)) {
+            return false;
+        }
+        for (Hex neighbor : originHex.getAdjacentNeighbors()) {
+            if (neighbor == null || neighbor.getColony() == null || neighbor.getColony().getDynasty() != dynasty) {
+                continue;
+            }
+            if (dynasty.getTunnelBetween(originHex, neighbor) != null || dynasty.hasIncompleteTunnelAt(neighbor)) {
+                continue;
+            }
+            ensureProjectDiggerStaff(colony);
+            Tunnel tunnel = new Tunnel(originHex, neighbor, ColonyStatsService.getTunnelWorkRequired(dynasty));
+            dynasty.addTunnel(tunnel);
+            colony.setCurrentTunnelProject(tunnel);
+            return true;
+        }
+        return false;
+    }
+
+    private void tryStartDynastyBridge(Dynasty dynasty, World world) {
+        Colony capital = dynasty.getCapital();
+        if (capital != null && tryStartBridgeFromColony(dynasty, world, capital)) {
+            return;
+        }
+        for (Colony colony : dynasty.getColonies()) {
+            if (colony != null && colony != capital && tryStartBridgeFromColony(dynasty, world, colony)) {
+                return;
+            }
+        }
+    }
+
+    private boolean tryStartBridgeFromColony(Dynasty dynasty, World world, Colony colony) {
+        if (colony.getAge() < 7 || colony.getCurrentBridgeProject() != null) {
+            return false;
+        }
+        Hex originHex = world.getHexOfColony(colony);
+        if (originHex == null || dynasty.hasIncompleteBridgeAt(originHex)) {
+            return false;
+        }
+        for (Hex target : HexWaterCrossing.bridgeableLandHexes(originHex, dynasty)) {
+            if (target == null || target.getColony() == null || target.getColony().getDynasty() != dynasty) {
+                continue;
+            }
+            if (dynasty.getBridgeBetween(originHex, target) != null || dynasty.hasIncompleteBridgeAt(target)) {
+                continue;
+            }
+            ensureProjectDiggerStaff(colony);
+            int distance = Math.max(2, GameNumbers.axialHexDistance(
+                    originHex.getQ(), originHex.getR(), target.getQ(), target.getR()));
+            Bridge bridge = new Bridge(originHex, target, ColonyStatsService.getBridgeWorkRequired(dynasty, distance));
+            dynasty.addBridge(bridge);
+            colony.setCurrentBridgeProject(bridge);
+            return true;
+        }
+        return false;
+    }
+
+    private static void ensureProjectDiggerStaff(Colony colony) {
+        if (colony.hasUpgrade(GameUnlocks.ROLE_BORER)
+                && !colony.getMajors().isEmpty()
+                && colony.getAssignedRoleCount(GameConstants.ROLE_BORER) <= 0) {
+            colony.setAssignedRoleCount(GameConstants.ROLE_BORER, 1);
+        } else if (colony.hasUpgrade(GameUnlocks.ROLE_ENGINEER)
+                && !colony.getWorkers().isEmpty()
+                && colony.getAssignedRoleCount(GameConstants.ROLE_ENGINEER) <= 0) {
+            colony.setAssignedRoleCount(GameConstants.ROLE_ENGINEER, 1);
+        }
+    }
+
     private void runAbilities(Dynasty dynasty, World world) {
         int colonyCount = dynasty.getColonies().size();
         boolean expanding = colonyCount < dynasty.getAiExpansionColonyTarget();
@@ -467,41 +601,78 @@ public class DynastyAiService {
             }
         }
 
-        Colony capital = dynasty.getCapital();
-        if (capital == null || capital.getAge() < 7) {
-            return;
-        }
-
-        Hex capitalHex = world.getHexOfColony(capital);
-        if (capitalHex == null) {
-            return;
-        }
-
         runCreatineDietIfNeeded(dynasty);
 
-        if (capital.hasUpgrade(GameUnlocks.ABILITY_PHEROMONE_STORM)
-                && !capital.isPheromoneStormActive()
-                && capital.getEffectiveLoyalty(null, world) < LOYALTY_MISSION_THRESHOLD) {
-            capital.activatePheromoneStorm();
+        if (dynasty.hasUpgrade(GameUnlocks.ABILITY_PHEROMONE_STORM)) {
+            for (Colony colony : dynasty.getColonies()) {
+                if (colony == null || colony.getAge() < 7 || colony.isPheromoneStormActive()) {
+                    continue;
+                }
+                if (colony.getEffectiveLoyalty(null, world) < LOYALTY_MISSION_THRESHOLD) {
+                    colony.activatePheromoneStorm();
+                }
+            }
         }
 
         if (expanding
-                && capital.hasUpgrade(GameUnlocks.ABILITY_FORCED_FLIGHT)
-                && dynasty.getForcedFlightCooldownDays() <= 0
-                && capital.getResearchPoints() >= capital.getNuptialFlightCost() * 2L
-                && ColonyLabourService.meetsNuptialRequirements(capital)) {
-            int costBefore = capital.getResearchPoints();
-            capital.forceNuptialFlight(world, capitalHex);
-            if (capital.getResearchPoints() < costBefore) {
-                dynasty.setForcedFlightCooldownDays(GameNumbers.AI_FORCED_FLIGHT_COOLDOWN_DAYS);
+                && dynasty.hasUpgrade(GameUnlocks.ABILITY_FORCED_FLIGHT)
+                && dynasty.getForcedFlightCooldownDays() <= 0) {
+            int waterRange = HexWaterCrossing.waterCrossRange(dynasty);
+            Colony flightOrigin = pickForcedFlightOrigin(dynasty, world, waterRange);
+            if (flightOrigin != null) {
+                Hex originHex = world.getHexOfColony(flightOrigin);
+                if (originHex != null) {
+                    int costBefore = flightOrigin.getResearchPoints();
+                    flightOrigin.forceNuptialFlight(world, originHex);
+                    if (flightOrigin.getResearchPoints() < costBefore) {
+                        dynasty.setForcedFlightCooldownDays(GameNumbers.AI_FORCED_FLIGHT_COOLDOWN_DAYS);
+                    }
+                }
             }
         }
+    }
+
+    private Colony pickForcedFlightOrigin(Dynasty dynasty, World world, int waterRange) {
+        Colony capital = dynasty.getCapital();
+        if (isForcedFlightCandidate(capital, world, waterRange)) {
+            return capital;
+        }
+        for (Colony colony : dynasty.getColonies()) {
+            if (colony != capital && isForcedFlightCandidate(colony, world, waterRange)) {
+                return colony;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isForcedFlightCandidate(Colony colony, World world, int waterRange) {
+        if (colony == null || colony.getAge() < 7 || !colony.hasUpgrade(GameUnlocks.ABILITY_FORCED_FLIGHT)) {
+            return false;
+        }
+        if (colony.getResearchPoints() < colony.getNuptialFlightCost() * 2L) {
+            return false;
+        }
+        if (!ColonyLabourService.meetsNuptialRequirements(colony)) {
+            return false;
+        }
+        Hex hex = world.getHexOfColony(colony);
+        if (hex == null) {
+            return false;
+        }
+        for (Hex neighbor : HexWaterCrossing.colonizableLandHexes(hex, waterRange, colony.getDynasty())) {
+            Colony existing = neighbor.getColony();
+            if (existing == null || ColonyStarterService.isReclaimableDeadColony(existing)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void runCreatineDietIfNeeded(Dynasty dynasty) {
         if (!dynasty.hasUpgrade(GameUnlocks.ABILITY_CREATINE_DIET)) {
             return;
         }
+        boolean atWar = dynasty.isAtWar();
         int proteinCost = GameNumbers.CREATINE_DIET_PROTEIN_COST;
         for (Colony colony : dynasty.getColonies()) {
             if (colony.getAge() < 7 || colony.isCreatineDietActive()) {
@@ -510,7 +681,8 @@ public class DynastyAiService {
             if (colony.getProtein() < proteinCost + 50) {
                 continue;
             }
-            if (!isUnderFoodStress(colony)) {
+            boolean warBoost = atWar && colony.getProtein() >= proteinCost + 250;
+            if (!warBoost && !isUnderFoodStress(colony)) {
                 continue;
             }
             if (colony.activateCreatineDiet()) {
@@ -521,6 +693,14 @@ public class DynastyAiService {
 
     private boolean isUnderFoodStress(Colony colony) {
         ColonyStatsService stats = colony.getStatsService();
+        int waterCap = stats.getWaterCapacity(colony);
+        if (waterCap > 0 && colony.getWaterPrecise() / waterCap < 0.2) {
+            return true;
+        }
+        if (!colony.canEatFungi() && colony.canEatMeat()) {
+            int proteinCap = stats.getProteinCapacity(colony);
+            return proteinCap > 0 && colony.getProteinPrecise() / proteinCap < GameNumbers.AI_CREATINE_FOOD_STRESS_RATIO;
+        }
         int mushroomCap = stats.getMushroomsCapacity(colony);
         if (mushroomCap <= 0) {
             return false;
@@ -535,13 +715,49 @@ public class DynastyAiService {
                 || dynasty.getCurrentAssimilation() != null) {
             return;
         }
+        Assimilation best = null;
+        int bestScore = Integer.MIN_VALUE;
         for (Assimilation assimilation : GameUnlocks.getAssimilations()) {
             if (GameUnlocks.isAssimilationAvailable(dynasty, assimilation)) {
-                dynasty.setCurrentAssimilation(assimilation);
-                dynasty.setAssimilationProgress(0);
-                return;
+                int score = scoreAssimilation(dynasty, assimilation);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = assimilation;
+                }
             }
         }
+        if (best != null) {
+            dynasty.setCurrentAssimilation(best);
+            dynasty.setAssimilationProgress(0);
+        }
+    }
+
+    private static int scoreAssimilation(Dynasty dynasty, Assimilation assimilation) {
+        if (assimilation == GameUnlocks.ASSIMILATION_OMNI) {
+            return 100;
+        }
+        if (assimilation == GameUnlocks.ASSIMILATION_PHARAOH) {
+            return 90;
+        }
+        if (assimilation == GameUnlocks.ASSIMILATION_LEAFCUTTER) {
+            return dynasty.canEatFungi() ? 85 : 55;
+        }
+        if (assimilation == GameUnlocks.ASSIMILATION_GRANARY) {
+            return !dynasty.canEatFungi() ? 82 : 65;
+        }
+        if (assimilation == GameUnlocks.ASSIMILATION_TRAPJAW
+                || assimilation == GameUnlocks.ASSIMILATION_FIREVENOM
+                || assimilation == GameUnlocks.ASSIMILATION_DEADLYVENOM
+                || assimilation == GameUnlocks.ASSIMILATION_SWARMING) {
+            return dynasty.getAiPersonality() == AiPersonality.MILITARIST ? 80 : 70;
+        }
+        if (assimilation == GameUnlocks.ASSIMILATION_RAFTING) {
+            return 68;
+        }
+        if (assimilation == GameUnlocks.ASSIMILATION_MARAUDER) {
+            return !dynasty.hasUpgrade(GameUnlocks.TYPE_MAJOR) ? 88 : 20;
+        }
+        return 50;
     }
 
     private void runIntegrationAttempts(Dynasty dynasty, World world, TradeManager tradeManager) {

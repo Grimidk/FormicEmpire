@@ -895,7 +895,7 @@ public class ColonyLabourService {
             return;
         }
 
-        colony.runRoleAssignment(null);
+        colony.getPopulationService().runPrincessRoleAssignment(colony, null);
 
         List<Ant> allDrones = collectAvailableDrones(colony);
         List<Ant> breederPrincesses = collectBreederPrincesses(colony);
@@ -988,7 +988,10 @@ public class ColonyLabourService {
         if (colony == null || !colony.hasUpgrade(GameUnlocks.TYPE_PRINCESS)) {
             return false;
         }
-        colony.runRoleAssignment(null);
+        if (colony.getDrones().isEmpty() || colony.getPrincesses().isEmpty()) {
+            return false;
+        }
+        colony.getPopulationService().runPrincessRoleAssignment(colony, null);
         return !collectAvailableDrones(colony).isEmpty()
                 && !collectBreederPrincesses(colony).isEmpty();
     }

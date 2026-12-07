@@ -15,20 +15,27 @@ public class DynastyAutomationService {
         for (Colony colony : dynasty.getColonies()) {
             TriggerManager.evaluateNpcColonyTriggers(colony);
         }
-        checkAndBuyUpgrades(dynasty);
-        for (Colony colony : dynasty.getColonies()) {
-            TriggerManager.evaluateNpcColonyTriggers(colony);
+        if (checkAndBuyUpgrades(dynasty)) {
+            for (Colony colony : dynasty.getColonies()) {
+                TriggerManager.evaluateNpcColonyTriggers(colony);
+            }
         }
     }
 
-    private void checkAndBuyUpgrades(Dynasty dynasty) {
-        Upgrade purchased = DynastyAiPriorities.tryPurchaseNextUpgrade(dynasty);
-        if (purchased == null) {
-            return;
+    private boolean checkAndBuyUpgrades(Dynasty dynasty) {
+        boolean anyPurchased = false;
+        Colony logColony = !dynasty.getColonies().isEmpty() ? dynasty.getColonies().get(0) : null;
+        for (int i = 0; i < 3; i++) {
+            Upgrade purchased = DynastyAiPriorities.tryPurchaseNextUpgrade(dynasty);
+            if (purchased == null) {
+                break;
+            }
+            anyPurchased = true;
+            if (logColony != null) {
+                logColony.logEvent(ColonyLogPrefixes.DYNASTY + " "
+                        + LanguageStrings.format(LanguageStrings.LOG_DYNASTY_RESEARCHED_FMT, purchased.getName()));
+            }
         }
-        if (!dynasty.getColonies().isEmpty()) {
-            dynasty.getColonies().get(0).logEvent(ColonyLogPrefixes.DYNASTY + " "
-                    + LanguageStrings.format(LanguageStrings.LOG_DYNASTY_RESEARCHED_FMT, purchased.getName()));
-        }
+        return anyPurchased;
     }
 }

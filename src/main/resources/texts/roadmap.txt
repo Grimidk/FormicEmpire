@@ -6,14 +6,14 @@ To Fix (By decreasing priority):
 	High:
 		(none right now)
 	Mid:
-		logs button in map is expanding dynamically
-		dynasty remnants should be gray
-		minimap when huge goes outside of border
+		(none right now)
 	Low:
 		(none right now)
 	Important not Urgent:
 		look into rust refactor
 		look into procedurally animated legs
+		sphere world by using 12 pentagons
+		user algoritmic fire animations
 	Can't reproduce:
 		(none right now)
 
@@ -85,7 +85,6 @@ To Feature (to be done in priority order by blocks):
 Needed for launch (v1.0) (Launch Version):
 	Priority:
 		rework popups and dialogs to not be different windows and make mainframe borderless (setting default)
-		rework ai so it its even smarter and progressed almost always, adapts and takes advantage of all features, colonies keep growing and never get stuck around the 200 ants, carnivores almost always die 
 
 	Everything else :
 		critter system:

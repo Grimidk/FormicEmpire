@@ -429,6 +429,14 @@ public class TriggerManager {
         if (!npc.hasUpgrade(GameUnlocks.ROLE_BREEDER) && npc.hasUpgrade(GameUnlocks.TYPE_PRINCESS)) {
             npc.unlockUpgrade(GameUnlocks.ROLE_BREEDER);
         }
+        if (!npc.hasUpgrade(GameUnlocks.ROLE_COMMANDER)
+                && npc.getDynasty() != null
+                && npc.getDynasty().getOwningWorld() != null
+                && npc.getDynasty().getOwningWorld().getWarService() != null
+                && TriggerProgressService.commanderGateMet(npc)
+                && npc.getDynasty().getOwningWorld().getWarService().countWarsForDynasty(npc.getDynasty().getId()) >= GameNumbers.TRIGGER_COMMANDER_MIN_WARS) {
+            npc.unlockUpgrade(GameUnlocks.ROLE_COMMANDER);
+        }
         if (npc.hasUpgrade(GameUnlocks.TYPE_MAJOR)) {
             if (!npc.hasUpgrade(GameUnlocks.ROLE_BRUTE)) {
                 npc.unlockUpgrade(GameUnlocks.ROLE_BRUTE);
@@ -455,6 +463,12 @@ public class TriggerManager {
         if (!npc.hasUpgrade(GameUnlocks.ABILITY_SPREAD) && npc.hasUpgrade(GameUnlocks.ROLE_BREEDER)) {
             npc.unlockUpgrade(GameUnlocks.ABILITY_SPREAD);
         }
+        if (!npc.hasUpgrade(GameUnlocks.ROLE_BORER) && npc.hasUpgrade(GameUnlocks.ABILITY_TUNNELS)) {
+            npc.unlockUpgrade(GameUnlocks.ROLE_BORER);
+        }
+        if (!npc.hasUpgrade(GameUnlocks.ABILITY_SUBTYPE_HATCH) && AntModService.hasModAssimilation(npc)) {
+            npc.unlockUpgrade(GameUnlocks.ABILITY_SUBTYPE_HATCH);
+        }
         if (npc.getDynasty() != null) {
             Dynasty dynasty = npc.getDynasty();
             int colonies = dynasty.getColonies().size();
@@ -466,6 +480,35 @@ public class TriggerManager {
             }
             if (!npc.hasUpgrade(GameUnlocks.ROLE_COURIER) && npc.hasUpgrade(GameUnlocks.ABILITY_TRADE)) {
                 npc.unlockUpgrade(GameUnlocks.ROLE_COURIER);
+            }
+            if (!npc.hasUpgrade(GameUnlocks.ABILITY_MANAGEMENT) && colonies >= GameNumbers.TRIGGER_MANAGEMENT_MIN_COLONIES) {
+                npc.unlockUpgrade(GameUnlocks.ABILITY_MANAGEMENT);
+            }
+            if (!npc.hasUpgrade(GameUnlocks.ABILITY_SPREAD_2) && colonies >= GameNumbers.TRIGGER_SPREAD_2_MIN_COLONIES) {
+                npc.unlockUpgrade(GameUnlocks.ABILITY_SPREAD_2);
+            }
+            if (!npc.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION) && colonies >= GameNumbers.TRIGGER_AUTOMATION_MIN_COLONIES) {
+                npc.unlockUpgrade(GameUnlocks.ABILITY_AUTOMATION);
+            }
+            if (!npc.hasUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT)
+                    && dynasty.getTotalNuptialFlights() >= GameNumbers.TRIGGER_MASS_FLIGHT_MIN_NUPTIALS) {
+                npc.unlockUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT);
+            }
+            if (!npc.hasUpgrade(GameUnlocks.ABILITY_BILATERAL_TRADE)
+                    && dynasty.getTradeService() != null
+                    && dynasty.getTradeService().getDynastyTrades().size() >= GameNumbers.TRIGGER_BILATERAL_MIN_TRADES) {
+                npc.unlockUpgrade(GameUnlocks.ABILITY_BILATERAL_TRADE);
+            }
+            if (npc.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION)) {
+                if (!npc.hasUpgrade(GameUnlocks.ABILITY_AUTO_TUNNELS) && dynasty.meetsAutoTunnelsPrerequisites()) {
+                    npc.unlockUpgrade(GameUnlocks.ABILITY_AUTO_TUNNELS);
+                }
+                if (!npc.hasUpgrade(GameUnlocks.ABILITY_AUTO_DIPLOMACY) && dynasty.meetsAutoDiplomacyPrerequisites()) {
+                    npc.unlockUpgrade(GameUnlocks.ABILITY_AUTO_DIPLOMACY);
+                }
+                if (!npc.hasUpgrade(GameUnlocks.ABILITY_AUTO_LOGISTICS) && dynasty.meetsAutoLogisticsPrerequisites()) {
+                    npc.unlockUpgrade(GameUnlocks.ABILITY_AUTO_LOGISTICS);
+                }
             }
             if (!npc.hasUpgrade(GameUnlocks.ABILITY_ABILITY) && npc.getResearchPoints() >= GameNumbers.TRIGGER_NPC_ABILITY_MENU_MIN_RP) {
                 npc.unlockUpgrade(GameUnlocks.ABILITY_ABILITY);

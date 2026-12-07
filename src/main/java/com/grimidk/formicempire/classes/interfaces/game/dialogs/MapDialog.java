@@ -167,9 +167,11 @@ public class MapDialog extends ZeroDialog {
     }
 
     static Color resolveDynasticColorForHex(Hex hex) {
-        if (hex != null && hex.getColony() != null && hex.getColony().getDynasty() != null
-                && hex.getColony().getDynasty().getColor() != null) {
-            return hex.getColony().getDynasty().getColor();
+        if (hex != null && hex.getColony() != null && hex.getColony().getDynasty() != null) {
+            Color dynColor = HexMapGeometry.dynastyPaintColor(hex.getColony().getDynasty(), null);
+            if (dynColor != null) {
+                return dynColor;
+            }
         }
         if (hex != null && HexWaterCrossing.isWaterBiome(hex.getBiome())) {
             return UNCOLONIZED_DYNASTIC_SEA_COLOR;
@@ -2169,6 +2171,9 @@ public class MapDialog extends ZeroDialog {
             activeWarsHeader.setBorder(new EmptyBorder(0, 4, 4, 4));
             activeWarsHeader.add(activeWarsToggle, BorderLayout.WEST);
             activeWarsHeader.add(activeWarsTitle, BorderLayout.CENTER);
+            activeWarsHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
+            int warsHeaderH = Math.max(AssetStyles.MIN_CONTROL_HIT_SIZE + 4, activeWarsHeader.getPreferredSize().height);
+            activeWarsHeader.setMaximumSize(new Dimension(Integer.MAX_VALUE, warsHeaderH));
             AssetStyles.markClickable(activeWarsHeader);
             activeWarsHeader.addMouseListener(new MouseAdapter() {
                 @Override
@@ -2180,7 +2185,9 @@ public class MapDialog extends ZeroDialog {
             activeWarsSection = new JPanel();
             activeWarsSection.setLayout(new BoxLayout(activeWarsSection, BoxLayout.Y_AXIS));
             activeWarsSection.setOpaque(false);
+            activeWarsSection.setAlignmentX(Component.LEFT_ALIGNMENT);
             activeWarsSection.setVisible(false);
+            activeWarsContent.setAlignmentX(Component.LEFT_ALIGNMENT);
             activeWarsSection.add(activeWarsHeader);
             activeWarsSection.add(activeWarsContent);
 
@@ -2198,6 +2205,7 @@ public class MapDialog extends ZeroDialog {
             UiScrollBarStyles.hide(worldLogsScroll);
             worldLogsScroll.setPreferredSize(new Dimension(0, 130));
             worldLogsScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, 150));
+            worldLogsScroll.setAlignmentX(Component.LEFT_ALIGNMENT);
 
             worldLogsToggle = new FlatChevronButton();
             worldLogsToggle.setChevronDirection(FlatChevronButton.ChevronDirection.UP);
@@ -2215,6 +2223,9 @@ public class MapDialog extends ZeroDialog {
             worldLogsHeader.setBorder(new EmptyBorder(0, 4, 4, 4));
             worldLogsHeader.add(worldLogsToggle, BorderLayout.WEST);
             worldLogsHeader.add(worldLogsTitle, BorderLayout.CENTER);
+            worldLogsHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
+            int logsHeaderH = Math.max(AssetStyles.MIN_CONTROL_HIT_SIZE + 4, worldLogsHeader.getPreferredSize().height);
+            worldLogsHeader.setMaximumSize(new Dimension(Integer.MAX_VALUE, logsHeaderH));
             AssetStyles.markClickable(worldLogsHeader);
             worldLogsHeader.addMouseListener(new MouseAdapter() {
                 @Override
@@ -2226,6 +2237,7 @@ public class MapDialog extends ZeroDialog {
             worldLogsSection = new JPanel();
             worldLogsSection.setLayout(new BoxLayout(worldLogsSection, BoxLayout.Y_AXIS));
             worldLogsSection.setOpaque(false);
+            worldLogsSection.setAlignmentX(Component.LEFT_ALIGNMENT);
             worldLogsSection.setVisible(false);
             worldLogsSection.add(worldLogsHeader);
             worldLogsSection.add(worldLogsScroll);
@@ -2281,13 +2293,17 @@ public class MapDialog extends ZeroDialog {
             attachLegendWheelScroll(scroll, this, legendBody, listPanel, content, header, columnHeader, activeWarsSection);
             listPanel.add(scroll, BorderLayout.CENTER);
 
-            JPanel centerStack = new JPanel();
-            centerStack.setLayout(new BoxLayout(centerStack, BoxLayout.Y_AXIS));
-            centerStack.setOpaque(false);
-            centerStack.add(activeWarsSection);
-            centerStack.add(worldLogsSection);
-            centerStack.add(listPanel);
-            legendBody.add(centerStack, BorderLayout.CENTER);
+            JPanel topSections = new JPanel();
+            topSections.setLayout(new BoxLayout(topSections, BoxLayout.Y_AXIS));
+            topSections.setOpaque(false);
+            topSections.add(activeWarsSection);
+            topSections.add(worldLogsSection);
+
+            JPanel centerContainer = new JPanel(new BorderLayout());
+            centerContainer.setOpaque(false);
+            centerContainer.add(topSections, BorderLayout.NORTH);
+            centerContainer.add(listPanel, BorderLayout.CENTER);
+            legendBody.add(centerContainer, BorderLayout.CENTER);
 
             add(legendBody, BorderLayout.CENTER);
             updateLegend();
@@ -2302,6 +2318,7 @@ public class MapDialog extends ZeroDialog {
             activeWarsToggle.setToolTipText(LanguageStrings.get(
                     expanded ? LanguageStrings.MAP_ACTIVE_WARS_HIDE : LanguageStrings.MAP_ACTIVE_WARS_SHOW));
             activeWarsSection.revalidate();
+            legendBody.revalidate();
             activeWarsSection.repaint();
         }
 
@@ -2422,6 +2439,7 @@ public class MapDialog extends ZeroDialog {
             worldLogsToggle.setToolTipText(LanguageStrings.get(
                     expanded ? LanguageStrings.MAP_WORLD_LOGS_HIDE : LanguageStrings.MAP_WORLD_LOGS_SHOW));
             worldLogsSection.revalidate();
+            legendBody.revalidate();
             worldLogsSection.repaint();
         }
 
@@ -2479,6 +2497,7 @@ public class MapDialog extends ZeroDialog {
             worldLogsToggle.setToolTipText(LanguageStrings.get(
                     worldLogsExpanded ? LanguageStrings.MAP_WORLD_LOGS_HIDE : LanguageStrings.MAP_WORLD_LOGS_SHOW));
             worldLogsSection.revalidate();
+            legendBody.revalidate();
             worldLogsSection.repaint();
         }
 
@@ -2667,7 +2686,9 @@ public class MapDialog extends ZeroDialog {
                 badges.setOpaque(false);
 
                 boolean isDiscovered = playerDynasty == null || cheatReveal || playerDynasty.hasDiscoveredDynasty(d, world);
-                Color swatchColor = isDiscovered ? d.getColor() : AssetStyles.COLOR_FOG;
+                Color swatchColor = isDiscovered
+                        ? HexMapGeometry.dynastyPaintColor(d, AssetStyles.COLOR_MEDIUM_GRAY)
+                        : AssetStyles.COLOR_FOG;
                 DynastyColorSwatch colorSwatch = new DynastyColorSwatch(swatchColor);
                 badges.add(colorSwatch);
 

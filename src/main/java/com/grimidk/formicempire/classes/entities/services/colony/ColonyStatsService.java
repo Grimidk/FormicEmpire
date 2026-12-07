@@ -583,9 +583,19 @@ public class ColonyStatsService {
         float convertRate = getConversionRate(colony);
         int plantsNeededPerHour = (int)(farmerCount * convertRate * 60); 
         
+        int waterNeed = getWaterConsumption(colony);
+        int waterCap = getWaterCapacity(colony);
         boolean lowPlants = colony.getPlants() < (plantsNeededPerHour * 24);
-        boolean waterFull = colony.getWater() >= getWaterCapacity(colony);
+        boolean waterFull = colony.getWater() >= waterCap;
         boolean plantsFull = colony.getPlants() >= getPlantsCapacity(colony);
+        boolean criticalWater = !waterFull && colony.getWater() < Math.max(waterNeed * 3, (int) (waterCap * 0.15));
+
+        if (criticalWater) {
+            return new float[]{0.1f, 0.9f};
+        }
+        if (!colony.canEatFungi() && !waterFull && colony.getWater() < (int) (waterCap * 0.6)) {
+            return new float[]{0.2f, 0.8f};
+        }
 
         if ((lowPlants && !plantsFull) || (!plantsFull && waterFull)) {
             return new float[]{0.9f, 0.1f}; 

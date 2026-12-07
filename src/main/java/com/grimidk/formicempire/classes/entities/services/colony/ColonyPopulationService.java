@@ -2,6 +2,7 @@ package com.grimidk.formicempire.classes.entities.services.colony;
 
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogTexts;
@@ -23,7 +24,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,7 +48,8 @@ public class ColonyPopulationService {
         }
         
         Map<AntRole, Integer> assignedRoleCounts = colony.getAssignedRoleCounts();
-        
+        boolean[] taken = new boolean[availableAnts.size()];
+
         for (Map.Entry<AntRole, Integer> entry : assignedRoleCounts.entrySet()) {
             AntRole role = entry.getKey();
             if (role.getAntClass() != type) continue;
@@ -66,18 +67,24 @@ public class ColonyPopulationService {
             int neededCount = Math.max(0, desiredCount - currentlyOnTradeWithThisRole);
             int assignedCount = 0;
             Set<Integer> allowedMods = colony.getAllowedSpecialModIdsForRole(role);
-            Iterator<Ant> antIterator = availableAnts.iterator();
-            
-            while (assignedCount < neededCount && antIterator.hasNext()) {
-                Ant antToAssign = antIterator.next();
+
+            for (int i = 0; i < availableAnts.size() && assignedCount < neededCount; i++) {
+                if (taken[i]) {
+                    continue;
+                }
+                Ant antToAssign = availableAnts.get(i);
                 if (!AntModService.isAntEligibleForRole(antToAssign, role, allowedMods)) {
                     continue;
                 }
-                antToAssign.setRole(role); 
-                antIterator.remove();
+                antToAssign.setRole(role);
+                taken[i] = true;
                 assignedCount++;
             }
         }
+    }
+
+    public void runPrincessRoleAssignment(Colony colony, Engine engine) {
+        assignRolesForType(colony, colony.getPrincesses(), GameConstants.CLASS_PRINCESS, engine);
     }
 
     public void runRoleAssignment(Colony colony, Engine engine) {
@@ -180,17 +187,54 @@ public class ColonyPopulationService {
     }
 
     private void applyAutomatedHatchRates(Colony colony) {
+        Dynasty dynasty = colony.getDynasty();
         float s = colony.hasUpgrade(GameUnlocks.TYPE_SOLDIER) ? 15.0f : 0f;
         float m = colony.hasUpgrade(GameUnlocks.TYPE_MAJOR) ? 5.0f : 0f;
         float p = 0f;
         float d = 0f;
 
-        if (colony.hasUpgrade(GameUnlocks.TYPE_PRINCESS)) {
-            p = 4.0f;
-            d = 1.0f;
+        if (!colony.canEatFungi() && colony.hasUpgrade(GameUnlocks.TYPE_SOLDIER)) {
+            int proteinCap = colony.getStatsService().getProteinCapacity(colony);
+            int workers = colony.getWorkers() != null ? colony.getWorkers().size() : 0;
+            int soldiers = colony.getSoldiers() != null ? colony.getSoldiers().size() : 0;
+            s = (proteinCap > 0 && colony.getProtein() < proteinCap * 0.30)
+                    || soldiers < Math.max(6, workers / 4)
+                    ? 30.0f
+                    : 22.0f;
         }
 
-        float w = 100.0f - (s + m + p + d);
+        if (colony.hasUpgrade(GameUnlocks.TYPE_PRINCESS)) {
+            if (colony.getQueens().isEmpty()) {
+                p = 8.0f;
+                d = 2.0f;
+            } else if (dynasty != null && dynasty.getColonies().size() < 2) {
+                p = 5.0f;
+                d = 2.0f;
+            } else {
+                p = 4.0f;
+                d = 1.0f;
+            }
+        }
+
+        if (dynasty != null && dynasty.isAtWar()) {
+            if (colony.hasUpgrade(GameUnlocks.TYPE_SOLDIER)) {
+                s = Math.min(38.0f, s + 8.0f);
+            }
+            if (colony.hasUpgrade(GameUnlocks.TYPE_MAJOR)) {
+                m = Math.min(14.0f, m + 5.0f);
+            }
+        }
+
+        float nonWorker = s + m + p + d;
+        if (nonWorker > 52.0f) {
+            float scale = 52.0f / nonWorker;
+            s *= scale;
+            m *= scale;
+            p *= scale;
+            d *= scale;
+            nonWorker = s + m + p + d;
+        }
+        float w = 100.0f - nonWorker;
 
         colony.setHatchRate(GameConstants.CLASS_WORKER, w);
         colony.setHatchRate(GameConstants.CLASS_SOLDIER, s);

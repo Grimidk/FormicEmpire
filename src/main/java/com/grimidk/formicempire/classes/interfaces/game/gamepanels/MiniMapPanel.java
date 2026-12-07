@@ -18,6 +18,7 @@ import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.Point;
 import java.awt.RenderingHints;
+import java.awt.Shape;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -185,19 +186,18 @@ public class MiniMapPanel extends ZeroGamePanel {
             if (world.getWorldWidth() > 0 && world.getWorldHeight() > 0) {
                 int wW = world.getWorldWidth();
                 int wH = world.getWorldHeight();
-                double spanX = wW * Math.sqrt(3.0);
+                double spanX = (wW + 0.5) * Math.sqrt(3.0);
                 double spanY = (wH - 1) * 1.5 + 2.0;
                 hexRadius = Math.min(availW / spanX, availH / spanY);
-                if (hexRadius < 0.6) {
-                    hexRadius = 0.6;
+                if (hexRadius < 0.1) {
+                    hexRadius = 0.1;
                 }
-                originX = insets.left + 4 + availW / 2.0;
-                originY = insets.top + 4 + availH / 2.0 + 0.75 * hexRadius;
-
-                worldBoxW = wW * Math.sqrt(3.0) * hexRadius;
-                worldBoxH = spanY * hexRadius;
-                worldBoxX = originX - worldBoxW / 2.0;
+                worldBoxW = Math.min(availW, spanX * hexRadius);
+                worldBoxH = Math.min(availH, spanY * hexRadius);
+                worldBoxX = insets.left + 4 + (availW - worldBoxW) / 2.0;
                 worldBoxY = insets.top + 4 + (availH - worldBoxH) / 2.0;
+                originX = worldBoxX + worldBoxW / 2.0 + 0.25 * Math.sqrt(3.0) * hexRadius;
+                originY = worldBoxY + worldBoxH / 2.0 + 0.75 * hexRadius;
             } else {
                 int rad = world.getWorldRadius();
                 double span = HexMapGeometry.hexesAcross(rad);
@@ -228,43 +228,53 @@ public class MiniMapPanel extends ZeroGamePanel {
             double worldBoxH = cachedWorldBoxH;
 
             if (world.getWorldWidth() > 0) {
-                if (engine != null && engine.isMapViewportActive() && engine.getMapViewportSpanCols() > 0) {
-                    double spanCols = Math.min(world.getWorldWidth(), engine.getMapViewportSpanCols());
-                    double centerCol = engine.getMapViewportCenterCol();
-                    double viewW = spanCols * Math.sqrt(3.0) * hexRadius;
-                    double viewCenterX = originX + (centerCol * Math.sqrt(3.0) * hexRadius);
-                    double leftX = viewCenterX - viewW / 2.0;
+                Shape prevClip = g2d.getClip();
+                int clipX = (int) Math.floor(worldBoxX);
+                int clipY = (int) Math.floor(worldBoxY);
+                int clipW = Math.max(1, (int) Math.ceil(worldBoxX + worldBoxW) - clipX);
+                int clipH = Math.max(1, (int) Math.ceil(worldBoxY + worldBoxH) - clipY);
+                g2d.clipRect(clipX, clipY, clipW, clipH);
+                try {
+                    if (engine != null && engine.isMapViewportActive() && engine.getMapViewportSpanCols() > 0) {
+                        double spanCols = Math.min(world.getWorldWidth(), engine.getMapViewportSpanCols());
+                        double centerCol = engine.getMapViewportCenterCol();
+                        double viewW = spanCols * Math.sqrt(3.0) * hexRadius;
+                        double viewCenterX = originX + (centerCol * Math.sqrt(3.0) * hexRadius);
+                        double leftX = viewCenterX - viewW / 2.0;
 
-                    while (leftX < worldBoxX) leftX += worldBoxW;
-                    while (leftX >= worldBoxX + worldBoxW) leftX -= worldBoxW;
+                        while (leftX < worldBoxX) leftX += worldBoxW;
+                        while (leftX >= worldBoxX + worldBoxW) leftX -= worldBoxW;
 
-                    g2d.setColor(new Color(255, 255, 255, 40));
-                    g2d.fillRect((int) Math.round(leftX), (int) Math.round(worldBoxY), (int) Math.round(viewW), (int) Math.round(worldBoxH));
-                    g2d.setColor(new Color(255, 255, 255, 220));
-                    g2d.setStroke(new BasicStroke(1.5f));
-                    g2d.drawRect((int) Math.round(leftX), (int) Math.round(worldBoxY), (int) Math.round(viewW), (int) Math.round(worldBoxH));
-
-                    if (leftX + viewW > worldBoxX + worldBoxW) {
-                        double wrapW = (leftX + viewW) - (worldBoxX + worldBoxW);
                         g2d.setColor(new Color(255, 255, 255, 40));
-                        g2d.fillRect((int) Math.round(worldBoxX), (int) Math.round(worldBoxY), (int) Math.round(wrapW), (int) Math.round(worldBoxH));
+                        g2d.fillRect((int) Math.round(leftX), (int) Math.round(worldBoxY), (int) Math.round(viewW), (int) Math.round(worldBoxH));
                         g2d.setColor(new Color(255, 255, 255, 220));
-                        g2d.drawRect((int) Math.round(worldBoxX), (int) Math.round(worldBoxY), (int) Math.round(wrapW), (int) Math.round(worldBoxH));
-                    }
-                } else {
-                    Hex active = world.getActiveHex();
-                    if (active != null && isHexDiscovered(active)) {
-                        int r = active.getR();
-                        int col = active.getQ() + (r >> 1);
-                        double hx = originX + col * Math.sqrt(3.0) * hexRadius + ((r & 1) != 0 ? (Math.sqrt(3.0) / 2.0) * hexRadius : 0.0);
-                        double hy = originY + (1.5 * r) * hexRadius;
-                        int markerSize = Math.max(6, (int) Math.round(hexRadius * 3.0));
-                        g2d.setColor(new Color(255, 255, 255, 50));
-                        g2d.fillRect((int) Math.round(hx - markerSize / 2.0), (int) Math.round(hy - markerSize / 2.0), markerSize, markerSize);
-                        g2d.setColor(AssetStyles.FONT_COLOR_ERROR);
                         g2d.setStroke(new BasicStroke(1.5f));
-                        g2d.drawRect((int) Math.round(hx - markerSize / 2.0), (int) Math.round(hy - markerSize / 2.0), markerSize, markerSize);
+                        g2d.drawRect((int) Math.round(leftX), (int) Math.round(worldBoxY), (int) Math.round(viewW), (int) Math.round(worldBoxH));
+
+                        if (leftX + viewW > worldBoxX + worldBoxW) {
+                            double wrapW = (leftX + viewW) - (worldBoxX + worldBoxW);
+                            g2d.setColor(new Color(255, 255, 255, 40));
+                            g2d.fillRect((int) Math.round(worldBoxX), (int) Math.round(worldBoxY), (int) Math.round(wrapW), (int) Math.round(worldBoxH));
+                            g2d.setColor(new Color(255, 255, 255, 220));
+                            g2d.drawRect((int) Math.round(worldBoxX), (int) Math.round(worldBoxY), (int) Math.round(wrapW), (int) Math.round(worldBoxH));
+                        }
+                    } else {
+                        Hex active = world.getActiveHex();
+                        if (active != null && isHexDiscovered(active)) {
+                            int r = active.getR();
+                            int col = active.getQ() + (r >> 1);
+                            double hx = originX + col * Math.sqrt(3.0) * hexRadius + ((r & 1) != 0 ? (Math.sqrt(3.0) / 2.0) * hexRadius : 0.0);
+                            double hy = originY + (1.5 * r) * hexRadius;
+                            int markerSize = Math.max(6, (int) Math.round(hexRadius * 3.0));
+                            g2d.setColor(new Color(255, 255, 255, 50));
+                            g2d.fillRect((int) Math.round(hx - markerSize / 2.0), (int) Math.round(hy - markerSize / 2.0), markerSize, markerSize);
+                            g2d.setColor(AssetStyles.FONT_COLOR_ERROR);
+                            g2d.setStroke(new BasicStroke(1.5f));
+                            g2d.drawRect((int) Math.round(hx - markerSize / 2.0), (int) Math.round(hy - markerSize / 2.0), markerSize, markerSize);
+                        }
                     }
+                } finally {
+                    g2d.setClip(prevClip);
                 }
             }
         } finally {
@@ -314,11 +324,15 @@ public class MiniMapPanel extends ZeroGamePanel {
         Graphics2D bg2d = baked.createGraphics();
         try {
             bg2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+            Shape prevBakeClip = bg2d.getClip();
+            int boxX = (int) Math.floor(worldBoxX);
+            int boxY = (int) Math.floor(worldBoxY);
+            int boxW = Math.max(1, (int) Math.floor(worldBoxW));
+            int boxH = Math.max(1, (int) Math.floor(worldBoxH));
             if (world.getWorldWidth() > 0) {
                 bg2d.setColor(getBiomeColor(GameConstants.BIOME_DEEP_OCEAN));
-                bg2d.fillRect((int) Math.round(worldBoxX), (int) Math.round(worldBoxY), (int) Math.round(worldBoxW), (int) Math.round(worldBoxH));
-                bg2d.setColor(AssetStyles.BORDER_COLOR);
-                bg2d.drawRect((int) Math.round(worldBoxX), (int) Math.round(worldBoxY), (int) Math.round(worldBoxW), (int) Math.round(worldBoxH));
+                bg2d.fillRect(boxX, boxY, boxW, boxH);
+                bg2d.clipRect(boxX, boxY, boxW, boxH);
             }
 
             double fillRadius = hexRadius < 2.5 ? hexRadius + 0.45 : hexRadius + 0.2;
@@ -402,6 +416,12 @@ public class MiniMapPanel extends ZeroGamePanel {
                     bg2d.setColor(new Color(0, 225, 255, 255));
                     paintMiniMapRivers(bg2d, riverHexes, revealAll, player, originX, originY, sqrt3, halfSqrt3, rowStep, riverDx, riverDy, riverLine);
                 }
+            }
+            if (world.getWorldWidth() > 0) {
+                bg2d.setClip(prevBakeClip);
+                bg2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+                bg2d.setColor(AssetStyles.BORDER_COLOR);
+                bg2d.drawRect(boxX, boxY, Math.max(1, boxW - 1), Math.max(1, boxH - 1));
             }
         } finally {
             bg2d.dispose();
