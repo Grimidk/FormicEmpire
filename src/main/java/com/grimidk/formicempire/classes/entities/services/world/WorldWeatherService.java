@@ -2,8 +2,10 @@ package com.grimidk.formicempire.classes.entities.services.world;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import com.grimidk.formicempire.classes.constants.world.Biome;
@@ -51,13 +53,20 @@ public final class WorldWeatherService {
         int frontCount = Math.max(nonClearWeathers.size(), Math.min(48, Math.max(nonClearWeathers.size(), total / 120)));
         int baseRadius = total >= 500 ? 2 : 1;
         int radiusBound = total >= 500 ? 3 : 2;
-        Set<Hex> covered = new HashSet<>();
+        Set<Hex> covered = new HashSet<>(Math.max(16, (int) (total / 0.75f) + 1));
+        Map<Biome, List<Hex>> hexesByBiome = new HashMap<>(32);
+        for (Hex h : validHexes) {
+            Biome b = h.getBiome();
+            if (b != null) {
+                hexesByBiome.computeIfAbsent(b, k -> new ArrayList<>()).add(h);
+            }
+        }
 
         for (int i = 0; i < frontCount; i++) {
             Weather chosen = i < nonClearWeathers.size()
                     ? nonClearWeathers.get(i)
                     : nonClearWeathers.get(GameRandom.nextInt(nonClearWeathers.size()));
-            Hex seed = pickSeedForWeather(chosen, validHexes, covered);
+            Hex seed = pickSeedForWeather(chosen, validHexes, hexesByBiome, covered);
             if (seed == null) {
                 continue;
             }
@@ -77,66 +86,76 @@ public final class WorldWeatherService {
         }
 
         for (Hex h : validHexes) {
-            if (!covered.contains(h)) {
+            if (!covered.contains(h) && h.getLocalWeather() != GameConstants.WEATHER_CLEAR) {
                 h.setLocalWeather(GameConstants.WEATHER_CLEAR);
             }
         }
         return covered.size();
     }
 
-    private static Hex pickSeedForWeather(Weather weather, List<Hex> validHexes, Set<Hex> covered) {
-        List<Hex> biomeMatches = new ArrayList<>();
-        List<Hex> uncovered = new ArrayList<>();
+    private static Hex pickSeedForWeather(
+            Weather weather,
+            List<Hex> validHexes,
+            Map<Biome, List<Hex>> hexesByBiome,
+            Set<Hex> covered) {
+        List<Biome> preferredBiomes = preferredBiomesForWeather(weather);
+        if (!preferredBiomes.isEmpty()) {
+            for (int attempt = 0; attempt < 24; attempt++) {
+                Biome b = preferredBiomes.get(GameRandom.nextInt(preferredBiomes.size()));
+                List<Hex> pool = hexesByBiome.get(b);
+                if (pool != null && !pool.isEmpty()) {
+                    Hex candidate = pool.get(GameRandom.nextInt(pool.size()));
+                    if (!covered.contains(candidate)) {
+                        return candidate;
+                    }
+                }
+            }
+            for (Biome b : preferredBiomes) {
+                List<Hex> pool = hexesByBiome.get(b);
+                if (pool != null) {
+                    for (Hex candidate : pool) {
+                        if (!covered.contains(candidate)) {
+                            return candidate;
+                        }
+                    }
+                }
+            }
+        }
+        int total = validHexes.size();
+        for (int attempt = 0; attempt < 32; attempt++) {
+            Hex candidate = validHexes.get(GameRandom.nextInt(total));
+            if (!covered.contains(candidate)) {
+                return candidate;
+            }
+        }
         for (Hex h : validHexes) {
-            if (covered.contains(h)) {
-                continue;
-            }
-            uncovered.add(h);
-            if (matchesPreferredBiome(weather, h.getBiome())) {
-                biomeMatches.add(h);
+            if (!covered.contains(h)) {
+                return h;
             }
         }
-        if (!biomeMatches.isEmpty()) {
-            return biomeMatches.get(GameRandom.nextInt(biomeMatches.size()));
-        }
-        if (!uncovered.isEmpty()) {
-            return uncovered.get(GameRandom.nextInt(uncovered.size()));
-        }
-        return validHexes.get(GameRandom.nextInt(validHexes.size()));
+        return validHexes.get(GameRandom.nextInt(total));
     }
 
-    private static boolean matchesPreferredBiome(Weather weather, Biome biome) {
-        if (weather == null || biome == null) {
-            return false;
-        }
+    private static List<Biome> preferredBiomesForWeather(Weather weather) {
         if (weather == GameConstants.WEATHER_SNOW || weather == GameConstants.WEATHER_HEAVY_SNOW) {
-            return biome == GameConstants.BIOME_ICE_FIELD
-                    || biome == GameConstants.BIOME_TUNDRA
-                    || biome == GameConstants.BIOME_PEAK
-                    || biome == GameConstants.BIOME_TAIGA;
+            return List.of(GameConstants.BIOME_ICE_FIELD, GameConstants.BIOME_TUNDRA, GameConstants.BIOME_PEAK, GameConstants.BIOME_TAIGA);
         }
         if (weather == GameConstants.WEATHER_SAND_STORM) {
-            return biome == GameConstants.BIOME_DESERT || biome == GameConstants.BIOME_BARREN;
+            return List.of(GameConstants.BIOME_DESERT, GameConstants.BIOME_BARREN);
         }
         if (weather == GameConstants.WEATHER_HEAT) {
-            return biome == GameConstants.BIOME_DESERT
-                    || biome == GameConstants.BIOME_BARREN
-                    || biome == GameConstants.BIOME_SAVANNA;
+            return List.of(GameConstants.BIOME_DESERT, GameConstants.BIOME_BARREN, GameConstants.BIOME_SAVANNA);
         }
         if (weather == GameConstants.WEATHER_PYROCLASTIC_FOG) {
-            return biome == GameConstants.BIOME_VOLCANIC;
+            return List.of(GameConstants.BIOME_VOLCANIC);
         }
         if (weather == GameConstants.WEATHER_ACID_RAIN) {
-            return biome == GameConstants.BIOME_URBAN;
+            return List.of(GameConstants.BIOME_URBAN);
         }
         if (weather == GameConstants.WEATHER_FOG) {
-            return biome == GameConstants.BIOME_SWAMP
-                    || biome == GameConstants.BIOME_WETLANDS
-                    || biome == GameConstants.BIOME_MANGROVE
-                    || biome == GameConstants.BIOME_LAKE
-                    || biome == GameConstants.BIOME_SHALLOW_OCEAN;
+            return List.of(GameConstants.BIOME_SWAMP, GameConstants.BIOME_WETLANDS, GameConstants.BIOME_MANGROVE, GameConstants.BIOME_LAKE, GameConstants.BIOME_SHALLOW_OCEAN);
         }
-        return false;
+        return Collections.emptyList();
     }
 
     public static void applyCoherentWeatherPatches(World world) {

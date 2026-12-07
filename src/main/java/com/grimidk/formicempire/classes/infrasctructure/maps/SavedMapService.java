@@ -2,6 +2,10 @@ package com.grimidk.formicempire.classes.infrasctructure.maps;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.TypeAdapter;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import com.google.gson.stream.JsonWriter;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntSpecies;
 import com.grimidk.formicempire.classes.constants.dynasty.DynastyTitle;
 import com.grimidk.formicempire.classes.constants.unlocks.Upgrade;
@@ -19,15 +23,16 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.util.GamePaths;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.Reader;
-import java.io.Writer;
+import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -35,47 +40,224 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 public class SavedMapService {
 
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final String[] BUNDLED_MAP_FILES = { "Earth.json" };
+    private static final int IO_BUFFER_BYTES = 32 * 1024;
+    private static final int GZIP_BUFFER_BYTES = 16 * 1024;
+    private static final TypeAdapter<SavedMapData.SavedMapHex> SAVED_MAP_HEX_ADAPTER = new TypeAdapter<>() {
+        @Override
+        public void write(JsonWriter out, SavedMapData.SavedMapHex h) throws IOException {
+            if (h == null) {
+                out.nullValue();
+                return;
+            }
+            out.beginObject();
+            out.name("q").value(h.q);
+            out.name("r").value(h.r);
+            out.name("biomeId").value(h.biomeId);
+            if (h.elevation != 0) out.name("elevation").value(h.elevation);
+            if (h.hydrology != 0) out.name("hydrology").value(h.hydrology);
+            if (h.timeOffset != 0) out.name("timeOffset").value(h.timeOffset);
+            if (h.weatherId != 0) out.name("weatherId").value(h.weatherId);
+            if (h.continentId != 0) out.name("continentId").value(h.continentId);
+            if (h.island) out.name("island").value(true);
+            if (h.waterDistance != 0) out.name("waterDistance").value(h.waterDistance);
+            if (h.coastal) out.name("coastal").value(true);
+            if (h.riverEdges != null) {
+                int mask = 0;
+                for (int i = 0; i < 6 && i < h.riverEdges.length; i++) {
+                    if (h.riverEdges[i]) {
+                        mask |= (1 << i);
+                    }
+                }
+                if (mask != 0) {
+                    out.name("rv").value(mask);
+                }
+            }
+            if (h.nonWaterResourceSourcesGenerated != 0) {
+                out.name("nonWaterResourceSourcesGenerated").value(h.nonWaterResourceSourcesGenerated);
+            }
+            if (h.plateId != 0) out.name("plateId").value(h.plateId);
+            if (h.faultType != null) out.name("faultType").value(h.faultType);
+            if (h.faultIntensity != 0) out.name("faultIntensity").value(h.faultIntensity);
+            if (h.dynastySpeciesId != 0) out.name("dynastySpeciesId").value(h.dynastySpeciesId);
+            if (h.dynastyId != 0) out.name("dynastyId").value(h.dynastyId);
+            if (h.dynastyName != null) out.name("dynastyName").value(h.dynastyName);
+            if (h.dynastyTitleKey != null) out.name("dynastyTitleKey").value(h.dynastyTitleKey);
+            if (h.dynastyThemeBase != null) out.name("dynastyThemeBase").value(h.dynastyThemeBase);
+            if (h.isPlayerColony) out.name("isPlayerColony").value(true);
+            if (h.isCapitalColony) out.name("isCapitalColony").value(true);
+            if (h.colonyName != null) out.name("colonyName").value(h.colonyName);
+            out.endObject();
+        }
+
+        @Override
+        public SavedMapData.SavedMapHex read(JsonReader in) throws IOException {
+            if (in.peek() == JsonToken.NULL) {
+                in.nextNull();
+                return null;
+            }
+            SavedMapData.SavedMapHex h = new SavedMapData.SavedMapHex();
+            in.beginObject();
+            while (in.hasNext()) {
+                String name = in.nextName();
+                switch (name) {
+                    case "q" -> h.q = in.nextInt();
+                    case "r" -> h.r = in.nextInt();
+                    case "biomeId" -> h.biomeId = in.nextInt();
+                    case "elevation" -> h.elevation = in.nextInt();
+                    case "hydrology" -> h.hydrology = in.nextInt();
+                    case "timeOffset" -> h.timeOffset = in.nextInt();
+                    case "weatherId" -> h.weatherId = in.nextInt();
+                    case "continentId" -> h.continentId = in.nextInt();
+                    case "island" -> h.island = in.nextBoolean();
+                    case "waterDistance" -> h.waterDistance = in.nextInt();
+                    case "coastal" -> h.coastal = in.nextBoolean();
+                    case "rv" -> {
+                        int mask = in.nextInt();
+                        for (int i = 0; i < 6; i++) {
+                            h.riverEdges[i] = (mask & (1 << i)) != 0;
+                        }
+                    }
+                    case "riverEdges" -> {
+                        in.beginArray();
+                        int i = 0;
+                        while (in.hasNext()) {
+                            boolean val = in.nextBoolean();
+                            if (i < 6) {
+                                h.riverEdges[i] = val;
+                            }
+                            i++;
+                        }
+                        in.endArray();
+                    }
+                    case "nonWaterResourceSourcesGenerated" -> h.nonWaterResourceSourcesGenerated = in.nextInt();
+                    case "plateId" -> h.plateId = in.nextInt();
+                    case "faultType" -> h.faultType = nextNullableString(in);
+                    case "faultIntensity" -> h.faultIntensity = in.nextInt();
+                    case "dynastySpeciesId" -> h.dynastySpeciesId = in.nextInt();
+                    case "dynastyId" -> h.dynastyId = in.nextInt();
+                    case "dynastyName" -> h.dynastyName = nextNullableString(in);
+                    case "dynastyTitleKey" -> h.dynastyTitleKey = nextNullableString(in);
+                    case "dynastyThemeBase" -> h.dynastyThemeBase = nextNullableString(in);
+                    case "isPlayerColony" -> h.isPlayerColony = in.nextBoolean();
+                    case "isCapitalColony" -> h.isCapitalColony = in.nextBoolean();
+                    case "colonyName" -> h.colonyName = nextNullableString(in);
+                    default -> in.skipValue();
+                }
+            }
+            in.endObject();
+            return h;
+        }
+    };
+
+    private static String nextNullableString(JsonReader in) throws IOException {
+        if (in.peek() == JsonToken.NULL) {
+            in.nextNull();
+            return null;
+        }
+        return in.nextString();
+    }
+
+    private static final Gson GSON = new GsonBuilder()
+            .registerTypeAdapter(SavedMapData.SavedMapHex.class, SAVED_MAP_HEX_ADAPTER)
+            .setPrettyPrinting()
+            .create();
+    private static final Gson GSON_COMPACT = new GsonBuilder()
+            .registerTypeAdapter(SavedMapData.SavedMapHex.class, SAVED_MAP_HEX_ADAPTER)
+            .create();
+    private static final int COMPACT_MAP_HEX_THRESHOLD = 10_000;
+    private static final String[] BUNDLED_MAP_FILES = { "Earth.json", "Small Earth.json" };
+    private static final Map<String, String> VERIFIED_BUNDLED_STAMPS = new ConcurrentHashMap<>();
 
     public static void ensureBundledMapsInstalled() {
         File dir = getSavedMapsDirectory();
         for (String fileName : BUNDLED_MAP_FILES) {
             File target = new File(dir, fileName);
+            String targetKey = target.getAbsolutePath();
             boolean shouldCopy = !target.exists();
             if (!shouldCopy) {
-                SavedMapData bundledData = null;
+                String currentStamp = target.length() + ":" + target.lastModified();
+                if (currentStamp.equals(VERIFIED_BUNDLED_STAMPS.get(targetKey))) {
+                    continue;
+                }
+                Long bundledCreatedAt = null;
                 try (InputStream in = SavedMapService.class.getResourceAsStream("/maps/" + fileName)) {
                     if (in != null) {
-                        try (Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
-                            bundledData = GSON.fromJson(reader, SavedMapData.class);
-                        }
+                        bundledCreatedAt = readCreatedAtHeader(in);
                     }
                 } catch (Exception ignore) {}
-                if (bundledData != null) {
-                    try {
-                        SavedMapData existingData = loadMapData(target);
-                        if (existingData == null || bundledData.createdAt > existingData.createdAt) {
+                if (bundledCreatedAt != null) {
+                    try (InputStream in = Files.newInputStream(target.toPath())) {
+                        Long existingCreatedAt = readCreatedAtHeader(in);
+                        if (existingCreatedAt == null || bundledCreatedAt > existingCreatedAt) {
                             shouldCopy = true;
                         }
                     } catch (Exception e) {
                         shouldCopy = true;
                     }
                 }
+                if (!shouldCopy) {
+                    VERIFIED_BUNDLED_STAMPS.put(targetKey, currentStamp);
+                }
             }
             if (shouldCopy) {
                 try (InputStream in = SavedMapService.class.getResourceAsStream("/maps/" + fileName)) {
                     if (in != null) {
                         Files.copy(in, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        VERIFIED_BUNDLED_STAMPS.put(targetKey, target.length() + ":" + target.lastModified());
                     }
                 } catch (IOException ex) {
                     ex.printStackTrace();
                 }
             }
         }
+    }
+
+    private static Long readCreatedAtHeader(InputStream raw) throws IOException {
+        if (raw == null) {
+            return null;
+        }
+        try (BufferedInputStream bis = new BufferedInputStream(raw, IO_BUFFER_BYTES)) {
+            if (isGzipStream(bis)) {
+                try (GZIPInputStream gzis = new GZIPInputStream(bis, GZIP_BUFFER_BYTES);
+                     BufferedReader br = new BufferedReader(new InputStreamReader(gzis, StandardCharsets.UTF_8), IO_BUFFER_BYTES);
+                     JsonReader jr = new JsonReader(br)) {
+                    return readCreatedAtFromJsonReader(jr);
+                }
+            }
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(bis, StandardCharsets.UTF_8), IO_BUFFER_BYTES);
+                 JsonReader jr = new JsonReader(br)) {
+                return readCreatedAtFromJsonReader(jr);
+            }
+        }
+    }
+
+    private static Long readCreatedAtFromJsonReader(JsonReader jr) throws IOException {
+        if (jr.peek() != JsonToken.BEGIN_OBJECT) {
+            return null;
+        }
+        jr.beginObject();
+        while (jr.hasNext()) {
+            String name = jr.nextName();
+            if ("createdAt".equals(name)) {
+                return jr.nextLong();
+            }
+            jr.skipValue();
+        }
+        return null;
+    }
+
+    private static boolean isGzipStream(BufferedInputStream bis) throws IOException {
+        bis.mark(2);
+        int b1 = bis.read();
+        int b2 = bis.read();
+        bis.reset();
+        return b1 == 0x1f && b2 == 0x8b;
     }
 
     public static File getSavedMapsDirectory() {
@@ -214,31 +396,107 @@ public class SavedMapService {
         return saveMap(world, mapName, null);
     }
 
+    public static String resolveUniqueGeneratedMapName(String baseName, File dir) {
+        String raw = baseName != null ? baseName : "";
+        String sanitized = raw.replaceAll("[^a-zA-Z0-9._\\- ]", "_").trim();
+        if (sanitized.isEmpty()) {
+            sanitized = "Generated Map";
+        }
+        if ("Earth".equalsIgnoreCase(sanitized) || "Small Earth".equalsIgnoreCase(sanitized)) {
+            sanitized = sanitized + " Map";
+        }
+        String candidate = sanitized;
+        if (dir != null) {
+            int suffix = 2;
+            while (new File(dir, candidate + ".json").exists()) {
+                candidate = sanitized + " (" + suffix++ + ")";
+            }
+        }
+        return candidate;
+    }
+
+    public static File saveGeneratedMap(World world, String baseName) throws IOException {
+        ensureBundledMapsInstalled();
+        String uniqueName = resolveUniqueGeneratedMapName(baseName, getSavedMapsDirectory());
+        return saveMap(world, uniqueName);
+    }
+
+    public static File saveGeneratedMapData(SavedMapData data, String baseName) throws IOException {
+        if (data == null) {
+            return null;
+        }
+        ensureBundledMapsInstalled();
+        String uniqueName = resolveUniqueGeneratedMapName(baseName, getSavedMapsDirectory());
+        data.mapName = uniqueName;
+        return writeMapToDisk(data, uniqueName);
+    }
+
     public static File saveMap(World world, String mapName, Integer builderStage) throws IOException {
         SavedMapData data = createSavedMapData(world, mapName, builderStage);
+        return writeMapToDisk(data, mapName);
+    }
+
+    private static File writeMapToDisk(SavedMapData data, String mapName) throws IOException {
         File dir = getSavedMapsDirectory();
         String safeName = mapName.replaceAll("[^a-zA-Z0-9._\\- ]", "_").trim();
         if (safeName.isEmpty()) {
             safeName = "Map_" + System.currentTimeMillis();
         }
+        Gson serializer = (data.hexes != null && data.hexes.size() > COMPACT_MAP_HEX_THRESHOLD) ? GSON_COMPACT : GSON;
         File targetFile = new File(dir, safeName + ".json");
-        try (Writer writer = new FileWriter(targetFile, StandardCharsets.UTF_8)) {
-            GSON.toJson(data, writer);
-        }
-        if ("Earth".equalsIgnoreCase(safeName)) {
-            File resourceFile = new File("src/main/resources/maps/Earth.json");
+        writeCompressedMapFile(data, serializer, targetFile);
+        if ("Earth".equalsIgnoreCase(safeName) || "Small Earth".equalsIgnoreCase(safeName)) {
+            File resourceFile = new File("src/main/resources/maps/" + safeName + ".json");
             if (resourceFile.getParentFile() != null && resourceFile.getParentFile().isDirectory()) {
-                try (Writer writer = new FileWriter(resourceFile, StandardCharsets.UTF_8)) {
-                    GSON.toJson(data, writer);
-                }
+                writeCompressedMapFile(data, serializer, resourceFile);
             }
         }
         return targetFile;
     }
 
+    public static void writeCompressedMapFile(SavedMapData data, File targetFile) throws IOException {
+        Gson serializer = (data != null && data.hexes != null && data.hexes.size() > COMPACT_MAP_HEX_THRESHOLD)
+                ? GSON_COMPACT
+                : GSON;
+        writeCompressedMapFile(data, serializer, targetFile);
+    }
+
+    private static void writeCompressedMapFile(SavedMapData data, Gson serializer, File targetFile) throws IOException {
+        File tmp = new File(targetFile.getAbsolutePath() + ".tmp");
+        try (GZIPOutputStream gzos = new GZIPOutputStream(Files.newOutputStream(tmp.toPath()), GZIP_BUFFER_BYTES);
+             BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(gzos, StandardCharsets.UTF_8), IO_BUFFER_BYTES)) {
+            serializer.toJson(data, writer);
+            writer.flush();
+        } catch (IOException e) {
+            try { if (tmp.exists()) tmp.delete(); } catch (Exception ignore) {}
+            throw e;
+        }
+        moveAtomically(tmp, targetFile);
+    }
+
+    private static void moveAtomically(File tmp, File targetFile) throws IOException {
+        try {
+            Files.move(tmp.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException amnse) {
+            Files.move(tmp.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            try { if (tmp.exists()) tmp.delete(); } catch (Exception ignore) {}
+            throw e;
+        }
+    }
+
     public static SavedMapData loadMapData(File file) throws IOException {
-        try (Reader reader = new FileReader(file, StandardCharsets.UTF_8)) {
-            return GSON.fromJson(reader, SavedMapData.class);
+        try (InputStream raw = Files.newInputStream(file.toPath());
+             BufferedInputStream bis = new BufferedInputStream(raw, IO_BUFFER_BYTES)) {
+            if (isGzipStream(bis)) {
+                try (GZIPInputStream gzis = new GZIPInputStream(bis, GZIP_BUFFER_BYTES);
+                     BufferedReader reader = new BufferedReader(new InputStreamReader(gzis, StandardCharsets.UTF_8), IO_BUFFER_BYTES)) {
+                    return GSON.fromJson(reader, SavedMapData.class);
+                }
+            }
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(bis, StandardCharsets.UTF_8), IO_BUFFER_BYTES)) {
+                return GSON.fromJson(reader, SavedMapData.class);
+            }
         }
     }
 
@@ -253,8 +511,8 @@ public class SavedMapService {
         world.setMinIslandCount(data.minIslandCount);
         world.setTectonicPlateCount(data.tectonicPlateCount);
 
-        Map<String, Hex> hexMap = new HashMap<>();
-        ArrayList<Hex> hexList = new ArrayList<>();
+        int hexCount = data.hexes != null ? data.hexes.size() : 0;
+        ArrayList<Hex> hexList = new ArrayList<>(hexCount);
         Map<String, Dynasty> restoredDynasties = new HashMap<>();
         DynastyNamingService namingService = new DynastyNamingService();
         if (data.hexes != null) {
@@ -326,12 +584,11 @@ public class SavedMapService {
                     }
                     h.setColony(col);
                 }
-                hexMap.put(sh.q + "," + sh.r, h);
                 hexList.add(h);
             }
         }
         world.setHexes(hexList);
-        world.linkNeighbors(hexMap);
+        world.linkNeighborsFromCoordCache();
         world.classifyLandmasses();
         world.ensureFaultLinesReconstructed();
 
@@ -377,6 +634,8 @@ public class SavedMapService {
                 hex.coastal = sh.coastal;
                 hex.nonWaterResourceSourcesGenerated = sh.nonWaterResourceSourcesGenerated;
                 hex.plateId = sh.plateId;
+                hex.faultType = sh.faultType;
+                hex.faultIntensity = sh.faultIntensity;
                 if (sh.riverEdges != null) {
                     System.arraycopy(sh.riverEdges, 0, hex.riverEdges, 0, Math.min(6, sh.riverEdges.length));
                 }

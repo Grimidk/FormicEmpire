@@ -3069,6 +3069,7 @@ WORLD_BUILDER_PRESET_TINY,"16 (Tiny, 32x16)","16 (Diminuto, 32x16)","16 (Minúsc
 WORLD_BUILDER_PRESET_SMALL,"32 (Small, 64x32)","32 (Pequeño, 64x32)","32 (Pequeno, 64x32)","32 (Petit, 64x32)"
 WORLD_BUILDER_PRESET_MEDIUM,"48 (Medium, 96x48)","48 (Mediano, 96x48)","48 (Médio, 96x48)","48 (Moyen, 96x48)"
 WORLD_BUILDER_PRESET_LARGE,"64 (Large, 128x64)","64 (Grande, 128x64)","64 (Grande, 128x64)","64 (Grand, 128x64)"
+WORLD_BUILDER_PRESET_HUGE,"128 (Huge, 256x128)","128 (Enorme, 256x128)","128 (Enorme, 256x128)","128 (Énorme, 256x128)"
 WORLD_BUILDER_APPLY_GRID,Apply Dimensions & Generate Grid,Aplicar dimensiones y generar cuadrícula,Aplicar dimensões e gerar grade,Appliquer les dimensions et générer la grille
 WORLD_BUILDER_STATUS_INIT_GRID_FMT,Initialized %sx%s world grid.,Cuadrícula del mundo %sx%s inicializada.,Grade do mundo %sx%s inicializada.,Grille du monde %sx%s initialisée.
 WORLD_BUILDER_STATUS_NO_UNDO,No actions to undo.,No hay acciones para deshacer.,Nenhuma ação para desfazer.,Aucune action à annuler.
@@ -3304,3 +3305,15 @@ WORLD_BUILDER_LABEL_NAME_PROMPT,Enter label name:,Ingresa el nombre de la etique
 WORLD_BUILDER_LABEL_NONE,(No Labels),(Sin Etiquetas),(Sem Rótulos),(Aucune Étiquette)
 WORLD_BUILDER_STATUS_GEN_LABELS,Auto-generated geographic labels.,Etiquetas geográficas generadas automáticamente.,Rótulos geográficos gerados automaticamente.,Étiquettes géographiques générées automatiquement.
 WORLD_BUILDER_STATUS_SELECT_LABEL,Create or select a label first to paint hexes.,Crea o selecciona primero una etiqueta para pintar hexágonos.,Crie ou selecione um rótulo primeiro para pintar hexágonos.,Créez ou sélectionnez d'abord une étiquette pour peindre des hexagones.
+SAVE_WORLD_PREVIEW,Preview,Vista previa,Prévia,Aperçu
+SAVE_WORLD_RANDOMIZE,Randomize,Aleatorizar,Aleatorizar,Aléatoire
+SAVE_WORLD_GENERATE,Generate,Generar,Gerar,Générer
+SAVE_WORLD_BACK_TO_PARAMS,Back to Parameters,Volver a parámetros,Voltar aos parâmetros,Retour aux paramètres
+SAVE_WORLD_CHOOSE_MAP,Browse...,Explorar...,Procurar...,Parcourir...
+SAVE_WORLD_NO_MAP_SELECTED,No map selected,Ningún mapa seleccionado,Nenhum mapa selecionado,Aucune carte sélectionnée
+SAVE_WORLD_PARAMS_TITLE,World Generation Parameters,Parámetros de generación del mundo,Parâmetros de geração do mundo,Paramètres de génération du monde
+SAVE_WORLD_PREVIEW_TITLE,World Preview,Vista previa del mundo,Prévia do mundo,Aperçu du monde
+SAVE_WORLD_REGENERATE,Regenerate,Regenerar,Regenerar,Régénérer
+SAVE_WORLD_ACCEPT,Accept,Aceptar,Aceitar,Accepter
+SETTINGS_AUTO_SAVE_GENERATED_MAPS,Auto-save generated maps:,Guardar mapas generados automáticamente:,Salvar mapas gerados automaticamente:,Sauvegarder automatiquement les cartes générées :
+SETTINGS_AUTO_SAVE_GENERATED_MAPS_TT,Automatically saves accepted random worlds to your saved maps gallery when starting a new game.,Guarda automáticamente los mundos aleatorios aceptados en tu galería de mapas guardados al iniciar una nueva partida.,Salva automaticamente os mundos aleatórios aceitos na sua galeria de mapas salvos ao iniciar um novo jogo.,Enregistre automatiquement les mondes aléatoires acceptés dans votre galerie de cartes enregistrées au démarrage d'une nouvelle partie.

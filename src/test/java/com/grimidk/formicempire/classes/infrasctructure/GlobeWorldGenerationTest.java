@@ -629,6 +629,40 @@ class GlobeWorldGenerationTest {
         }
     }
 
+    @Test
+    void hugeWorldSpawnsAtLeastTwoDynastiesPerSpeciesInPreferredBiomes() {
+        Savefile save = new Savefile(0, "HugeWorld");
+        save.setWorldWidth(GameNumbers.worldWidthForHeight(GameNumbers.WORLD_HEIGHT_HUGE));
+        save.setWorldHeight(GameNumbers.WORLD_HEIGHT_HUGE);
+
+        World world = new World();
+        world.loadWorld(save);
+
+        assertEquals(256, world.getWorldWidth());
+        assertEquals(128, world.getWorldHeight());
+        assertEquals(32768, world.getHexes().size());
+
+        Map<AntSpecies, Integer> totalBySpecies = new HashMap<>();
+        Map<AntSpecies, Integer> favBiomeBySpecies = new HashMap<>();
+        for (Dynasty d : world.getDynastys()) {
+            if (d == null || d.isPlayer() || d.getSpecies() == null) {
+                continue;
+            }
+            totalBySpecies.merge(d.getSpecies(), 1, Integer::sum);
+            Colony cap = d.getCapital();
+            Hex capHex = cap != null ? world.getHexOfColony(cap) : null;
+            if (capHex != null && capHex.getBiome() == d.getSpecies().getPreferredBiome()) {
+                favBiomeBySpecies.merge(d.getSpecies(), 1, Integer::sum);
+            }
+        }
+        for (AntSpecies s : GameConstants.getWorldSpawnableNpcSpecies()) {
+            assertTrue(totalBySpecies.getOrDefault(s, 0) >= 2,
+                    "Huge procedural world must spawn at least 2 dynasties for " + s.getName());
+            assertTrue(favBiomeBySpecies.getOrDefault(s, 0) >= 2,
+                    "Huge procedural world must spawn at least 2 preferred-biome dynasties for " + s.getName());
+        }
+    }
+
     private static boolean isOcean(Hex h) {
         return h != null && (h.getBiome() == GameConstants.BIOME_OCEAN
                 || h.getBiome() == GameConstants.BIOME_DEEP_OCEAN

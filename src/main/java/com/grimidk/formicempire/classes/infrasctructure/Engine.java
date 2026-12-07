@@ -70,6 +70,7 @@ public class Engine extends Thread {
     private final GlossaryDiscoveryService glossaryDiscoveryService = new GlossaryDiscoveryService();
     
     private boolean fuzzParasiteAnts = true;
+    private boolean autoSaveGeneratedMaps = true;
     private boolean showAuditMenu = false;
     private boolean showFpsCounter = false;
     private boolean overworldAutoRecenter = true;
@@ -661,6 +662,14 @@ public class Engine extends Thread {
 
     public void setFuzzParasiteAnts(boolean fuzzParasiteAnts) {
         this.fuzzParasiteAnts = fuzzParasiteAnts;
+    }
+
+    public boolean isAutoSaveGeneratedMaps() {
+        return autoSaveGeneratedMaps;
+    }
+
+    public void setAutoSaveGeneratedMaps(boolean autoSaveGeneratedMaps) {
+        this.autoSaveGeneratedMaps = autoSaveGeneratedMaps;
     }
 
     public boolean isShowAuditMenu() {

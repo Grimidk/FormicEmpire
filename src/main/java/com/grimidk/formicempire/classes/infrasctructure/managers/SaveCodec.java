@@ -2,6 +2,10 @@ package com.grimidk.formicempire.classes.infrasctructure.managers;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.TypeAdapter;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import com.google.gson.stream.JsonWriter;
 import com.grimidk.formicempire.classes.infrasctructure.Savefile;
 
 import java.io.BufferedInputStream;
@@ -22,7 +26,114 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 final class SaveCodec {
-    private static final Gson GSON = new GsonBuilder().create();
+    private static final int IO_BUFFER_BYTES = 32 * 1024;
+    private static final int GZIP_BUFFER_BYTES = 16 * 1024;
+    private static final TypeAdapter<Savefile.SavedHex> SAVED_HEX_ADAPTER = new TypeAdapter<>() {
+        @Override
+        public void write(JsonWriter out, Savefile.SavedHex h) throws IOException {
+            if (h == null) {
+                out.nullValue();
+                return;
+            }
+            out.beginObject();
+            out.name("q").value(h.q);
+            out.name("r").value(h.r);
+            out.name("biomeId").value(h.biomeId);
+            if (h.hasColony) out.name("hasColony").value(true);
+            if (h.timeOffset != 0) out.name("timeOffset").value(h.timeOffset);
+            if (h.weatherId != 0) out.name("weatherId").value(h.weatherId);
+            if (h.nonWaterResourceSourcesGenerated != 0) {
+                out.name("nonWaterResourceSourcesGenerated").value(h.nonWaterResourceSourcesGenerated);
+            }
+            if (h.riverEdges != null) {
+                int mask = 0;
+                for (int i = 0; i < 6 && i < h.riverEdges.length; i++) {
+                    if (h.riverEdges[i]) {
+                        mask |= (1 << i);
+                    }
+                }
+                if (mask != 0) {
+                    out.name("rv").value(mask);
+                }
+            }
+            if (h.continentId != 0) out.name("continentId").value(h.continentId);
+            if (h.waterDistance != 0) out.name("waterDistance").value(h.waterDistance);
+            if (h.coastal) out.name("coastal").value(true);
+            if (h.elevation != 0) out.name("elevation").value(h.elevation);
+            if (h.hydrology != 0) out.name("hydrology").value(h.hydrology);
+            if (h.island) out.name("island").value(true);
+            if (h.plateId != 0) out.name("plateId").value(h.plateId);
+            if (h.faultType != null) out.name("faultType").value(h.faultType);
+            if (h.faultIntensity != 0) out.name("faultIntensity").value(h.faultIntensity);
+            if (h.disasterTypeId != 0) out.name("disasterTypeId").value(h.disasterTypeId);
+            if (h.disasterAgeHours != 0) out.name("disasterAgeHours").value(h.disasterAgeHours);
+            out.endObject();
+        }
+
+        @Override
+        public Savefile.SavedHex read(JsonReader in) throws IOException {
+            if (in.peek() == JsonToken.NULL) {
+                in.nextNull();
+                return null;
+            }
+            Savefile.SavedHex h = new Savefile.SavedHex(0, 0, 0, false, 0, 0);
+            in.beginObject();
+            while (in.hasNext()) {
+                String name = in.nextName();
+                switch (name) {
+                    case "q" -> h.q = in.nextInt();
+                    case "r" -> h.r = in.nextInt();
+                    case "biomeId" -> h.biomeId = in.nextInt();
+                    case "hasColony" -> h.hasColony = in.nextBoolean();
+                    case "timeOffset" -> h.timeOffset = in.nextInt();
+                    case "weatherId" -> h.weatherId = in.nextInt();
+                    case "nonWaterResourceSourcesGenerated" -> h.nonWaterResourceSourcesGenerated = in.nextInt();
+                    case "rv" -> {
+                        int mask = in.nextInt();
+                        for (int i = 0; i < 6; i++) {
+                            h.riverEdges[i] = (mask & (1 << i)) != 0;
+                        }
+                    }
+                    case "riverEdges" -> {
+                        in.beginArray();
+                        int i = 0;
+                        while (in.hasNext()) {
+                            boolean val = in.nextBoolean();
+                            if (i < 6) {
+                                h.riverEdges[i] = val;
+                            }
+                            i++;
+                        }
+                        in.endArray();
+                    }
+                    case "continentId" -> h.continentId = in.nextInt();
+                    case "waterDistance" -> h.waterDistance = in.nextInt();
+                    case "coastal" -> h.coastal = in.nextBoolean();
+                    case "elevation" -> h.elevation = in.nextInt();
+                    case "hydrology" -> h.hydrology = in.nextInt();
+                    case "island" -> h.island = in.nextBoolean();
+                    case "plateId" -> h.plateId = in.nextInt();
+                    case "faultType" -> {
+                        if (in.peek() == JsonToken.NULL) {
+                            in.nextNull();
+                            h.faultType = null;
+                        } else {
+                            h.faultType = in.nextString();
+                        }
+                    }
+                    case "faultIntensity" -> h.faultIntensity = in.nextInt();
+                    case "disasterTypeId" -> h.disasterTypeId = in.nextInt();
+                    case "disasterAgeHours" -> h.disasterAgeHours = in.nextInt();
+                    default -> in.skipValue();
+                }
+            }
+            in.endObject();
+            return h;
+        }
+    };
+    private static final Gson GSON = new GsonBuilder()
+            .registerTypeAdapter(Savefile.SavedHex.class, SAVED_HEX_ADAPTER)
+            .create();
     private static final String META_SUFFIX = ".meta.json";
 
     static class SaveMetadata {
@@ -128,8 +239,8 @@ final class SaveCodec {
         pruneZeroEntries(save);
 
         File tmp = new File(targetFile.getAbsolutePath() + ".tmp");
-        try (GZIPOutputStream gzos = new GZIPOutputStream(Files.newOutputStream(tmp.toPath()));
-             BufferedWriter bw = new BufferedWriter(new OutputStreamWriter(gzos, StandardCharsets.UTF_8))) {
+        try (GZIPOutputStream gzos = new GZIPOutputStream(Files.newOutputStream(tmp.toPath()), GZIP_BUFFER_BYTES);
+             BufferedWriter bw = new BufferedWriter(new OutputStreamWriter(gzos, StandardCharsets.UTF_8), IO_BUFFER_BYTES)) {
             GSON.toJson(save, bw);
             bw.flush();
         } catch (IOException e) {
@@ -185,14 +296,14 @@ final class SaveCodec {
     }
 
     static Savefile read(File file) throws IOException {
-        try (BufferedInputStream bis = new BufferedInputStream(Files.newInputStream(file.toPath()))) {
+        try (BufferedInputStream bis = new BufferedInputStream(Files.newInputStream(file.toPath()), IO_BUFFER_BYTES)) {
             if (isGzipStream(bis)) {
-                try (GZIPInputStream gzis = new GZIPInputStream(bis);
-                     BufferedReader br = new BufferedReader(new InputStreamReader(gzis, StandardCharsets.UTF_8))) {
+                try (GZIPInputStream gzis = new GZIPInputStream(bis, GZIP_BUFFER_BYTES);
+                     BufferedReader br = new BufferedReader(new InputStreamReader(gzis, StandardCharsets.UTF_8), IO_BUFFER_BYTES)) {
                     return ensureDefaults(GSON.fromJson(br, Savefile.class));
                 }
             }
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(bis, StandardCharsets.UTF_8))) {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(bis, StandardCharsets.UTF_8), IO_BUFFER_BYTES)) {
                 return ensureDefaults(GSON.fromJson(br, Savefile.class));
             }
         }

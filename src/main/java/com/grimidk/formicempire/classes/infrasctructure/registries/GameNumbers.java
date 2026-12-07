@@ -55,11 +55,35 @@ public final class GameNumbers {
     public static final int[] WORLD_COASTAL_LAND_CHANCE_PERCENT = { 80, 40, 20, 10, 5 };
     public static final int WORLD_MIN_ISLAND_COUNT = 6;
     public static final int WORLD_MIN_HEXES_PER_BIOME = 2;
+    public static final int WORLD_HEIGHT_TINY = 16;
+    public static final int WORLD_HEIGHT_SMALL = 32;
+    public static final int WORLD_HEIGHT_MEDIUM = 48;
+    public static final int WORLD_HEIGHT_LARGE = 64;
+    public static final int WORLD_HEIGHT_HUGE = 128;
+    public static final int WORLD_MIN_HEIGHT = 6;
+    public static final int WORLD_MAX_HEIGHT = WORLD_HEIGHT_HUGE;
     public static final int WORLD_RECT_WIDTH = 128;
-    public static final int WORLD_RECT_HEIGHT = 64;
+    public static final int WORLD_RECT_HEIGHT = WORLD_HEIGHT_LARGE;
     public static final double WORLD_DEFAULT_CONTINENTAL_LAND_PERCENTAGE = 0.28;
     public static final boolean WORLD_DEFAULT_HAS_ICE_CAPS = true;
     public static final double WORLD_DEFAULT_ICECAP_POLAR_LIMIT = 0.82;
+
+    public static int worldWidthForHeight(int height) {
+        return Math.max(1, height) * 2;
+    }
+
+    public static int npcDynastyMultiplierForHeight(int worldHeight) {
+        if (worldHeight <= WORLD_HEIGHT_TINY) {
+            return 1;
+        }
+        if (worldHeight <= WORLD_HEIGHT_SMALL) {
+            return 2;
+        }
+        if (worldHeight <= WORLD_HEIGHT_MEDIUM) {
+            return 3;
+        }
+        return 4;
+    }
 
     public static int worldRadiusForContinentCore(int continentCoreRadius) {
         return Math.max(0, continentCoreRadius)
@@ -68,11 +92,11 @@ public final class GameNumbers {
     }
 
     public static final double MAP_ZOOM_MIN = 0.85;
-    public static final double MAP_ZOOM_MAX = 4.0;
+    public static final double MAP_ZOOM_MAX = 7.5;
     public static final double MAP_ZOOM_STEP = 1.25;
-    public static final int MAP_ZOOM_SLIDER_MAX = 7;
+    public static final int MAP_ZOOM_SLIDER_MAX = 9;
     public static final int MAP_ZOOM_SLIDER_TRACK_HEIGHT = 100;
-    public static final double[] MAP_ZOOM_STEPS = {0.85, 1.00, 1.25, 1.60, 2.00, 2.50, 3.20, 4.00};
+    public static final double[] MAP_ZOOM_STEPS = {0.85, 1.00, 1.25, 1.60, 2.00, 2.50, 3.20, 4.00, 5.50, 7.50};
     public static final int MAP_ZOOM_DEFAULT_STEP_INDEX = 1;
     public static final double MAP_HEX_FIT_MIN = 2.0;
     public static final double MAP_HEX_FIT_MAX = 55.0;

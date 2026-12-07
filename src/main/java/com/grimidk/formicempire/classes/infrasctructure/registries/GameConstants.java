@@ -2683,4 +2683,29 @@ public final class GameConstants {
     }
 
     public static List<ImageIcon> getMisc() { return Collections.unmodifiableList(misc); }
+
+    public record WorldSizePreset(int height, String labelKey) {
+        public int width() {
+            return GameNumbers.worldWidthForHeight(height);
+        }
+
+        public String getLabel() {
+            return LanguageStrings.get(labelKey);
+        }
+    }
+
+    private static final List<WorldSizePreset> WORLD_SIZE_PRESETS = List.of(
+            new WorldSizePreset(GameNumbers.WORLD_HEIGHT_TINY, LanguageStrings.WORLD_BUILDER_PRESET_TINY),
+            new WorldSizePreset(GameNumbers.WORLD_HEIGHT_SMALL, LanguageStrings.WORLD_BUILDER_PRESET_SMALL),
+            new WorldSizePreset(GameNumbers.WORLD_HEIGHT_MEDIUM, LanguageStrings.WORLD_BUILDER_PRESET_MEDIUM),
+            new WorldSizePreset(GameNumbers.WORLD_HEIGHT_LARGE, LanguageStrings.WORLD_BUILDER_PRESET_LARGE),
+            new WorldSizePreset(GameNumbers.WORLD_HEIGHT_HUGE, LanguageStrings.WORLD_BUILDER_PRESET_HUGE));
+
+    public static List<WorldSizePreset> getWorldSizePresets() {
+        return WORLD_SIZE_PRESETS;
+    }
+
+    public static WorldSizePreset getDefaultWorldSizePreset() {
+        return WORLD_SIZE_PRESETS.get(3);
+    }
 }

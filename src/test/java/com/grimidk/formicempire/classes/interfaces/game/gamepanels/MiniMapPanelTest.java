@@ -113,4 +113,42 @@ class MiniMapPanelTest {
                     "Minimap color for biome " + biome.getId() + " must match big map faded color");
         }
     }
+
+    @Test
+    void miniMapPaintsRiversAndFogOfWarDirectWithoutError() throws Exception {
+        Engine engine = new Engine();
+        World world = new World();
+        Colony colony = new Colony(1, "Capital", true);
+        world.generateRectangularWorld(GameConstants.BIOME_PLAINS, colony, "Player", LanguageStrings.DYNASTY_TITLE_DYNASTY, 32, 16, false);
+        for (var h : world.getHexes()) {
+            if (h != null && h.getQ() == 0 && h.getR() == 0) {
+                h.setRiverEdge(0, true);
+                break;
+            }
+        }
+        engine.setWorld(world);
+
+        SwingUtilities.invokeAndWait(() -> {
+            MiniMapPanel panel = new MiniMapPanel(engine, () -> {});
+            panel.setSize(280, 160);
+            panel.doLayout();
+            BufferedImage img = new BufferedImage(280, 160, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2d = img.createGraphics();
+            try {
+                panel.paint(g2d);
+            } finally {
+                g2d.dispose();
+            }
+            boolean hasNonZero = false;
+            for (int y = 20; y < 140 && !hasNonZero; y += 5) {
+                for (int x = 20; x < 260; x += 5) {
+                    if (img.getRGB(x, y) != 0) {
+                        hasNonZero = true;
+                        break;
+                    }
+                }
+            }
+            assertTrue(hasNonZero);
+        });
+    }
 }

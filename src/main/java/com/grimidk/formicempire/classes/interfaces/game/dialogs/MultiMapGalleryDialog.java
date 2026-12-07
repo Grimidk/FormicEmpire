@@ -9,18 +9,18 @@ import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.maps.SavedMapData;
 import com.grimidk.formicempire.classes.infrasctructure.maps.SavedMapService;
 import com.grimidk.formicempire.classes.infrasctructure.managers.SaveManager;
-import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
 import com.grimidk.formicempire.classes.interfaces.game.gamepanels.MiniMapPanel;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
+import com.grimidk.formicempire.classes.interfaces.ui.util.DiceRollResource;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
@@ -67,7 +67,8 @@ public class MultiMapGalleryDialog extends JDialog {
     private final JSpinner landShareSpinner;
     private final JSpinner icecapSpinner;
     private final JSpinner plateSpinner;
-    private final JCheckBox randomizeCheck;
+    private final JComboBox<GameConstants.WorldSizePreset> worldSizeCombo;
+    private final JButton randomizeButton;
     private final JButton resetParamsButton;
     private final JButton regenerateButton;
     private final JButton closeButton;
@@ -147,12 +148,28 @@ public class MultiMapGalleryDialog extends JDialog {
         AssetStyles.styleSpinner(plateSpinner);
         plateSpinner.setToolTipText(LanguageStrings.get(LanguageStrings.MULTI_MAP_PARAM_PLATES_TT));
 
-        randomizeCheck = new JCheckBox(LanguageStrings.get(LanguageStrings.MULTI_MAP_PARAM_RANDOMIZE));
-        randomizeCheck.setFont(AssetStyles.FONT_NORMAL);
-        randomizeCheck.setForeground(AssetStyles.FONT_COLOR);
-        AssetStyles.styleCheckBox(randomizeCheck);
-        randomizeCheck.setToolTipText(LanguageStrings.get(LanguageStrings.MULTI_MAP_PARAM_RANDOMIZE_TT));
-        randomizeCheck.addActionListener(e -> updateParamControlsState());
+        JLabel worldSizeLabel = new JLabel(LanguageStrings.get(LanguageStrings.UI_WORLD_SIZE) + ":");
+        worldSizeLabel.setFont(AssetStyles.FONT_NORMAL);
+        worldSizeLabel.setForeground(AssetStyles.FONT_COLOR);
+        worldSizeCombo = new JComboBox<>(GameConstants.getWorldSizePresets().toArray(new GameConstants.WorldSizePreset[0]));
+        worldSizeCombo.setSelectedItem(GameConstants.getDefaultWorldSizePreset());
+        worldSizeCombo.setRenderer((list, value, index, isSelected, cellHasFocus) -> {
+            JLabel label = new JLabel(value != null ? value.getLabel() : "");
+            if (isSelected) {
+                label.setOpaque(true);
+                label.setBackground(list.getSelectionBackground());
+                label.setForeground(list.getSelectionForeground());
+            }
+            return label;
+        });
+        AssetStyles.styleComboBox(worldSizeCombo);
+
+        randomizeButton = new JButton(LanguageStrings.get(LanguageStrings.SAVE_WORLD_RANDOMIZE));
+        AssetStyles.styleCompactButton(randomizeButton);
+        randomizeButton.setIcon(DiceRollResource.getFaceIcon(DiceRollResource.faceAtStep(0), 16));
+        randomizeButton.setIconTextGap(6);
+        randomizeButton.setToolTipText(LanguageStrings.get(LanguageStrings.MULTI_MAP_PARAM_RANDOMIZE_TT));
+        randomizeButton.addActionListener(e -> randomizeParameters());
 
         resetParamsButton = new JButton(LanguageStrings.get(LanguageStrings.MULTI_MAP_PARAM_RESET));
         AssetStyles.styleCompactButton(resetParamsButton);
@@ -168,7 +185,9 @@ public class MultiMapGalleryDialog extends JDialog {
         northPanel.add(icecapSpinner);
         northPanel.add(plateLabel);
         northPanel.add(plateSpinner);
-        northPanel.add(randomizeCheck);
+        northPanel.add(worldSizeLabel);
+        northPanel.add(worldSizeCombo);
+        northPanel.add(randomizeButton);
         northPanel.add(resetParamsButton);
         contentPane.add(northPanel, BorderLayout.NORTH);
 
@@ -281,24 +300,25 @@ public class MultiMapGalleryDialog extends JDialog {
         generateBatch();
     }
 
+    private void randomizeParameters() {
+        DiceRollResource.triggerRollAnimation(randomizeButton, 16);
+        GameConstants.WorldSizePreset selectedSizePreset = (GameConstants.WorldSizePreset) worldSizeCombo.getSelectedItem();
+        int h = selectedSizePreset != null ? selectedSizePreset.height() : GameNumbers.WORLD_RECT_HEIGHT;
+        GeneratedMapPreviewDialog.WorldGenConfig rolled = GeneratedMapPreviewDialog.WorldGenConfig.randomize(h);
+        continentSpinner.setValue(rolled.continents());
+        islandSpinner.setValue(rolled.islands());
+        landShareSpinner.setValue(rolled.landSharePct());
+        icecapSpinner.setValue(rolled.iceCapPct());
+        plateSpinner.setValue(rolled.plates());
+    }
+
     private void resetParameters() {
-        randomizeCheck.setSelected(false);
         continentSpinner.setValue(3);
         islandSpinner.setValue(10);
         landShareSpinner.setValue(28);
         icecapSpinner.setValue(18);
         plateSpinner.setValue(6);
-        updateParamControlsState();
-    }
-
-    private void updateParamControlsState() {
-        boolean random = randomizeCheck.isSelected();
-        continentSpinner.setEnabled(!random);
-        islandSpinner.setEnabled(!random);
-        landShareSpinner.setEnabled(!random);
-        icecapSpinner.setEnabled(!random);
-        plateSpinner.setEnabled(!random);
-        resetParamsButton.setEnabled(!random);
+        worldSizeCombo.setSelectedItem(GameConstants.getDefaultWorldSizePreset());
     }
 
     private void closeDialog() {
@@ -312,11 +332,12 @@ public class MultiMapGalleryDialog extends JDialog {
         AssetStyles.styleButton(regenerateButton);
         AssetStyles.styleButton(closeButton);
         AssetStyles.styleCompactButton(resetParamsButton);
-        AssetStyles.styleCheckBox(randomizeCheck);
+        AssetStyles.styleCompactButton(randomizeButton);
         AssetStyles.styleSpinner(continentSpinner);
         AssetStyles.styleSpinner(islandSpinner);
         AssetStyles.styleSpinner(landShareSpinner);
         AssetStyles.styleSpinner(icecapSpinner);
+        AssetStyles.styleComboBox(worldSizeCombo);
         for (JButton b : copyButtons) {
             AssetStyles.styleCompactButton(b);
         }
@@ -533,12 +554,13 @@ public class MultiMapGalleryDialog extends JDialog {
             generatedWorlds[i] = null;
         }
 
-        final boolean isFullRandom = randomizeCheck.isSelected();
         final int targetContinents = ((Number) continentSpinner.getValue()).intValue();
         final int targetIslands = ((Number) islandSpinner.getValue()).intValue();
         final int landSharePct = ((Number) landShareSpinner.getValue()).intValue();
         final int icecapPct = ((Number) icecapSpinner.getValue()).intValue();
         final int targetPlates = ((Number) plateSpinner.getValue()).intValue();
+        GameConstants.WorldSizePreset selectedSizePreset = (GameConstants.WorldSizePreset) worldSizeCombo.getSelectedItem();
+        final int selectedHeight = selectedSizePreset != null ? selectedSizePreset.height() : 64;
 
         currentWorker = new SwingWorker<Void, World>() {
             @Override
@@ -553,44 +575,22 @@ public class MultiMapGalleryDialog extends JDialog {
                         }
                         try {
                             World world = new World();
-                            if (isFullRandom) {
-                                int rContinents = 1 + GameRandom.nextInt(10);
-                                int rIslands = GameRandom.nextInt(51);
-                                double rLandShare = (10 + GameRandom.nextInt(51)) / 100.0;
-                                int rIceCapPct = GameRandom.nextInt(51);
-                                int rPlates = 2 + GameRandom.nextInt(15);
-
-                                world.setTargetContinentCount(rContinents);
-                                world.setMinIslandCount(rIslands);
-                                world.setContinentalLandPercentage(rLandShare);
-                                world.setTectonicPlateCount(rPlates);
-                                if (rIceCapPct <= 0) {
-                                    world.setHasIceCaps(false);
-                                } else {
-                                    world.setHasIceCaps(true);
-                                    world.setIceCapPolarLimit(1.0 - (rIceCapPct / 100.0));
-                                }
+                            world.setTargetContinentCount(Math.max(0, targetContinents));
+                            world.setMinIslandCount(targetIslands);
+                            world.setContinentalLandPercentage(landSharePct / 100.0);
+                            world.setTectonicPlateCount(targetPlates);
+                            if (icecapPct <= 0) {
+                                world.setHasIceCaps(false);
                             } else {
-                                if (targetContinents > 0) {
-                                    world.setTargetContinentCount(targetContinents);
-                                } else {
-                                    world.setTargetContinentCount(0);
-                                }
-                                world.setMinIslandCount(targetIslands);
-                                world.setContinentalLandPercentage(landSharePct / 100.0);
-                                world.setTectonicPlateCount(targetPlates);
-                                if (icecapPct <= 0) {
-                                    world.setHasIceCaps(false);
-                                } else {
-                                    world.setHasIceCaps(true);
-                                    world.setIceCapPolarLimit(1.0 - (icecapPct / 100.0));
-                                }
+                                world.setHasIceCaps(true);
+                                world.setIceCapPolarLimit(1.0 - (icecapPct / 100.0));
                             }
                             world.generateRectangularWorld(
                                     null,
                                     null,
                                     LanguageStrings.format(LanguageStrings.MULTI_MAP_WORLD_NAME_FMT, mapIndex + 1),
                                     null,
+                                    selectedHeight,
                                     false);
                             if (!isCancelled()) {
                                 publish(world);

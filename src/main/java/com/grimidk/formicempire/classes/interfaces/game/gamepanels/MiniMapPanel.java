@@ -7,7 +7,6 @@ import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
-import com.grimidk.formicempire.classes.interfaces.game.rendering.HexGridMesh;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.HexMapGeometry;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 
@@ -29,10 +28,20 @@ import java.util.List;
 import java.util.Map;
 
 public class MiniMapPanel extends ZeroGamePanel {
+    private static final double[] UNIT_CORNER_COS = new double[6];
+    private static final double[] UNIT_CORNER_SIN = new double[6];
+
+    static {
+        for (int i = 0; i < 6; i++) {
+            double angleRad = Math.PI / 180.0 * (60 * i - 30);
+            UNIT_CORNER_COS[i] = Math.cos(angleRad);
+            UNIT_CORNER_SIN[i] = Math.sin(angleRad);
+        }
+    }
+
     private final Engine engine;
     private final Runnable openMapAction;
     private final Map<Integer, Color> biomeColorCache = new HashMap<>();
-    private final Map<Long, Hex> hexLookup = new HashMap<>();
     private BufferedImage cachedBakedBaseImage;
     private int cachedBakedW = -1;
     private int cachedBakedH = -1;
@@ -138,7 +147,6 @@ public class MiniMapPanel extends ZeroGamePanel {
 
     public void reset() {
         biomeColorCache.clear();
-        hexLookup.clear();
         invalidateMapCache();
         repaint();
     }
@@ -280,14 +288,11 @@ public class MiniMapPanel extends ZeroGamePanel {
             return;
         }
 
-        List<Hex> validHexes = new ArrayList<>();
-        hexLookup.clear();
+        List<Hex> validHexes = new ArrayList<>(snapshot.size());
         for (Hex hex : snapshot) {
-            if (hex == null) {
-                continue;
+            if (hex != null) {
+                validHexes.add(hex);
             }
-            validHexes.add(hex);
-            hexLookup.put(packKey(hex.getQ(), hex.getR()), hex);
         }
         if (validHexes.isEmpty()) {
             cachedBakedBaseImage = null;
@@ -304,13 +309,11 @@ public class MiniMapPanel extends ZeroGamePanel {
         if (!revealAll && player.getKnownHexCount() == 0) {
             player.initKnownHexes(world);
         }
-        final java.util.function.Predicate<Hex> discovered = hex ->
-                hex != null && (revealAll || player.isHexKnown(hex));
 
         BufferedImage baked = new BufferedImage(panelW, panelH, BufferedImage.TYPE_INT_ARGB);
         Graphics2D bg2d = baked.createGraphics();
         try {
-            bg2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            bg2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
             if (world.getWorldWidth() > 0) {
                 bg2d.setColor(getBiomeColor(GameConstants.BIOME_DEEP_OCEAN));
                 bg2d.fillRect((int) Math.round(worldBoxX), (int) Math.round(worldBoxY), (int) Math.round(worldBoxW), (int) Math.round(worldBoxH));
@@ -318,23 +321,88 @@ public class MiniMapPanel extends ZeroGamePanel {
                 bg2d.drawRect((int) Math.round(worldBoxX), (int) Math.round(worldBoxY), (int) Math.round(worldBoxW), (int) Math.round(worldBoxH));
             }
 
-            HexGridMesh mesh = HexGridMesh.build(
-                    validHexes,
-                    originX,
-                    originY,
-                    hexRadius,
-                    (q, r) -> hexLookup.get(packKey(q, r)));
-            mesh.paintFills(bg2d, face -> discovered.test(face.hex) ? getBiomeColor(face.hex.getBiome()) : null);
-            if (!revealAll) {
-                mesh.paintFog(bg2d, AssetStyles.getFogTexturePaint(), discovered);
+            double fillRadius = hexRadius < 2.5 ? hexRadius + 0.45 : hexRadius + 0.2;
+            double[] fillDx = new double[6];
+            double[] fillDy = new double[6];
+            double[] riverDx = new double[6];
+            double[] riverDy = new double[6];
+            for (int i = 0; i < 6; i++) {
+                fillDx[i] = fillRadius * UNIT_CORNER_COS[i];
+                fillDy[i] = fillRadius * UNIT_CORNER_SIN[i];
+                riverDx[i] = hexRadius * UNIT_CORNER_COS[i];
+                riverDy[i] = hexRadius * UNIT_CORNER_SIN[i];
             }
-            mesh.paintDividers(
-                    bg2d,
-                    false,
-                    face -> getBiomeColor(face.hex.getBiome()),
-                    AssetStyles.BORDER_COLOR,
-                    face -> discovered.test(face.hex));
-            mesh.paintRivers(bg2d, 1.0f, edge -> discovered.test(edge.faceA != null ? edge.faceA.hex : null) || discovered.test(edge.faceB != null ? edge.faceB.hex : null));
+            final double sqrt3 = Math.sqrt(3.0) * hexRadius;
+            final double halfSqrt3 = (Math.sqrt(3.0) * 0.5) * hexRadius;
+            final double rowStep = 1.5 * hexRadius;
+            int[] px = new int[6];
+            int[] py = new int[6];
+
+            List<Hex> fogHexes = revealAll ? null : new ArrayList<>();
+            List<Hex> riverHexes = new ArrayList<>();
+            Color lastColor = null;
+
+            for (Hex hex : validHexes) {
+                if (hex.hasAnyRiver()) {
+                    riverHexes.add(hex);
+                }
+                if (!revealAll && !player.isHexKnown(hex)) {
+                    fogHexes.add(hex);
+                    continue;
+                }
+                Color c = getBiomeColor(hex.getBiome());
+                if (c == null) {
+                    continue;
+                }
+                if (c != lastColor) {
+                    bg2d.setColor(c);
+                    lastColor = c;
+                }
+                int q = hex.getQ();
+                int r = hex.getR();
+                double cx = originX + sqrt3 * q + halfSqrt3 * r;
+                double cy = originY + rowStep * r;
+                for (int i = 0; i < 6; i++) {
+                    px[i] = (int) Math.round(cx + fillDx[i]);
+                    py[i] = (int) Math.round(cy + fillDy[i]);
+                }
+                bg2d.fillPolygon(px, py, 6);
+            }
+
+            if (fogHexes != null && !fogHexes.isEmpty()) {
+                bg2d.setPaint(AssetStyles.getFogTexturePaint());
+                for (Hex hex : fogHexes) {
+                    int q = hex.getQ();
+                    int r = hex.getR();
+                    double cx = originX + sqrt3 * q + halfSqrt3 * r;
+                    double cy = originY + rowStep * r;
+                    for (int i = 0; i < 6; i++) {
+                        px[i] = (int) Math.round(cx + fillDx[i]);
+                        py[i] = (int) Math.round(cy + fillDy[i]);
+                    }
+                    bg2d.fillPolygon(px, py, 6);
+                }
+            }
+
+            if (!riverHexes.isEmpty()) {
+                bg2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                java.awt.geom.Line2D.Double riverLine = new java.awt.geom.Line2D.Double();
+                if (hexRadius <= 4.0) {
+                    float width = (float) Math.max(0.4, Math.min(0.9, hexRadius * 0.30));
+                    bg2d.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    bg2d.setColor(new Color(0, 180, 240, 230));
+                    paintMiniMapRivers(bg2d, riverHexes, revealAll, player, originX, originY, sqrt3, halfSqrt3, rowStep, riverDx, riverDy, riverLine);
+                } else {
+                    float outerWidth = (float) Math.max(2.2, hexRadius * 0.18);
+                    float innerWidth = (float) Math.max(1.2, outerWidth * 0.50);
+                    bg2d.setStroke(new BasicStroke(outerWidth, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    bg2d.setColor(new Color(0, 50, 140, 240));
+                    paintMiniMapRivers(bg2d, riverHexes, revealAll, player, originX, originY, sqrt3, halfSqrt3, rowStep, riverDx, riverDy, riverLine);
+                    bg2d.setStroke(new BasicStroke(innerWidth, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    bg2d.setColor(new Color(0, 225, 255, 255));
+                    paintMiniMapRivers(bg2d, riverHexes, revealAll, player, originX, originY, sqrt3, halfSqrt3, rowStep, riverDx, riverDy, riverLine);
+                }
+            }
         } finally {
             bg2d.dispose();
         }
@@ -351,6 +419,47 @@ public class MiniMapPanel extends ZeroGamePanel {
         cachedWorldBoxY = worldBoxY;
         cachedWorldBoxW = worldBoxW;
         cachedWorldBoxH = worldBoxH;
+    }
+
+    private void paintMiniMapRivers(
+            Graphics2D g2d,
+            List<Hex> riverHexes,
+            boolean revealAll,
+            Dynasty player,
+            double originX,
+            double originY,
+            double sqrt3,
+            double halfSqrt3,
+            double rowStep,
+            double[] riverDx,
+            double[] riverDy,
+            java.awt.geom.Line2D.Double riverLine) {
+        for (Hex hex : riverHexes) {
+            int q = hex.getQ();
+            int r = hex.getR();
+            boolean selfKnown = revealAll || player.isHexKnown(hex);
+            double cx = originX + sqrt3 * q + halfSqrt3 * r;
+            double cy = originY + rowStep * r;
+            for (int dir = 0; dir < 6; dir++) {
+                if (!hex.hasRiverEdge(dir)) {
+                    continue;
+                }
+                Hex neighbor = hex.getNeighbor(dir);
+                if (neighbor != null && !HexMapGeometry.ownsSharedEdge(hex, neighbor)) {
+                    continue;
+                }
+                if (!selfKnown && (neighbor == null || !player.isHexKnown(neighbor))) {
+                    continue;
+                }
+                int nextCorner = (dir + 1) % 6;
+                riverLine.setLine(
+                        cx + riverDx[dir],
+                        cy + riverDy[dir],
+                        cx + riverDx[nextCorner],
+                        cy + riverDy[nextCorner]);
+                g2d.draw(riverLine);
+            }
+        }
     }
 
     private Color getBiomeColor(Biome biome) {
@@ -390,9 +499,5 @@ public class MiniMapPanel extends ZeroGamePanel {
 
     private static double axialY(int r) {
         return 1.5 * r;
-    }
-
-    private static long packKey(int q, int r) {
-        return (((long) q) << 32) ^ (r & 0xffffffffL);
     }
 }

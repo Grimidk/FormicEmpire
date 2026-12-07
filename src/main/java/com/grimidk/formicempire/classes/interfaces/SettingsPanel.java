@@ -57,6 +57,7 @@ public class SettingsPanel extends JPanel {
     private JCheckBox disablePopupsCheck;
     private JCheckBox skipTutorialsCheck;
     private JCheckBox fuzzParasiteAntsCheck;
+    private JCheckBox autoSaveGeneratedMapsCheck;
     private JCheckBox overworldAutoRecenterCheck;
 
     // --- Sandbox Tab ---
@@ -91,7 +92,7 @@ public class SettingsPanel extends JPanel {
     private JSlider musicVolSlider;
     private JSlider sfxVolSlider;
     
-    private JLabel langLabel, autoLabel, arachLabel, pauseFocusLabel, confirmQuitLabel, escapeKeyGameActionsLabel, tooltipsLabel, disablePopupsLabel, skipTutorialsLabel, overworldAutoRecenterLabel, fuzzParasiteAntsLabel;
+    private JLabel langLabel, autoLabel, arachLabel, pauseFocusLabel, confirmQuitLabel, escapeKeyGameActionsLabel, tooltipsLabel, disablePopupsLabel, skipTutorialsLabel, overworldAutoRecenterLabel, fuzzParasiteAntsLabel, autoSaveGeneratedMapsLabel;
     private JLabel sandboxNoteLabel, turboLabel, showAuditMenuLabel, showFpsCounterLabel, freeAbilitiesLabel, infiniteResearchLabel, instantBuildingsLabel, assimilateAllLabel, allowNonOmniAssimilationLabel, mapEditorEnabledLabel, easyConqueringLabel, instantIntegrationLabel, cheatFogOfWarLabel, cheatRandomDisasterLabel, cheatRandomWarLabel, cheatRandomWeatherLabel, cheatRevealGlossaryLabel, animateWorldGenLabel;
     private JLabel sizeLabel, fsLabel, daylightColorOverlayLabel, weatherColorOverlayLabel, darkModeLabel, frameRateLabel;
     private JLabel masterLabel, musicLabel, sfxLabel;
@@ -379,7 +380,17 @@ public class SettingsPanel extends JPanel {
         styleCheckBox(fuzzParasiteAntsCheck);
         c.gridx = 1; panel.add(fuzzParasiteAntsCheck, c);
 
-        c.gridy = 10;
+        c.gridy = 10; c.gridx = 0;
+        autoSaveGeneratedMapsLabel = new JLabel();
+        autoSaveGeneratedMapsLabel.setFont(AssetStyles.FONT_NORMAL);
+        autoSaveGeneratedMapsLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(autoSaveGeneratedMapsLabel, c);
+
+        autoSaveGeneratedMapsCheck = new JCheckBox();
+        styleCheckBox(autoSaveGeneratedMapsCheck);
+        c.gridx = 1; panel.add(autoSaveGeneratedMapsCheck, c);
+
+        c.gridy = 11;
         c.gridx = 0;
         c.gridwidth = 2;
         c.anchor = GridBagConstraints.EAST;
@@ -860,6 +871,7 @@ public class SettingsPanel extends JPanel {
         disablePopupsCheck.setSelected(false);
         overworldAutoRecenterCheck.setSelected(true);
         fuzzParasiteAntsCheck.setSelected(true);
+        autoSaveGeneratedMapsCheck.setSelected(true);
     }
 
     private void resetSandboxTabToDefaults() {
@@ -1177,6 +1189,7 @@ public class SettingsPanel extends JPanel {
         skipTutorialsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_SKIP_TUTORIALS));
         overworldAutoRecenterLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_OVERWORLD_AUTO_RECENTER));
         fuzzParasiteAntsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_FUZZ_PARASITE_ANTS));
+        autoSaveGeneratedMapsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_AUTO_SAVE_GENERATED_MAPS));
 
         sandboxNoteLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_SANDBOX_NOTE));
         turboLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_TURBO));
@@ -1276,6 +1289,7 @@ public class SettingsPanel extends JPanel {
         setSettingTooltip(skipTutorialsLabel, skipTutorialsCheck, LanguageStrings.SETTINGS_SKIP_TUTORIALS_TT);
         setSettingTooltip(overworldAutoRecenterLabel, overworldAutoRecenterCheck, LanguageStrings.SETTINGS_OVERWORLD_AUTO_RECENTER_TT);
         setSettingTooltip(fuzzParasiteAntsLabel, fuzzParasiteAntsCheck, LanguageStrings.SETTINGS_FUZZ_PARASITE_ANTS_TT);
+        setSettingTooltip(autoSaveGeneratedMapsLabel, autoSaveGeneratedMapsCheck, LanguageStrings.SETTINGS_AUTO_SAVE_GENERATED_MAPS_TT);
         setSettingTooltip(turboLabel, turboCheck, LanguageStrings.SETTINGS_TURBO_TT);
         setSettingTooltip(showAuditMenuLabel, showAuditMenuCheck, LanguageStrings.SETTINGS_SHOW_AUDIT_MENU_TT);
         setSettingTooltip(showFpsCounterLabel, showFpsCounterCheck, LanguageStrings.SETTINGS_SHOW_FPS_COUNTER_TT);
@@ -1340,6 +1354,7 @@ public class SettingsPanel extends JPanel {
         skipTutorialsCheck.setSelected(engine.isSkipTutorials());
         overworldAutoRecenterCheck.setSelected(engine.isOverworldAutoRecenter());
         fuzzParasiteAntsCheck.setSelected(engine.isFuzzParasiteAnts());
+        autoSaveGeneratedMapsCheck.setSelected(engine.isAutoSaveGeneratedMaps());
 
         turboCheck.setSelected(engine.isAllowTurboMode());
         showAuditMenuCheck.setSelected(engine.isShowAuditMenu());
@@ -1521,6 +1536,7 @@ public class SettingsPanel extends JPanel {
         engine.setSkipTutorials(skipTutorialsCheck.isSelected());
         engine.setOverworldAutoRecenter(overworldAutoRecenterCheck.isSelected());
         engine.setFuzzParasiteAnts(fuzzParasiteAntsCheck.isSelected());
+        engine.setAutoSaveGeneratedMaps(autoSaveGeneratedMapsCheck.isSelected());
 
         engine.setAllowTurboMode(turboCheck.isSelected());
         engine.setShowAuditMenu(showAuditMenuCheck.isSelected());

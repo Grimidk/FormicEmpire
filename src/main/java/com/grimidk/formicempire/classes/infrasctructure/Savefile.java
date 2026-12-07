@@ -66,6 +66,13 @@ public class Savefile implements Serializable {
     private List<SavedGeographicFeature> geographicFeatures;
     private boolean allowsAchievements = true;
     private boolean spectatorMode = false;
+    private boolean customWorldGenParams;
+    private int genTargetContinents = 3;
+    private int genMinIslands = 10;
+    private double genContinentalLandPercentage = 0.28;
+    private boolean genHasIceCaps = GameNumbers.WORLD_DEFAULT_HAS_ICE_CAPS;
+    private double genIceCapPolarLimit = GameNumbers.WORLD_DEFAULT_ICECAP_POLAR_LIMIT;
+    private int genTectonicPlateCount = 6;
 
     public Savefile() {
         this(0, "");
@@ -383,6 +390,8 @@ public class Savefile implements Serializable {
         public int hydrology;
         public boolean island;
         public int plateId;
+        public String faultType;
+        public int faultIntensity;
         public int disasterTypeId;
         public int disasterAgeHours;
 
@@ -648,5 +657,44 @@ public class Savefile implements Serializable {
 
     public void setVersion(String version) {
         this.version = version;
+    }
+
+    public void setWorldGenerationParams(int targetContinents, int minIslands, double continentalLandPercentage,
+            boolean hasIceCaps, double iceCapPolarLimit, int tectonicPlateCount) {
+        this.customWorldGenParams = true;
+        this.genTargetContinents = targetContinents;
+        this.genMinIslands = minIslands;
+        this.genContinentalLandPercentage = continentalLandPercentage;
+        this.genHasIceCaps = hasIceCaps;
+        this.genIceCapPolarLimit = iceCapPolarLimit;
+        this.genTectonicPlateCount = tectonicPlateCount;
+    }
+
+    public boolean hasCustomWorldGenParams() {
+        return customWorldGenParams;
+    }
+
+    public int getGenTargetContinents() {
+        return genTargetContinents;
+    }
+
+    public int getGenMinIslands() {
+        return genMinIslands;
+    }
+
+    public double getGenContinentalLandPercentage() {
+        return genContinentalLandPercentage;
+    }
+
+    public boolean isGenHasIceCaps() {
+        return genHasIceCaps;
+    }
+
+    public double getGenIceCapPolarLimit() {
+        return genIceCapPolarLimit;
+    }
+
+    public int getGenTectonicPlateCount() {
+        return genTectonicPlateCount;
     }
 }

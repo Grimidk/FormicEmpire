@@ -587,4 +587,20 @@ public class SaveManagerTest {
         manager.deleteSlot(4);
         assertEquals(SaveManager.MAX_SAVE_SLOTS, manager.resolveContinueSlotId(4));
     }
+
+    @Test
+    public void testAutoSaveGeneratedMapsDefaultsTrueAndPersists(@TempDir Path tempDir) {
+        Engine defaults = new Engine();
+        assertTrue(defaults.isAutoSaveGeneratedMaps());
+
+        SaveManager manager = new SaveManager(tempDir.toFile());
+        Engine writer = new Engine();
+        writer.setAutoSaveGeneratedMaps(false);
+        manager.saveSettings(writer);
+
+        Engine reader = new Engine();
+        assertTrue(reader.isAutoSaveGeneratedMaps());
+        manager.loadSettings(reader);
+        assertFalse(reader.isAutoSaveGeneratedMaps());
+    }
 }

@@ -3569,6 +3569,7 @@ public final class LanguageStrings {
     public static final String WORLD_BUILDER_PRESET_SMALL = "WORLD_BUILDER_PRESET_SMALL";
     public static final String WORLD_BUILDER_PRESET_MEDIUM = "WORLD_BUILDER_PRESET_MEDIUM";
     public static final String WORLD_BUILDER_PRESET_LARGE = "WORLD_BUILDER_PRESET_LARGE";
+    public static final String WORLD_BUILDER_PRESET_HUGE = "WORLD_BUILDER_PRESET_HUGE";
     public static final String WORLD_BUILDER_APPLY_GRID = "WORLD_BUILDER_APPLY_GRID";
     public static final String WORLD_BUILDER_STATUS_INIT_GRID_FMT = "WORLD_BUILDER_STATUS_INIT_GRID_FMT";
     public static final String WORLD_BUILDER_STATUS_NO_UNDO = "WORLD_BUILDER_STATUS_NO_UNDO";
@@ -3743,4 +3744,16 @@ public final class LanguageStrings {
     public static final String DIALOG_TUT_MAP_TUNNELS_BODY = "DIALOG_TUT_MAP_TUNNELS_BODY";
     public static final String DIALOG_TUT_STATS_BASE_TITLE = "DIALOG_TUT_STATS_BASE_TITLE";
     public static final String DIALOG_TUT_STATS_BASE_BODY = "DIALOG_TUT_STATS_BASE_BODY";
+    public static final String SAVE_WORLD_PREVIEW = "SAVE_WORLD_PREVIEW";
+    public static final String SAVE_WORLD_RANDOMIZE = "SAVE_WORLD_RANDOMIZE";
+    public static final String SAVE_WORLD_GENERATE = "SAVE_WORLD_GENERATE";
+    public static final String SAVE_WORLD_BACK_TO_PARAMS = "SAVE_WORLD_BACK_TO_PARAMS";
+    public static final String SAVE_WORLD_CHOOSE_MAP = "SAVE_WORLD_CHOOSE_MAP";
+    public static final String SAVE_WORLD_NO_MAP_SELECTED = "SAVE_WORLD_NO_MAP_SELECTED";
+    public static final String SAVE_WORLD_PARAMS_TITLE = "SAVE_WORLD_PARAMS_TITLE";
+    public static final String SAVE_WORLD_PREVIEW_TITLE = "SAVE_WORLD_PREVIEW_TITLE";
+    public static final String SAVE_WORLD_REGENERATE = "SAVE_WORLD_REGENERATE";
+    public static final String SAVE_WORLD_ACCEPT = "SAVE_WORLD_ACCEPT";
+    public static final String SETTINGS_AUTO_SAVE_GENERATED_MAPS = "SETTINGS_AUTO_SAVE_GENERATED_MAPS";
+    public static final String SETTINGS_AUTO_SAVE_GENERATED_MAPS_TT = "SETTINGS_AUTO_SAVE_GENERATED_MAPS_TT";
 }

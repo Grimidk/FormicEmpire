@@ -3,6 +3,7 @@ package com.grimidk.formicempire.classes.infrasctructure;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -1306,28 +1307,94 @@ public class World {
         if (!this.faultLines.isEmpty() || this.hexes == null || this.hexes.isEmpty()) {
             return;
         }
-        Map<Long, FaultLine> faultMap = new HashMap<>();
+        Map<Hex, Integer> foreignPlateCounts = new HashMap<>();
         for (Hex h : this.hexes) {
-            if (h == null || h.getPlateId() <= 0) continue;
+            if (h == null || h.getPlateId() <= 0) {
+                continue;
+            }
             int idA = h.getPlateId();
+            Set<Integer> foreign = new HashSet<>();
             for (Hex n : h.getAdjacentNeighbors()) {
-                if (n == null || n.getPlateId() <= 0) continue;
-                int idB = n.getPlateId();
-                if (idA == idB) continue;
-                long key = (((long) Math.min(idA, idB)) << 32) | (Math.max(idA, idB) & 0xffffffffL);
-                FaultLine fault = faultMap.get(key);
-                if (fault == null) {
-                    FaultLine.FaultType type = h.getFaultType() != null ? h.getFaultType() : getFaultTypeBetweenPlates(idA, idB);
-                    if (type == null) {
-                        type = FaultLine.FaultType.TRANSFORM;
-                    }
-                    int intensity = (h.getFaultType() != null && h.getFaultIntensity() > 0)
-                            ? h.getFaultIntensity()
-                            : getFaultIntensityBetweenPlates(idA, idB);
-                    fault = new FaultLine(Math.min(idA, idB), Math.max(idA, idB), type, intensity);
-                    faultMap.put(key, fault);
-                    this.faultLines.add(fault);
+                if (n != null && n.getPlateId() > 0 && n.getPlateId() != idA) {
+                    foreign.add(n.getPlateId());
                 }
+            }
+            foreignPlateCounts.put(h, foreign.size());
+        }
+
+        Map<Long, List<Hex[]>> pairEdges = new HashMap<>();
+        Map<Long, Map<FaultLine.FaultType, Integer>> cleanTypeVotes = new HashMap<>();
+        Map<Long, Map<FaultLine.FaultType, Integer>> allTypeVotes = new HashMap<>();
+        Map<Long, Integer> cleanMaxIntensity = new HashMap<>();
+        Map<Long, Integer> allMaxIntensity = new HashMap<>();
+
+        for (Hex h : this.hexes) {
+            if (h == null || h.getPlateId() <= 0) {
+                continue;
+            }
+            int idA = h.getPlateId();
+            boolean isCleanBoundary = foreignPlateCounts.getOrDefault(h, 0) == 1;
+            for (Hex n : h.getAdjacentNeighbors()) {
+                if (n == null || n.getPlateId() <= 0) {
+                    continue;
+                }
+                int idB = n.getPlateId();
+                if (idA == idB) {
+                    continue;
+                }
+                long key = (((long) Math.min(idA, idB)) << 32) | (Math.max(idA, idB) & 0xffffffffL);
+                pairEdges.computeIfAbsent(key, k -> new ArrayList<>()).add(new Hex[] { h, n });
+                if (h.getFaultType() != null) {
+                    allTypeVotes.computeIfAbsent(key, k -> new EnumMap<>(FaultLine.FaultType.class))
+                            .merge(h.getFaultType(), 1, Integer::sum);
+                    allMaxIntensity.merge(key, h.getFaultIntensity(), Math::max);
+                    if (isCleanBoundary) {
+                        cleanTypeVotes.computeIfAbsent(key, k -> new EnumMap<>(FaultLine.FaultType.class))
+                                .merge(h.getFaultType(), 1, Integer::sum);
+                        cleanMaxIntensity.merge(key, h.getFaultIntensity(), Math::max);
+                    }
+                }
+            }
+        }
+
+        for (Map.Entry<Long, List<Hex[]>> entry : pairEdges.entrySet()) {
+            long key = entry.getKey();
+            int minId = (int) (key >>> 32);
+            int maxId = (int) (key & 0xffffffffL);
+
+            Map<FaultLine.FaultType, Integer> votes = cleanTypeVotes.get(key);
+            if (votes == null || votes.isEmpty()) {
+                votes = allTypeVotes.get(key);
+            }
+            FaultLine.FaultType type = null;
+            if (votes != null && !votes.isEmpty()) {
+                int bestCount = -1;
+                for (Map.Entry<FaultLine.FaultType, Integer> ve : votes.entrySet()) {
+                    if (ve.getValue() > bestCount) {
+                        bestCount = ve.getValue();
+                        type = ve.getKey();
+                    }
+                }
+            }
+            if (type == null) {
+                type = getFaultTypeBetweenPlates(minId, maxId);
+            }
+            if (type == null) {
+                type = FaultLine.FaultType.TRANSFORM;
+            }
+
+            int intensity = cleanMaxIntensity.containsKey(key)
+                    ? cleanMaxIntensity.get(key)
+                    : allMaxIntensity.getOrDefault(key, 0);
+            if (intensity <= 0) {
+                intensity = getFaultIntensityBetweenPlates(minId, maxId);
+            }
+
+            FaultLine fault = new FaultLine(minId, maxId, type, intensity);
+            this.faultLines.add(fault);
+            for (Hex[] pair : entry.getValue()) {
+                Hex h = pair[0];
+                Hex n = pair[1];
                 fault.addBoundaryPair(h, n);
                 if (h.getFaultType() == null || fault.getIntensity() > h.getFaultIntensity()) {
                     h.setFaultType(fault.getType());
@@ -1855,13 +1922,15 @@ public class World {
         }
         // Step 1: Initialize world state and player dynasty
         this.hexes.clear();
+        if (this.worldWidth > 0 && this.worldHeight > 0) {
+            this.hexes.ensureCapacity(this.worldWidth * this.worldHeight);
+        }
         this.hexCoordCache.clear();
         markColonizedHexIndexDirty();
         this.continents.clear();
         this.dynastys.clear();
         this.continentCount = 0;
         this.islandCount = 0;
-        Map<String, Hex> hexMap = new HashMap<>();
         if (seedDynasties && !this.spectatorMode) {
             baseName = formatName(baseName);
             DynastyTitle playerTitle = GameConstants.getDynastyTitleByKey(playerTitleKey);
@@ -1942,14 +2011,13 @@ public class World {
                 }
 
                 hex.setHostWorld(this);
-                hexMap.put(q + "," + r, hex);
                 this.hexCoordCache.put(hexCoordKey(q, r), hex);
                 this.hexes.add(hex);
             }
         }
         notifyStep(2, "Allocate Hex Grid");
         // Step 3: Link hex neighbor adjacency
-        linkNeighbors(hexMap);
+        linkNeighborsFromCoordCache();
         notifyStep(3, "Link Neighbors");
 
         generateTectonicPlates();
@@ -1975,6 +2043,9 @@ public class World {
         this.hasIceCaps = hasIceCaps;
         this.iceCapPolarLimit = iceCapPolarLimit;
         this.hexes.clear();
+        if (width > 0 && height > 0) {
+            this.hexes.ensureCapacity(width * height);
+        }
         this.hexCoordCache.clear();
         this.colonizedHexes = List.of();
         this.colonizedHexesDirty = true;
@@ -1986,7 +2057,6 @@ public class World {
         this.tectonicPlates.clear();
         this.faultLines.clear();
 
-        Map<String, Hex> hexMap = new HashMap<>();
         int minR = -this.worldHeight / 2;
         int maxR = this.worldHeight / 2 - 1;
         int minCol = -this.worldWidth / 2;
@@ -2034,12 +2104,11 @@ public class World {
                 }
 
                 hex.setHostWorld(this);
-                hexMap.put(q + "," + r, hex);
                 this.hexCoordCache.put(hexCoordKey(q, r), hex);
                 this.hexes.add(hex);
             }
         }
-        linkNeighbors(hexMap);
+        linkNeighborsFromCoordCache();
     }
 
     public void assignBiomesToLandHexes() {
@@ -3204,7 +3273,7 @@ public class World {
             return;
         }
 
-        Map<Hex, Integer> continentDist = new HashMap<>();
+        Map<Hex, Integer> continentDist = new HashMap<>(Math.max(16, (int) (this.hexes.size() / 0.75f) + 1));
         ArrayDeque<Hex> queue = new ArrayDeque<>();
         for (Hex h : this.hexes) {
             if (h.getContinentId() != 0) {
@@ -3215,7 +3284,8 @@ public class World {
         while (!queue.isEmpty()) {
             Hex cur = queue.poll();
             int d = continentDist.get(cur);
-            for (Hex n : cur.getAdjacentNeighbors()) {
+            for (int dir = 0; dir < 6; dir++) {
+                Hex n = cur.getNeighbor(dir);
                 if (n != null && !continentDist.containsKey(n)) {
                     continentDist.put(n, d + 1);
                     queue.add(n);
@@ -3539,10 +3609,14 @@ public class World {
     private static final class DijkstraNode implements Comparable<DijkstraNode> {
         final RiverEdgeKey edge;
         final double dist;
+        final DijkstraNode parent;
+        final int steps;
 
-        DijkstraNode(RiverEdgeKey edge, double dist) {
+        DijkstraNode(RiverEdgeKey edge, double dist, DijkstraNode parent, int steps) {
             this.edge = edge;
             this.dist = dist;
+            this.parent = parent;
+            this.steps = steps;
         }
 
         @Override
@@ -3552,13 +3626,14 @@ public class World {
     }
 
     private List<RiverEdgeKey> getAdjacentRiverEdges(RiverEdgeKey edge) {
-        List<RiverEdgeKey> result = new ArrayList<>();
         Hex u = edge.h1;
         Hex v = edge.h2;
-        if (u == null || v == null) return result;
-        if (u.getBiome() == GameConstants.BIOME_LAKE || v.getBiome() == GameConstants.BIOME_LAKE) return result;
+        if (u == null || v == null) return Collections.emptyList();
+        if (u.getBiome() == GameConstants.BIOME_LAKE || v.getBiome() == GameConstants.BIOME_LAKE) return Collections.emptyList();
 
-        for (Hex w : u.getAdjacentNeighbors()) {
+        List<RiverEdgeKey> result = new ArrayList<>(4);
+        for (int dir = 0; dir < 6; dir++) {
+            Hex w = u.getNeighbor(dir);
             if (w == null || w == v) continue;
             if (w.getBiome() == GameConstants.BIOME_LAKE) continue;
             if (v.directionTo(w) >= 0) {
@@ -3625,9 +3700,8 @@ public class World {
         if (startEdges == null || startEdges.isEmpty()) return Collections.emptyList();
 
         PriorityQueue<DijkstraNode> pq = new PriorityQueue<>();
-        Map<RiverEdgeKey, Double> distMap = new HashMap<>();
-        Map<RiverEdgeKey, RiverEdgeKey> parentMap = new HashMap<>();
-        Map<RiverEdgeKey, Integer> stepMap = new HashMap<>();
+        Map<RiverEdgeKey, Double> distMap = new HashMap<>(64);
+        int edgeCap = avoidSurround ? 3 : 4;
 
         for (RiverEdgeKey start : startEdges) {
             if (start.h1.getBiome() == GameConstants.BIOME_ICE_FIELD || start.h2.getBiome() == GameConstants.BIOME_ICE_FIELD) {
@@ -3638,22 +3712,20 @@ public class World {
             if (d1 < 0 || d2 < 0) continue;
             int c1 = start.h1.getRiverEdgeCount() + (start.h1.hasRiverEdge(d1) ? 0 : 1);
             int c2 = start.h2.getRiverEdgeCount() + (start.h2.hasRiverEdge(d2) ? 0 : 1);
-            int edgeCap = avoidSurround ? 3 : 4;
             if (c1 > edgeCap || c2 > edgeCap) continue;
             double initialCost = 1.0 + (start.h1.getWaterDistance() + start.h2.getWaterDistance()) * 0.1;
             distMap.put(start, initialCost);
-            stepMap.put(start, 1);
-            pq.add(new DijkstraNode(start, initialCost));
+            pq.add(new DijkstraNode(start, initialCost, null, 1));
         }
 
-        RiverEdgeKey goalEdge = null;
+        DijkstraNode goalNode = null;
         while (!pq.isEmpty()) {
             DijkstraNode curr = pq.poll();
             if (curr.dist > distMap.getOrDefault(curr.edge, Double.MAX_VALUE)) {
                 continue;
             }
 
-            int currentSteps = stepMap.getOrDefault(curr.edge, 1);
+            int currentSteps = curr.steps;
             boolean reachesWater = isOceanHex(curr.edge.h1) || isOceanHex(curr.edge.h2);
             boolean reachesLake = currentSteps > 1 && (curr.edge.h1.getBiome() == GameConstants.BIOME_LAKE || curr.edge.h2.getBiome() == GameConstants.BIOME_LAKE);
             boolean hitsExisting = false;
@@ -3668,7 +3740,7 @@ public class World {
                 }
             }
             if (reachesWater || reachesLake || hitsExisting) {
-                goalEdge = curr.edge;
+                goalNode = curr;
                 break;
             }
             if (maxDepth > 0 && currentSteps >= maxDepth) {
@@ -3690,16 +3762,17 @@ public class World {
                 }
                 int c1 = next.h1.getRiverEdgeCount() + (next.h1.hasRiverEdge(d1) ? 0 : 1);
                 int c2 = next.h2.getRiverEdgeCount() + (next.h2.hasRiverEdge(d2) ? 0 : 1);
-                RiverEdgeKey trace = curr.edge;
-                while (trace != null) {
+                if (c1 > edgeCap || c2 > edgeCap) continue;
+                DijkstraNode traceNode = curr;
+                while (traceNode != null) {
+                    RiverEdgeKey trace = traceNode.edge;
                     int td1 = trace.h1.directionTo(trace.h2);
                     if (td1 >= 0 && !trace.h1.hasRiverEdge(td1)) {
                         if (trace.h1 == next.h1 || trace.h2 == next.h1) c1++;
                         if (trace.h1 == next.h2 || trace.h2 == next.h2) c2++;
                     }
-                    trace = parentMap.get(trace);
+                    traceNode = traceNode.parent;
                 }
-                int edgeCap = avoidSurround ? 3 : 4;
                 if (c1 > edgeCap || c2 > edgeCap) continue;
                 double edgeWeight = 1.0 + (next.h1.getWaterDistance() + next.h2.getWaterDistance()) * 0.05
                         + (next.h1.getRiverEdgeCount() + next.h2.getRiverEdgeCount()) * 1.5
@@ -3708,22 +3781,20 @@ public class World {
                 double newDist = curr.dist + edgeWeight;
                 if (newDist < distMap.getOrDefault(next, Double.MAX_VALUE)) {
                     distMap.put(next, newDist);
-                    parentMap.put(next, curr.edge);
-                    stepMap.put(next, currentSteps + 1);
-                    pq.add(new DijkstraNode(next, newDist));
+                    pq.add(new DijkstraNode(next, newDist, curr, currentSteps + 1));
                 }
             }
         }
 
-        if (goalEdge == null) {
+        if (goalNode == null) {
             return Collections.emptyList();
         }
 
-        List<RiverEdgeKey> path = new ArrayList<>();
-        RiverEdgeKey trace = goalEdge;
+        List<RiverEdgeKey> path = new ArrayList<>(goalNode.steps);
+        DijkstraNode trace = goalNode;
         while (trace != null) {
-            path.add(trace);
-            trace = parentMap.get(trace);
+            path.add(trace.edge);
+            trace = trace.parent;
         }
         Collections.reverse(path);
         return path;
@@ -4076,7 +4147,7 @@ public class World {
     private List<List<Hex>> convertEnclosedOceansToLakes(Map<Integer, Set<Hex>> continentHexes, List<Hex> allLand) {
         List<List<Hex>> enclosedComponents = new ArrayList<>();
         if (this.hexes == null) return enclosedComponents;
-        Set<Hex> visited = new HashSet<>();
+        Set<Hex> visited = new HashSet<>(Math.max(16, (int) (this.hexes.size() / 0.75f) + 1));
         for (Hex h : this.hexes) {
             if (h == null || !isOceanHex(h) || visited.contains(h)) {
                 continue;
@@ -4089,7 +4160,8 @@ public class World {
             while (!queue.isEmpty()) {
                 Hex curr = queue.poll();
                 component.add(curr);
-                for (Hex n : curr.getAdjacentNeighbors()) {
+                for (int dir = 0; dir < 6; dir++) {
+                    Hex n = curr.getNeighbor(dir);
                     if (n != null && isOceanHex(n) && !visited.contains(n)) {
                         visited.add(n);
                         queue.add(n);
@@ -4513,8 +4585,10 @@ public class World {
         if (landHexes == null || landHexes.isEmpty()) {
             return;
         }
+        Biome[] seenBiomes = new Biome[6];
+        int[] seenCounts = new int[6];
         for (int pass = 0; pass < 2; pass++) {
-            Map<Hex, Biome> updates = new HashMap<>();
+            Map<Hex, Biome> updates = new HashMap<>(Math.max(16, landHexes.size() / 4));
             for (Hex h : landHexes) {
                 if (h == null || h.getBiome() == null) {
                     continue;
@@ -4534,8 +4608,9 @@ public class World {
                         : (h.getWaterDistance() >= 3 ? HydrologyLevel.DRY : HydrologyLevel.MODERATE);
 
                 int ownCount = 0;
-                Map<Biome, Integer> counts = new HashMap<>();
-                for (Hex n : h.getAdjacentNeighbors()) {
+                int distinct = 0;
+                for (int dir = 0; dir < 6; dir++) {
+                    Hex n = h.getNeighbor(dir);
                     if (n == null || n.getBiome() == null || isWaterBiome(n.getBiome())) {
                         continue;
                     }
@@ -4552,17 +4627,29 @@ public class World {
                     if (!nb.supportsElevation(h.getElevation()) || !isBiomeEligibleAt(nb, absLat, isCoastal, hasRiver, hydro)) {
                         continue;
                     }
-                    counts.merge(nb, 1, Integer::sum);
+                    boolean found = false;
+                    for (int k = 0; k < distinct; k++) {
+                        if (seenBiomes[k] == nb) {
+                            seenCounts[k]++;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        seenBiomes[distinct] = nb;
+                        seenCounts[distinct] = 1;
+                        distinct++;
+                    }
                 }
                 if (ownCount > 1) {
                     continue;
                 }
                 Biome best = null;
                 int bestCount = 2;
-                for (Map.Entry<Biome, Integer> entry : counts.entrySet()) {
-                    if (entry.getValue() > bestCount) {
-                        bestCount = entry.getValue();
-                        best = entry.getKey();
+                for (int k = 0; k < distinct; k++) {
+                    if (seenCounts[k] > bestCount) {
+                        bestCount = seenCounts[k];
+                        best = seenBiomes[k];
                     }
                 }
                 if (best != null && best != cur) {
@@ -4793,16 +4880,7 @@ public class World {
 
     private void distributeRivalDynastiesAcrossContinents(Map<Integer, Set<Hex>> continentHexes) {
         List<AntSpecies> spawnableSpecies = GameConstants.getWorldSpawnableNpcSpecies();
-        int multiplier;
-        if (this.worldHeight <= 16) {
-            multiplier = 1;
-        } else if (this.worldHeight <= 32) {
-            multiplier = 2;
-        } else if (this.worldHeight <= 48) {
-            multiplier = 3;
-        } else {
-            multiplier = 4;
-        }
+        int multiplier = GameNumbers.npcDynastyMultiplierForHeight(this.worldHeight);
         int requiredNpcs = (this.targetRivalDynastyCount >= 0)
                 ? this.targetRivalDynastyCount
                 : spawnableSpecies.size() * multiplier;
@@ -4811,45 +4889,94 @@ public class World {
         Collections.shuffle(continentIds, GameRandom.getShuffleRandom());
 
         ColonyStarterService starterService = ColonyStarterService.shared();
-        List<Hex> placedCapitals = new ArrayList<>();
-        if (getActiveHex() != null && getActiveHex().getColony() != null) {
-            placedCapitals.add(getActiveHex());
-        }
-
         int dynastyLimit = (this.targetRivalDynastyCount >= 0)
                 ? Math.min(this.targetRivalDynastyCount, speciesList.size())
                 : speciesList.size();
-        Set<AntSpecies> spawnedInFavBiome = new HashSet<>();
+        int[] placedQ = new int[dynastyLimit + 2];
+        int[] placedR = new int[dynastyLimit + 2];
+        int placedCount = 0;
+        if (getActiveHex() != null && getActiveHex().getColony() != null) {
+            placedQ[0] = getActiveHex().getQ();
+            placedR[0] = getActiveHex().getR();
+            placedCount = 1;
+        }
+
+        Map<Integer, Map<Biome, List<Hex>>> continentByBiome = new HashMap<>(Math.max(8, continentHexes.size() * 2));
+        Map<Integer, List<Hex>> continentStartable = new HashMap<>(Math.max(8, continentHexes.size() * 2));
+        Map<Biome, List<Hex>> allContinentByBiome = new HashMap<>(32);
+        for (Map.Entry<Integer, Set<Hex>> entry : continentHexes.entrySet()) {
+            Integer cidKey = entry.getKey();
+            Map<Biome, List<Hex>> byBiome = new HashMap<>(24);
+            List<Hex> startable = new ArrayList<>();
+            for (Hex h : entry.getValue()) {
+                if (h == null || h.isIsland()) {
+                    continue;
+                }
+                Biome b = h.getBiome();
+                if (b != null) {
+                    byBiome.computeIfAbsent(b, k -> new ArrayList<>()).add(h);
+                    if (b.canStart()) {
+                        allContinentByBiome.computeIfAbsent(b, k -> new ArrayList<>()).add(h);
+                        startable.add(h);
+                    }
+                }
+            }
+            continentByBiome.put(cidKey, byBiome);
+            continentStartable.put(cidKey, startable);
+        }
+
+        Map<Biome, Integer> biomeCounts = new HashMap<>(32);
+        Map<Biome, List<Hex>> nonIslandLandByBiome = new HashMap<>(32);
+        List<Hex> nonIslandStartable = new ArrayList<>();
+        List<Hex> allStartableLand = new ArrayList<>();
+        for (Hex h : this.hexes) {
+            if (h == null) continue;
+            Biome b = h.getBiome();
+            if (b != null) {
+                biomeCounts.merge(b, 1, Integer::sum);
+            }
+            if (isLandHex(h) && b != null && b.canStart()) {
+                allStartableLand.add(h);
+                if (!h.isIsland()) {
+                    nonIslandStartable.add(h);
+                    nonIslandLandByBiome.computeIfAbsent(b, k -> new ArrayList<>()).add(h);
+                }
+            }
+        }
+
+        int minFavBiomeSpawns = (this.worldHeight >= GameNumbers.WORLD_HEIGHT_HUGE) ? 2 : 1;
+        Map<AntSpecies, Integer> spawnedInFavBiomeCount = new HashMap<>();
         for (int i = 0; i < dynastyLimit; i++) {
             AntSpecies npcSpecies = speciesList.get(i);
             Biome favBiome = (npcSpecies != null && npcSpecies.getPreferredBiome() != null && npcSpecies.getPreferredBiome().canStart())
                     ? npcSpecies.getPreferredBiome()
                     : null;
-            boolean needsFavBiome = (favBiome != null && !spawnedInFavBiome.contains(npcSpecies));
+            boolean needsFavBiome = (favBiome != null
+                    && spawnedInFavBiomeCount.getOrDefault(npcSpecies, 0) < minFavBiomeSpawns);
             int cid = !continentIds.isEmpty() ? continentIds.get(i % continentIds.size()) : 0;
-            Set<Hex> cSet = continentHexes.getOrDefault(cid, Set.of());
 
             Hex bestHex = null;
             int bestScore = Integer.MIN_VALUE;
 
             if (needsFavBiome) {
-                for (Hex h : cSet) {
-                    if (h.getColony() != null || h.isIsland() || h.getBiome() != favBiome) {
-                        continue;
-                    }
-                    int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies) + 200;
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestHex = h;
+                Map<Biome, List<Hex>> cBiomeMap = continentByBiome.get(cid);
+                List<Hex> cidFavList = cBiomeMap != null ? cBiomeMap.get(favBiome) : null;
+                if (cidFavList != null) {
+                    for (Hex h : cidFavList) {
+                        if (h.getColony() != null) continue;
+                        int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies) + 200;
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestHex = h;
+                        }
                     }
                 }
                 if (bestHex == null) {
-                    for (Set<Hex> otherSet : continentHexes.values()) {
-                        for (Hex h : otherSet) {
-                            if (h.getColony() != null || h.isIsland() || h.getBiome() != favBiome) {
-                                continue;
-                            }
-                            int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies) + 150;
+                    List<Hex> contFavList = allContinentByBiome.get(favBiome);
+                    if (contFavList != null) {
+                        for (Hex h : contFavList) {
+                            if (h.getColony() != null) continue;
+                            int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies) + 150;
                             if (score > bestScore) {
                                 bestScore = score;
                                 bestHex = h;
@@ -4858,9 +4985,11 @@ public class World {
                     }
                 }
                 if (bestHex == null) {
-                    for (Hex h : this.hexes) {
-                        if (h.getColony() == null && isLandHex(h) && !h.isIsland() && h.getBiome() == favBiome) {
-                            int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies) + 100;
+                    List<Hex> landFavList = nonIslandLandByBiome.get(favBiome);
+                    if (landFavList != null) {
+                        for (Hex h : landFavList) {
+                            if (h.getColony() != null) continue;
+                            int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies) + 100;
                             if (score > bestScore) {
                                 bestScore = score;
                                 bestHex = h;
@@ -4871,26 +5000,26 @@ public class World {
             }
 
             if (bestHex == null) {
-                for (Hex h : cSet) {
-                    if (h.getColony() != null || h.isIsland() || h.getBiome() == null || !h.getBiome().canStart()) {
-                        continue;
-                    }
-                    int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies);
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestHex = h;
+                List<Hex> cStart = continentStartable.get(cid);
+                if (cStart != null) {
+                    for (Hex h : cStart) {
+                        if (h.getColony() != null) continue;
+                        int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies);
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestHex = h;
+                        }
                     }
                 }
             }
 
             if (favBiome != null && (bestHex == null || bestHex.getBiome() != favBiome)) {
                 int favScore = bestHex != null ? bestScore : Integer.MIN_VALUE;
-                for (Set<Hex> otherSet : continentHexes.values()) {
-                    for (Hex h : otherSet) {
-                        if (h.getColony() != null || h.isIsland() || h.getBiome() != favBiome) {
-                            continue;
-                        }
-                        int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies);
+                List<Hex> contFavList = allContinentByBiome.get(favBiome);
+                if (contFavList != null) {
+                    for (Hex h : contFavList) {
+                        if (h.getColony() != null) continue;
+                        int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies);
                         if (score > favScore) {
                             favScore = score;
                             bestHex = h;
@@ -4901,24 +5030,22 @@ public class World {
             }
 
             if (bestHex == null) {
-                for (Hex h : this.hexes) {
-                    if (h.getColony() == null && isLandHex(h) && !h.isIsland() && h.getBiome() != null && h.getBiome().canStart()) {
-                        int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies);
-                        if (score > bestScore) {
-                            bestScore = score;
-                            bestHex = h;
-                        }
+                for (Hex h : nonIslandStartable) {
+                    if (h.getColony() != null) continue;
+                    int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestHex = h;
                     }
                 }
             }
             if (bestHex == null) {
-                for (Hex h : this.hexes) {
-                    if (h.getColony() == null && isLandHex(h) && h.getBiome() != null && h.getBiome().canStart()) {
-                        int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies);
-                        if (score > bestScore) {
-                            bestScore = score;
-                            bestHex = h;
-                        }
+                for (Hex h : allStartableLand) {
+                    if (h.getColony() != null) continue;
+                    int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestHex = h;
                     }
                 }
             }
@@ -4928,19 +5055,24 @@ public class World {
             }
 
             if (favBiome != null && bestHex.getBiome() != favBiome) {
+                Biome prevBiome = bestHex.getBiome();
                 if (needsFavBiome) {
+                    biomeCounts.put(prevBiome, Math.max(0, biomeCounts.getOrDefault(prevBiome, 0) - 1));
+                    biomeCounts.merge(favBiome, 1, Integer::sum);
                     bestHex.setBiome(favBiome);
                     bestHex.setLocalWeather(getRandomWeather(favBiome));
-                } else if (countBiomeHexes(bestHex.getBiome()) > 22) {
-                    if (bestHex.getBiome().getClimateZone() == favBiome.getClimateZone()
+                } else if (biomeCounts.getOrDefault(prevBiome, 0) > 22) {
+                    if (prevBiome.getClimateZone() == favBiome.getClimateZone()
                             || favBiome.getClimateZone() == ClimateZone.ANY) {
+                        biomeCounts.put(prevBiome, Math.max(0, biomeCounts.getOrDefault(prevBiome, 0) - 1));
+                        biomeCounts.merge(favBiome, 1, Integer::sum);
                         bestHex.setBiome(favBiome);
                         bestHex.setLocalWeather(getRandomWeather(favBiome));
                     }
                 }
             }
             if (favBiome != null && bestHex.getBiome() == favBiome) {
-                spawnedInFavBiome.add(npcSpecies);
+                spawnedInFavBiomeCount.merge(npcSpecies, 1, Integer::sum);
             }
 
             int dynastyId = this.dynastyIdCounter++;
@@ -4964,7 +5096,9 @@ public class World {
             }
             markColonizedHexIndexDirty();
             starterService.initializeNewColony(aiColony);
-            placedCapitals.add(bestHex);
+            placedQ[placedCount] = bestHex.getQ();
+            placedR[placedCount] = bestHex.getR();
+            placedCount++;
             historyService.record(WorldHistoryEventType.DYNASTY_FORMED, LanguageStrings.HISTORY_DYNASTY_FORMED_FMT,
                     npcDynasty.getId(), aiColony.getId(), -1,
                     WorldHistoryEvent.dynastyArg(npcDynasty.getId()));
@@ -4975,12 +5109,42 @@ public class World {
         }
     }
 
-    private int scoreCapitalCandidate(Hex h, List<Hex> placedCapitals, AntSpecies npcSpecies) {
+    private int scoreCapitalCandidateFast(Hex h, int[] placedQ, int[] placedR, int placedCount, AntSpecies npcSpecies) {
         int minCapDist = Integer.MAX_VALUE;
-        for (Hex cap : placedCapitals) {
-            int d = distanceBetweenHexes(h, cap);
-            if (d < minCapDist) {
-                minCapDist = d;
+        int q1 = h.getQ();
+        int r1 = h.getR();
+        if (this.worldWidth <= 0) {
+            for (int i = 0; i < placedCount; i++) {
+                int d = GameNumbers.axialHexDistance(q1, r1, placedQ[i], placedR[i]);
+                if (d < minCapDist) {
+                    minCapDist = d;
+                    if (minCapDist < 2) {
+                        break;
+                    }
+                }
+            }
+        } else {
+            int col1 = q1 + (r1 >> 1);
+            int halfW = this.worldWidth / 2;
+            for (int i = 0; i < placedCount; i++) {
+                int r2 = placedR[i];
+                int q2 = placedQ[i];
+                int col2 = q2 + (r2 >> 1);
+                int dCol = Math.abs(col1 - col2);
+                int d;
+                if (dCol > halfW) {
+                    dCol = this.worldWidth - dCol;
+                    int effQ2 = col2 + (col1 > col2 ? this.worldWidth : -this.worldWidth) - (r2 >> 1);
+                    d = GameNumbers.axialHexDistance(q1, r1, effQ2, r2);
+                } else {
+                    d = GameNumbers.axialHexDistance(q1, r1, q2, r2);
+                }
+                if (d < minCapDist) {
+                    minCapDist = d;
+                    if (minCapDist < 2) {
+                        break;
+                    }
+                }
             }
         }
 
@@ -5001,17 +5165,6 @@ public class World {
 
         score += GameRandom.nextInt(15);
         return score;
-    }
-
-    private int countBiomeHexes(Biome biome) {
-        if (biome == null || this.hexes == null) return 0;
-        int count = 0;
-        for (Hex h : this.hexes) {
-            if (h != null && h.getBiome() == biome) {
-                count++;
-            }
-        }
-        return count;
     }
 
     private void applyCoastalLandRings() {
@@ -5304,7 +5457,7 @@ public class World {
                         break;
                     }
                     List<Hex> donorHexes = byBiome.get(donor);
-                    Hex hex = pickBiomeRebalanceHex(donorHexes, target);
+                    Hex hex = pickBiomeRebalanceHex(donorHexes, donor, target);
                     if (hex == null && target == GameConstants.BIOME_LAKE) {
                         hex = forceCreateInlandLakeHex(donorHexes, counts, byBiome, donor);
                     }
@@ -5317,10 +5470,6 @@ public class World {
                         if (counts.getOrDefault(previous, 0) <= minPerBiome) {
                             skipDonors.add(previous);
                             continue;
-                        }
-                        List<Hex> previousList = byBiome.get(previous);
-                        if (previousList != null) {
-                            previousList.remove(hex);
                         }
                         counts.put(previous, Math.max(0, counts.getOrDefault(previous, 0) - 1));
                         hex.setBiome(target);
@@ -5456,7 +5605,7 @@ public class World {
         }
         if (target == GameConstants.BIOME_BEACH || target == GameConstants.BIOME_MANGROVE) {
             for (Hex h : donorHexes) {
-                if (h != null && h.getColony() == null && touchesOcean(h)) {
+                if (h != null && h.getBiome() == donor && h.getColony() == null && touchesOcean(h)) {
                     return h;
                 }
             }
@@ -5465,7 +5614,7 @@ public class World {
             Hex best = null;
             int maxLat = -1;
             for (Hex h : donorHexes) {
-                if (h != null && h.getColony() == null) {
+                if (h != null && h.getBiome() == donor && h.getColony() == null) {
                     int lat = Math.abs(h.getR());
                     if (lat > maxLat) {
                         maxLat = lat;
@@ -5476,7 +5625,7 @@ public class World {
             if (best != null) return best;
         }
         for (Hex h : donorHexes) {
-            if (h != null && h.getColony() == null) {
+            if (h != null && h.getBiome() == donor && h.getColony() == null) {
                 return h;
             }
         }
@@ -5502,8 +5651,8 @@ public class World {
         return best;
     }
 
-    private Hex pickBiomeRebalanceHex(List<Hex> donorHexes, Biome target) {
-        if (donorHexes == null || donorHexes.isEmpty() || target == null) {
+    private Hex pickBiomeRebalanceHex(List<Hex> donorHexes, Biome donor, Biome target) {
+        if (donorHexes == null || donorHexes.isEmpty() || donor == null || target == null) {
             return null;
         }
         int outerOceanDist = this.continentCoreRadius
@@ -5512,10 +5661,13 @@ public class World {
         List<Hex> preferred = new ArrayList<>();
         List<Hex> fallback = new ArrayList<>();
         for (Hex hex : donorHexes) {
-            if (this.worldWidth == 0 && (hex == null || hexDistanceFromOrigin(hex) >= outerOceanDist)) {
+            if (hex == null || hex.getBiome() != donor) {
                 continue;
             }
-            if (this.worldWidth > 0 && (hex == null || Math.abs(hex.getR()) >= (this.worldHeight / 2 - 2))) {
+            if (this.worldWidth == 0 && hexDistanceFromOrigin(hex) >= outerOceanDist) {
+                continue;
+            }
+            if (this.worldWidth > 0 && Math.abs(hex.getR()) >= (this.worldHeight / 2 - 2)) {
                 continue;
             }
             if (isOceanHex(hex)) {
@@ -5621,7 +5773,7 @@ public class World {
                 + GameNumbers.WORLD_OUTER_OCEAN_RING_COUNT;
         List<Hex> ranked = new ArrayList<>();
         for (Hex hex : donorHexes) {
-            if (hex == null || hex.getColony() != null || hex.isIsland()) {
+            if (hex == null || hex.getBiome() != donor || hex.getColony() != null || hex.isIsland()) {
                 continue;
             }
             if (this.worldWidth == 0 && hexDistanceFromOrigin(hex) >= outerOceanDist) {
@@ -5655,10 +5807,6 @@ public class World {
                     fillBiome = GameConstants.BIOME_PLAINS;
                 }
                 Biome oldOceanBiome = neighbor.getBiome();
-                List<Hex> oceanList = byBiome.get(oldOceanBiome);
-                if (oceanList != null) {
-                    oceanList.remove(neighbor);
-                }
                 counts.put(oldOceanBiome, Math.max(0, counts.getOrDefault(oldOceanBiome, 0) - 1));
                 neighbor.setBiome(fillBiome);
                 neighbor.setLocalWeather(getRandomWeather(fillBiome));
@@ -6227,7 +6375,7 @@ public class World {
             hex.setIsland(false);
         }
 
-        Set<Hex> visited = new HashSet<>();
+        Set<Hex> visited = new HashSet<>(Math.max(16, (int) (this.hexes.size() / 0.75f) + 1));
         for (Hex start : this.hexes) {
             if (!isLandHex(start) || visited.contains(start)) {
                 continue;
@@ -6244,7 +6392,8 @@ public class World {
                 if (hexDistanceFromOrigin(current) <= this.continentCoreRadius) {
                     touchesCore = true;
                 }
-                for (Hex neighbor : current.getAdjacentNeighbors()) {
+                for (int dir = 0; dir < 6; dir++) {
+                    Hex neighbor = current.getNeighbor(dir);
                     if (neighbor == null || !isLandHex(neighbor) || visited.contains(neighbor)) {
                         continue;
                     }
@@ -6597,6 +6746,44 @@ public class World {
         }
         return hexMap.get((q + dq) + "," + nr);
     }
+
+    public void linkNeighborsFromCoordCache() {
+        if (this.hexes == null) {
+            return;
+        }
+        for (Hex hex : this.hexes) {
+            if (hex == null) {
+                continue;
+            }
+            int q = hex.getQ();
+            int r = hex.getR();
+            hex.setNorth(getNeighborFromCache(q, r, 0, -1));
+            hex.setNorthEast(getNeighborFromCache(q, r, 1, -1));
+            hex.setSouthEast(getNeighborFromCache(q, r, 1, 0));
+            hex.setSouth(getNeighborFromCache(q, r, 0, 1));
+            hex.setSouthWest(getNeighborFromCache(q, r, -1, 1));
+            hex.setNorthWest(getNeighborFromCache(q, r, -1, 0));
+        }
+    }
+
+    private Hex getNeighborFromCache(int q, int r, int dq, int dr) {
+        int nr = r + dr;
+        if (this.worldWidth > 0 && this.worldHeight > 0) {
+            int minR = -this.worldHeight / 2;
+            int maxR = this.worldHeight / 2 - 1;
+            if (nr < minR || nr > maxR) {
+                return null;
+            }
+            int ncol = (q + dq) + (nr >> 1);
+            int minCol = -this.worldWidth / 2;
+            int maxCol = this.worldWidth / 2 - 1;
+            while (ncol < minCol) ncol += this.worldWidth;
+            while (ncol > maxCol) ncol -= this.worldWidth;
+            int nq = ncol - (nr >> 1);
+            return this.hexCoordCache.get(hexCoordKey(nq, nr));
+        }
+        return this.hexCoordCache.get(hexCoordKey(q + dq, nr));
+    }
     
     private Biome getBiomeForRing(int ring) {
         List<Biome> options = new ArrayList<>();
@@ -6772,14 +6959,18 @@ public class World {
         baseName = formatName(baseName);
 
         this.hexes.clear();
+        if (savefile.getWorldHexes() != null) {
+            this.hexes.ensureCapacity(savefile.getWorldHexes().size());
+        }
         this.hexCoordCache.clear();
         markColonizedHexIndexDirty();
         this.continents.clear();
         this.dynastys.clear();
+        this.tectonicPlates.clear();
+        this.faultLines.clear();
         this.historyService.clear();
         this.historyService.setRecordingEnabled(false);
-        Map<String, Hex> hexMap = new HashMap<>();
-        Map<String, Colony> loadedColonies = new HashMap<>();
+        Map<Long, Colony> loadedColonies = new HashMap<>();
         Map<Integer, Dynasty> loadedDynastys = new HashMap<>();
         
         int maxColId = 0;
@@ -6801,8 +6992,7 @@ public class World {
         if (savefile.getColonies() != null) {
             for (Savefile.SavedColony sc : savefile.getColonies()) {
                 Colony c = new Colony(sc);
-                String key = sc.q + "," + sc.r;
-                loadedColonies.put(key, c);
+                loadedColonies.put(hexCoordKey(sc.q, sc.r), c);
                 if (c.getId() > maxColId) maxColId = c.getId();
                 
                 if (loadedDynastys.containsKey(sc.dynastyId)) {
@@ -6844,14 +7034,8 @@ public class World {
                 hex.setLocalWeather(getWeatherById(sh.weatherId));
                 hex.setActive(false); 
                 
-                String key = sh.q + "," + sh.r;
-                if (loadedColonies.containsKey(key)) {
-                    hex.setColony(loadedColonies.get(key));
-                } else if (sh.hasColony) {
-                    hex.setColony(null);
-                } else {
-                    hex.setColony(null);
-                }
+                Colony mappedColony = loadedColonies.get(hexCoordKey(sh.q, sh.r));
+                hex.setColony(mappedColony);
 
                 hex.setNonWaterResourceSourcesGenerated(sh.nonWaterResourceSourcesGenerated);
                 if (sh.riverEdges != null) {
@@ -6866,14 +7050,20 @@ public class World {
                 hex.setHydrology(sh.hydrology);
                 hex.setIsland(sh.island);
                 hex.setPlateId(sh.plateId);
+                if (sh.faultType != null && !sh.faultType.isBlank()) {
+                    try {
+                        hex.setFaultType(FaultLine.FaultType.valueOf(sh.faultType));
+                        hex.setFaultIntensity(sh.faultIntensity);
+                    } catch (IllegalArgumentException ignore) {
+                    }
+                }
                 hex.setDisasterType(GameConstants.getDisasterTypeById(sh.disasterTypeId));
                 hex.setDisasterAgeHours(sh.disasterAgeHours);
                 
-                hexMap.put(sh.q + "," + sh.r, hex);
                 this.hexCoordCache.put(hexCoordKey(sh.q, sh.r), hex);
                 this.hexes.add(hex);
             }
-            linkNeighbors(hexMap);
+            linkNeighborsFromCoordCache();
             classifyLandmasses();
             ensureFaultLinesReconstructed();
             if (savefile.getGeographicFeatures() != null && !savefile.getGeographicFeatures().isEmpty()) {
@@ -6954,7 +7144,15 @@ public class World {
                 chosenBiome = GameConstants.BIOME_PLAINS;
             }
             if (isRectangularSave) {
-                generateRectangularWorld(chosenBiome, colony, baseName, playerTitleKey);
+                if (savefile.hasCustomWorldGenParams()) {
+                    setTargetContinentCount(savefile.getGenTargetContinents());
+                    setMinIslandCount(savefile.getGenMinIslands());
+                    setContinentalLandPercentage(savefile.getGenContinentalLandPercentage());
+                    setHasIceCaps(savefile.isGenHasIceCaps());
+                    setIceCapPolarLimit(savefile.getGenIceCapPolarLimit());
+                    setTectonicPlateCount(savefile.getGenTectonicPlateCount());
+                }
+                generateRectangularWorld(chosenBiome, colony, baseName, playerTitleKey, this.worldWidth, this.worldHeight);
             } else {
                 int coreRadius = this.continentCoreRadius > 0
                         ? this.continentCoreRadius

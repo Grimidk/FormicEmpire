@@ -1,8 +1,10 @@
 package com.grimidk.formicempire.classes.interfaces;
 
 import com.grimidk.formicempire.classes.constants.world.Biome;
+import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.managers.SaveManager;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
+import com.grimidk.formicempire.classes.interfaces.game.dialogs.GeneratedMapPreviewDialog;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
@@ -82,5 +84,38 @@ class SaveSelectPanelTest {
 
         assertFalse(SaveSelectPanel.canScrollUp(0, 0));
         assertFalse(SaveSelectPanel.canScrollDown(0, 0));
+    }
+
+    @Test
+    void worldGenConfigResolveClampsFixedAndBoundsRandomizedValues() {
+        GeneratedMapPreviewDialog.WorldGenConfig def = GeneratedMapPreviewDialog.WorldGenConfig.defaultConfig();
+        assertEquals(64, def.worldHeight());
+
+        GeneratedMapPreviewDialog.WorldGenConfig clamped = GeneratedMapPreviewDialog.WorldGenConfig.clamped(
+                new GeneratedMapPreviewDialog.WorldGenConfig(32, 99, -5, 80, -3, 25));
+        assertEquals(32, clamped.worldHeight());
+        assertEquals(10, clamped.continents());
+        assertEquals(-1, clamped.islands());
+        assertEquals(60, clamped.landSharePct());
+        assertEquals(0, clamped.iceCapPct());
+        assertEquals(16, clamped.plates());
+
+        for (int i = 0; i < 20; i++) {
+            GeneratedMapPreviewDialog.WorldGenConfig randomized = GeneratedMapPreviewDialog.WorldGenConfig.randomize(64);
+            assertEquals(64, randomized.worldHeight());
+            assertTrue(randomized.continents() >= 1 && randomized.continents() <= 10);
+            assertTrue(randomized.islands() >= 0 && randomized.islands() <= 50);
+            assertTrue(randomized.landSharePct() >= 10 && randomized.landSharePct() <= 60);
+            assertTrue(randomized.iceCapPct() >= 0 && randomized.iceCapPct() <= 50);
+            assertTrue(randomized.plates() >= 2 && randomized.plates() <= 16);
+        }
+
+        World preview = GeneratedMapPreviewDialog.WorldGenConfig.generatePreviewWorld(
+                new GeneratedMapPreviewDialog.WorldGenConfig(32, 2, 4, 30, 0, 4),
+                "PreviewSample");
+        assertEquals(64, preview.getWorldWidth());
+        assertEquals(32, preview.getWorldHeight());
+        assertEquals(64 * 32, preview.getHexes().size());
+        assertTrue(preview.getDynastys().isEmpty());
     }
 }

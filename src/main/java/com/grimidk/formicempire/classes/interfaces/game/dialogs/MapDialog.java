@@ -2904,7 +2904,12 @@ public class MapDialog extends ZeroDialog {
         private final Map<Long, Image> scaledBiomeIconCache = new HashMap<>();
         private final Map<Long, Image> scaledRankIconCache = new HashMap<>();
         private final Map<Integer, Image> scaledCapitalIconCache = new HashMap<>();
-        private final Map<Integer, HexGridMesh> meshStepCache = new HashMap<>();
+        private final Map<Integer, HexGridMesh> meshStepCache = new LinkedHashMap<Integer, HexGridMesh>(4, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Integer, HexGridMesh> eldest) {
+                return size() > 3;
+            }
+        };
         private final Map<Integer, BakedStepCacheEntry> bakedStepCache = new LinkedHashMap<Integer, BakedStepCacheEntry>(16, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<Integer, BakedStepCacheEntry> eldest) {
@@ -3849,11 +3854,11 @@ public class MapDialog extends ZeroDialog {
                     }
                     if (showBiomeIcons || showColonyRanks || showCapitals) {
                         Rectangle localClip = sg.getClipBounds();
-                        for (HexGridMesh.Face face : mesh.faces()) {
-                            if (isHexDiscovered(face.hex) && (localClip == null || face.intersects(localClip))) {
+                        mesh.forEachFaceInClip(localClip, face -> {
+                            if (isHexDiscovered(face.hex)) {
                                 drawHexIcons(sg, face);
                             }
-                        }
+                        });
                     }
                     if (world.getWorldWidth() > 0) {
                         double topY = -(world.getWorldHeight() * 1.5 * hexSize) / 2.0 - 0.75 * hexSize;

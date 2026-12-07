@@ -761,6 +761,8 @@ public class SaveManager {
                 sh.hydrology = h.getHydrology();
                 sh.island = h.isIsland();
                 sh.plateId = h.getPlateId();
+                sh.faultType = h.getFaultType() != null ? h.getFaultType().name() : null;
+                sh.faultIntensity = h.getFaultIntensity();
                 sh.disasterTypeId = h.getDisasterType() != null ? h.getDisasterType().getId() : 0;
                 sh.disasterAgeHours = h.getDisasterAgeHours();
                 hexList.add(sh);
@@ -1013,6 +1015,7 @@ public class SaveManager {
             writeJsonLine(w, "skipTutorials", engine.isSkipTutorials(), false);
             writeJsonLine(w, "cheatRevealGlossary", engine.isCheatRevealGlossary(), false);
             writeJsonLine(w, "fuzzParasiteAnts", engine.isFuzzParasiteAnts(), false);
+            writeJsonLine(w, "autoSaveGeneratedMaps", engine.isAutoSaveGeneratedMaps(), false);
             writeJsonLine(w, "showAuditMenu", engine.isShowAuditMenu(), false);
             writeJsonLine(w, "showFpsCounter", engine.isShowFpsCounter(), false);
             writeJsonLine(w, "overworldAutoRecenter", engine.isOverworldAutoRecenter(), false);
@@ -1173,6 +1176,8 @@ public class SaveManager {
             engine.setCheatRevealGlossary(Boolean.parseBoolean(m.getOrDefault("cheatRevealGlossary", "false")));
             engine.setFuzzParasiteAnts(Boolean.parseBoolean(m.getOrDefault("fuzzParasiteAnts",
                     m.getOrDefault("fuzzParasites", String.valueOf(engine.isFuzzParasiteAnts())))));
+            engine.setAutoSaveGeneratedMaps(Boolean.parseBoolean(m.getOrDefault("autoSaveGeneratedMaps",
+                    String.valueOf(engine.isAutoSaveGeneratedMaps()))));
             engine.setShowAuditMenu(Boolean.parseBoolean(m.getOrDefault("showAuditMenu",
                     String.valueOf(engine.isShowAuditMenu()))));
             engine.setShowFpsCounter(Boolean.parseBoolean(m.getOrDefault("showFpsCounter",

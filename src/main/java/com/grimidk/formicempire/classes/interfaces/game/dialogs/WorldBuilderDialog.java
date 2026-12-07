@@ -333,6 +333,8 @@ public class WorldBuilderDialog extends JDialog {
 
     private final MainFrame mainFrame;
     private final Engine engine;
+    private final boolean newGameMode;
+    private SavedMapData completedMapData;
 
     private World world;
     private String mapName = LanguageStrings.get(LanguageStrings.WORLD_BUILDER_DEFAULT_NAME);
@@ -394,13 +396,25 @@ public class WorldBuilderDialog extends JDialog {
     private final JLabel statusMessageLabel = new JLabel(" ");
 
     public WorldBuilderDialog(MainFrame owner, Engine engine) {
-        this(owner, engine, null);
+        this(owner, engine, null, null, false);
     }
 
     public WorldBuilderDialog(MainFrame owner, Engine engine, SavedMapData initialMapData) {
+        this(owner, engine, initialMapData, null, false);
+    }
+
+    public WorldBuilderDialog(MainFrame owner, Engine engine, String initialMapName, boolean newGameMode) {
+        this(owner, engine, null, initialMapName, newGameMode);
+    }
+
+    private WorldBuilderDialog(MainFrame owner, Engine engine, SavedMapData initialMapData, String initialMapName, boolean newGameMode) {
         super(owner, LanguageStrings.get(LanguageStrings.UI_WORLD_BUILDER), true);
         this.mainFrame = owner;
         this.engine = engine;
+        this.newGameMode = newGameMode;
+        if (initialMapName != null && !initialMapName.trim().isEmpty()) {
+            this.mapName = initialMapName.trim();
+        }
 
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
@@ -722,10 +736,9 @@ public class WorldBuilderDialog extends JDialog {
         c.fill = GridBagConstraints.NONE;
         JPanel presetsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         presetsRow.setOpaque(false);
-        addPresetButton(presetsRow, LanguageStrings.get(LanguageStrings.WORLD_BUILDER_PRESET_TINY), 16);
-        addPresetButton(presetsRow, LanguageStrings.get(LanguageStrings.WORLD_BUILDER_PRESET_SMALL), 32);
-        addPresetButton(presetsRow, LanguageStrings.get(LanguageStrings.WORLD_BUILDER_PRESET_MEDIUM), 48);
-        addPresetButton(presetsRow, LanguageStrings.get(LanguageStrings.WORLD_BUILDER_PRESET_LARGE), 64);
+        for (GameConstants.WorldSizePreset preset : GameConstants.getWorldSizePresets()) {
+            addPresetButton(presetsRow, preset.getLabel(), preset.height());
+        }
         setupPanel.add(presetsRow, c);
 
         c.gridx = 0;
@@ -770,8 +783,8 @@ public class WorldBuilderDialog extends JDialog {
     }
 
     private void updateDimensionsPreview() {
-        int h = parseBoundedInt(heightField.getText(), GameNumbers.WORLD_RECT_HEIGHT, 6, 128);
-        int w = 2 * h;
+        int h = parseBoundedInt(heightField.getText(), GameNumbers.WORLD_RECT_HEIGHT, GameNumbers.WORLD_MIN_HEIGHT, GameNumbers.WORLD_MAX_HEIGHT);
+        int w = GameNumbers.worldWidthForHeight(h);
         dimensionsDisplay.setText(LanguageStrings.format(
                 LanguageStrings.WORLD_BUILDER_DIMENSIONS_FMT,
                 w, h, AssetStyles.formatNumber(w * h)));
@@ -800,8 +813,8 @@ public class WorldBuilderDialog extends JDialog {
     }
 
     private void applyGridSetup() {
-        int h = parseBoundedInt(heightField.getText(), GameNumbers.WORLD_RECT_HEIGHT, 6, 128);
-        int w = 2 * h;
+        int h = parseBoundedInt(heightField.getText(), GameNumbers.WORLD_RECT_HEIGHT, GameNumbers.WORLD_MIN_HEIGHT, GameNumbers.WORLD_MAX_HEIGHT);
+        int w = GameNumbers.worldWidthForHeight(h);
         int icePct = parseBoundedInt(iceCapMarginField.getText(), 18, 0, 50);
         boolean caps = icePct > 0;
         double capMargin = caps ? (1.0 - (icePct / 100.0)) : 1.0;
@@ -1748,6 +1761,7 @@ public class WorldBuilderDialog extends JDialog {
         if (name.isEmpty()) {
             name = mapName;
         }
+        this.mapName = name;
         try {
             File savedFile = SavedMapService.saveMap(world, name, currentStage);
             statusMessageLabel.setText(LanguageStrings.format(
@@ -1768,10 +1782,21 @@ public class WorldBuilderDialog extends JDialog {
         }
     }
 
+    public SavedMapData getCompletedMapData() {
+        return completedMapData;
+    }
+
     private void playCurrentWorld() {
-        saveCurrentWorld(false);
+        if (!saveCurrentWorld(false)) {
+            return;
+        }
         try {
             SavedMapData data = SavedMapService.createSavedMapData(world, mapName, currentStage);
+            if (newGameMode) {
+                this.completedMapData = data;
+                dispose();
+                return;
+            }
             Savefile save = new Savefile(1, mapName);
             int playerTitleId = GameConstants.DYNASTY_TITLE_DYNASTY.getId();
             for (Dynasty d : world.getDynastys()) {
@@ -2247,6 +2272,8 @@ public class WorldBuilderDialog extends JDialog {
         private final Icon overviewIcon = UiResourceLoader.loadDialogIcon(getClass(), "/icons/tools/MinimapOverview.png", 12);
         private HexGridMesh cachedMesh;
         private int cachedMeshHexCount = -1;
+        private int cachedMeshWorldWidth = -1;
+        private double activeBakeHexSize = BASE_BAKE_HEX_SIZE;
         private BufferedImage cachedMapImage;
         private int cachedMapMinX;
         private int cachedMapMinY;
@@ -2414,11 +2441,15 @@ public class WorldBuilderDialog extends JDialog {
         private HexGridMesh ensureMesh() {
             List<Hex> hexes = world.getHexes();
             int count = hexes != null ? hexes.size() : 0;
-            if (cachedMesh != null && cachedMeshHexCount == count) {
+            int worldWidth = world.getWorldWidth();
+            double targetBakeSize = (worldWidth > 160) ? 9.0 : BASE_BAKE_HEX_SIZE;
+            if (cachedMesh != null && cachedMeshHexCount == count && cachedMeshWorldWidth == worldWidth) {
                 return cachedMesh;
             }
-            cachedMesh = HexGridMesh.build(hexes, 0.0, 0.0, BASE_BAKE_HEX_SIZE, world::getHexAt);
+            activeBakeHexSize = targetBakeSize;
+            cachedMesh = HexGridMesh.build(hexes, 0.0, 0.0, activeBakeHexSize, world::getHexAt);
             cachedMeshHexCount = count;
+            cachedMeshWorldWidth = worldWidth;
             cachedMapImage = null;
             return cachedMesh;
         }
@@ -2461,7 +2492,7 @@ public class WorldBuilderDialog extends JDialog {
                     face.toPolygon(),
                     (int) Math.round(face.centerX),
                     (int) Math.round(face.centerY),
-                    BASE_BAKE_HEX_SIZE);
+                    activeBakeHexSize);
         }
 
         private void paintHexShape(Graphics2D g2d, Hex h, Polygon poly, int cx, int cy, double renderHexSize) {
@@ -2592,7 +2623,7 @@ public class WorldBuilderDialog extends JDialog {
             ensureBakedMapImage(mesh);
 
             if (cachedMapImage != null && hexSize <= 18.0) {
-                double scale = hexSize / BASE_BAKE_HEX_SIZE;
+                double scale = hexSize / activeBakeHexSize;
                 g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
                 g2d.drawImage(
                         cachedMapImage,
@@ -2609,14 +2640,20 @@ public class WorldBuilderDialog extends JDialog {
                 double maxVisX = -originX + getWidth() + hexSize * 2.0;
                 double minVisY = -originY - hexSize * 2.0;
                 double maxVisY = -originY + getHeight() + hexSize * 2.0;
+                int minVisR = (int) Math.floor(minVisY / (1.5 * hexSize)) - 1;
+                int maxVisR = (int) Math.ceil(maxVisY / (1.5 * hexSize)) + 1;
                 for (Hex h : world.getHexes()) {
                     if (h == null) continue;
-                    double cx = HexMapGeometry.flatTopCenterX(h.getQ(), h.getR(), hexSize);
-                    double cy = HexMapGeometry.flatTopCenterY(h.getQ(), h.getR(), hexSize);
-                    if (cx < minVisX || cx > maxVisX || cy < minVisY || cy > maxVisY) {
+                    int r = h.getR();
+                    if (r < minVisR || r > maxVisR) {
                         continue;
                     }
-                    Polygon poly = HexMapGeometry.flatTopPolygon(h.getQ(), h.getR(), 0.0, 0.0, hexSize);
+                    double cx = HexMapGeometry.flatTopCenterX(h.getQ(), r, hexSize);
+                    if (cx < minVisX || cx > maxVisX) {
+                        continue;
+                    }
+                    double cy = HexMapGeometry.flatTopCenterY(h.getQ(), r, hexSize);
+                    Polygon poly = HexMapGeometry.flatTopPolygon(h.getQ(), r, 0.0, 0.0, hexSize);
                     paintHexShape(hg, h, poly, (int) Math.round(cx), (int) Math.round(cy), hexSize);
                 }
                 hg.dispose();
@@ -2626,7 +2663,7 @@ public class WorldBuilderDialog extends JDialog {
             og.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             og.translate(originX, originY);
             if (mesh != null) {
-                double scale = hexSize / BASE_BAKE_HEX_SIZE;
+                double scale = hexSize / activeBakeHexSize;
                 Graphics2D rg = (Graphics2D) og.create();
                 rg.scale(scale, scale);
                 mesh.paintRivers(rg);
