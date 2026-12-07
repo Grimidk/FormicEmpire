@@ -2,6 +2,7 @@ package com.grimidk.formicempire.classes.entities.services.colony;
 
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
@@ -15,6 +16,7 @@ import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
+import com.grimidk.formicempire.classes.constants.critter.ant.AntModProfile;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
 import com.grimidk.formicempire.classes.constants.world.Temperature;
 
@@ -84,6 +86,9 @@ public class ColonyPopulationService {
     }
 
     public void runPrincessRoleAssignment(Colony colony, Engine engine) {
+        if (colony == null || colony.isPopulationSummarized()) {
+            return;
+        }
         assignRolesForType(colony, colony.getPrincesses(), GameConstants.CLASS_PRINCESS, engine);
     }
 
@@ -249,13 +254,143 @@ public class ColonyPopulationService {
             applyAutomatedHatchRates(colony);
         }
 
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int growthTime = colony.getStatsService().getGrowthTime(colony);
+            int readyPupae = summary.extractBroodReadyToEvolve(GameConstants.CLASS_PUPA, growthTime);
+            if (readyPupae > 0) {
+                hatchSummarizedPupae(colony, summary, readyPupae);
+            }
+            int readyLarvae = summary.extractBroodReadyToEvolve(GameConstants.CLASS_LARVA, growthTime);
+            if (readyLarvae > 0) {
+                summary.addAnts(GameConstants.CLASS_PUPA, readyLarvae, 0, AntModProfile.STANDARD_CODE);
+            }
+            int readyEggs = summary.extractBroodReadyToEvolve(GameConstants.CLASS_EGG, growthTime);
+            if (readyEggs > 0) {
+                summary.addAnts(GameConstants.CLASS_LARVA, readyEggs, 0, AntModProfile.STANDARD_CODE);
+            }
+            return;
+        }
+
         hatchPupae(colony);
         evolveAnts(colony, colony.getLarvae(), colony.getPupae(), GameConstants.CLASS_PUPA);
         evolveAnts(colony, colony.getEggs(), colony.getLarvae(), GameConstants.CLASS_LARVA);
     }
 
+    private void hatchSummarizedPupae(Colony colony, ColonyPopulationSummary summary, int count) {
+        if (count <= 32) {
+            Map<AntClass, Integer> hatchedCounts = new HashMap<>(8);
+            for (int i = 0; i < count; i++) {
+                hatchedCounts.merge(determineHatchType(colony), 1, Integer::sum);
+            }
+            for (Map.Entry<AntClass, Integer> entry : hatchedCounts.entrySet()) {
+                AntClass newType = entry.getKey();
+                int c = entry.getValue();
+                Map<Integer, Integer> modCounts = AntModService.rollProfileCounts(colony, newType, c);
+                summary.addAntsWithModCounts(newType, c, 0, modCounts);
+            }
+            return;
+        }
+        boolean hasSoldier = colony.hasUpgrade(GameUnlocks.TYPE_SOLDIER);
+        boolean hasMajor = colony.hasUpgrade(GameUnlocks.TYPE_MAJOR);
+        boolean hasPrincess = colony.hasUpgrade(GameUnlocks.TYPE_PRINCESS);
+
+        double sPct = hasSoldier ? Math.max(0.0, colony.getHatchRateSoldier()) : 0.0;
+        double mPct = hasMajor ? Math.max(0.0, colony.getHatchRateMajor()) : 0.0;
+        double dPct = hasPrincess ? Math.max(0.0, colony.getHatchRateDrone()) : 0.0;
+        double pPct = hasPrincess ? Math.max(0.0, colony.getHatchRatePrincess()) : 0.0;
+        double wPct = Math.max(0.0, 100.0 - Math.min(100.0, sPct + mPct + dPct + pPct));
+        double sumPct = wPct + sPct + mPct + dPct + pPct;
+        if (sumPct <= 0.0) {
+            wPct = 100.0;
+            sumPct = 100.0;
+        }
+        AntClass[] targets = {
+            GameConstants.CLASS_WORKER,
+            GameConstants.CLASS_SOLDIER,
+            GameConstants.CLASS_MAJOR,
+            GameConstants.CLASS_DRONE,
+            GameConstants.CLASS_PRINCESS
+        };
+        double[] pcts = {wPct, sPct, mPct, dPct, pPct};
+        int[] counts = new int[targets.length];
+        double[] frac = new double[targets.length];
+        int assigned = 0;
+        for (int i = 0; i < targets.length; i++) {
+            if (pcts[i] <= 0.0) {
+                continue;
+            }
+            double exact = count * (pcts[i] / sumPct);
+            int floor = (int) exact;
+            counts[i] = floor;
+            frac[i] = exact - floor;
+            assigned += floor;
+        }
+        int rem = count - assigned;
+        while (rem > 0) {
+            int best = 0;
+            double bestFrac = -1.0;
+            for (int i = 0; i < targets.length; i++) {
+                if (pcts[i] > 0.0 && frac[i] > bestFrac) {
+                    bestFrac = frac[i];
+                    best = i;
+                }
+            }
+            counts[best]++;
+            frac[best] = -1.0;
+            rem--;
+        }
+        for (int i = 0; i < targets.length; i++) {
+            if (counts[i] <= 0) {
+                continue;
+            }
+            Map<Integer, Integer> modCounts = AntModService.rollProfileCounts(colony, targets[i], counts[i]);
+            summary.addAntsWithModCounts(targets[i], counts[i], 0, modCounts);
+        }
+    }
+
     public void runAging(Colony colony){
-        if (colony == null || colony.getAntGroups() == null) {
+        if (colony == null) {
+            return;
+        }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int agedDeaths = 0;
+            boolean queenDied = false;
+            boolean princessDied = false;
+            for (int i = 0; i < 9; i++) {
+                AntClass antClass = ColonyPopulationSummary.classAt(i);
+                if (summary.getCount(antClass) <= 0) {
+                    continue;
+                }
+                boolean isAdult = GameConstants.isAdultClass(antClass);
+                boolean isQueen = antClass == GameConstants.CLASS_QUEEN;
+                int lifespan = isAdult ? colony.getStatsService().getAntLifespan(colony, antClass) : Integer.MAX_VALUE;
+                int died = summary.ageAndCullClass(antClass, isAdult, isQueen, lifespan);
+                if (died > 0) {
+                    agedDeaths += died;
+                    if (isQueen) {
+                        queenDied = true;
+                    } else if (antClass == GameConstants.CLASS_PRINCESS) {
+                        princessDied = true;
+                    }
+                }
+            }
+            if (agedDeaths > 0) {
+                colony.recordSummarizedDeaths(agedDeaths, DeathCause.OLD_AGE, queenDied, princessDied, true);
+                if (colony.isPlayerLoggingTarget()) {
+                    String msg = ColonyLogPrefixes.DEATH + " "
+                            + LanguageStrings.format(LanguageStrings.LOG_DEATH_OLD_AGE_FMT, agedDeaths);
+                    if (agedDeaths >= 50) {
+                        colony.logEvent(msg);
+                    } else {
+                        colony.logHistoryOnly(msg);
+                    }
+                }
+            }
+            return;
+        }
+        if (colony.getAntGroups() == null) {
             return;
         }
         List<Ant> antsToKill = new ArrayList<>();
@@ -573,7 +708,7 @@ public class ColonyPopulationService {
     }
     
     public void runContamination(Colony colony) { 
-        int deadBodyCount = colony.getDeadAnts().size();
+        int deadBodyCount = colony.getDeadAntCount();
         int baseDeaths = 0;
         String contaminationLevel = "";
 
@@ -596,6 +731,55 @@ public class ColonyPopulationService {
         
         if (finalDeaths <= 0) {
             colony.setLastLoggedContaminationLevel(null);
+            return;
+        }
+
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            List<AntClass> killableTypes = Arrays.asList(
+                    GameConstants.CLASS_WORKER, GameConstants.CLASS_SOLDIER, GameConstants.CLASS_MAJOR);
+            int remaining = finalDeaths;
+            int killedTotal = 0;
+            for (AntClass type : killableTypes) {
+                if (remaining <= 0) {
+                    break;
+                }
+                int available = summary.getCount(type);
+                if (available <= 0) {
+                    continue;
+                }
+                int toKill;
+                if (available >= remaining * 12) {
+                    toKill = remaining;
+                } else {
+                    toKill = 0;
+                    for (int i = 0; i < available && toKill < remaining; i++) {
+                        if (GameRandom.nextFloat() < 0.1f) {
+                            toKill++;
+                        }
+                    }
+                }
+                if (toKill > 0) {
+                    int actuallyKilled = summary.removeFromClass(type, toKill);
+                    killedTotal += actuallyKilled;
+                    remaining -= actuallyKilled;
+                }
+            }
+            if (killedTotal > 0) {
+                colony.recordSummarizedDeaths(killedTotal, DeathCause.CONTAMINATION, false, false, true);
+                if (colony.isPlayerLoggingTarget()
+                        && !contaminationLevel.equals(colony.getLastLoggedContaminationLevel())) {
+                    colony.setLastLoggedContaminationLevel(contaminationLevel);
+                    String levelLabel = switch (contaminationLevel) {
+                        case "Small" -> LanguageStrings.get(LanguageStrings.LOG_CONTAM_LEVEL_SMALL);
+                        case "Medium" -> LanguageStrings.get(LanguageStrings.LOG_CONTAM_LEVEL_MEDIUM);
+                        case "Massive" -> LanguageStrings.get(LanguageStrings.LOG_CONTAM_LEVEL_MASSIVE);
+                        default -> contaminationLevel;
+                    };
+                    colony.logEvent(ColonyLogPrefixes.INFO + " "
+                        + LanguageStrings.format(LanguageStrings.LOG_CONTAMINATION_LEVEL_FMT, levelLabel));
+                }
+            }
             return;
         }
 

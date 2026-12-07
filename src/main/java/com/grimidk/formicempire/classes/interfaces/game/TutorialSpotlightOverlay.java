@@ -702,6 +702,9 @@ public class TutorialSpotlightOverlay extends JComponent {
                 return false;
             }
             Window overlayWindow = SwingUtilities.getWindowAncestor(this);
+            if (overlayWindow != null && !isShowing()) {
+                return false;
+            }
             Component source = e.getComponent();
             Window sourceWindow = source != null ? SwingUtilities.getWindowAncestor(source) : null;
             if (overlayWindow != null && sourceWindow != null && sourceWindow != overlayWindow) {

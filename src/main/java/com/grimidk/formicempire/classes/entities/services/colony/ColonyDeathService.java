@@ -31,11 +31,18 @@ public class ColonyDeathService {
     }
 
     public void recordDeath(String cause, Colony colony) {
+        recordDeaths(cause, 1, colony);
+    }
+
+    public void recordDeaths(String cause, int count, Colony colony) {
+        if (count <= 0) {
+            return;
+        }
         String key = DeathCause.normalize(cause);
-        deathCauses.merge(key, 1, Integer::sum);
+        deathCauses.merge(key, count, Integer::sum);
 
         if (colony != null && colony.getDynasty() != null) {
-            colony.getDynasty().recordDeath(key);
+            colony.getDynasty().recordDeaths(key, count);
         }
     }
 

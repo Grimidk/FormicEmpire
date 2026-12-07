@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -106,5 +107,50 @@ class WorldWeatherServiceTest {
         assertDoesNotThrow(() -> WorldWeatherService.tickWeatherDrift(null));
         World world = new World();
         assertDoesNotThrow(() -> WorldWeatherService.tickWeatherDrift(world));
+    }
+
+    @Test
+    void activeWeatherTrackingResetsStaleHexesTracksDriftAndInvalidatesOnSetHexes() {
+        World world = new World();
+        ArrayList<Hex> hexes = new ArrayList<>();
+        for (int q = 0; q < 6; q++) {
+            for (int r = 0; r < 6; r++) {
+                Hex hex = new Hex();
+                hex.setQ(q);
+                hex.setR(r);
+                hex.setBiome(GameConstants.BIOME_PLAINS);
+                hex.setLocalWeather(GameConstants.WEATHER_CLEAR);
+                hexes.add(hex);
+            }
+        }
+        for (int i = 0; i < hexes.size() - 1; i++) {
+            hexes.get(i).setNorthEast(hexes.get(i + 1));
+        }
+        world.setHexes(hexes);
+
+        Hex stale = hexes.get(0);
+        stale.setLocalWeather(GameConstants.WEATHER_THUNDER);
+        WorldWeatherService.tickWeatherDrift(world);
+        assertNotNull(world.getActiveWeatherHexes());
+        for (int i = 0; i < 40; i++) {
+            WorldWeatherService.tickWeatherDrift(world);
+        }
+        assertNotNull(world.getActiveWeatherHexes());
+
+        WorldWeatherService.applyCoherentWeatherPatches(world);
+        Set<Hex> firstActive = world.getActiveWeatherHexes();
+        assertNotNull(firstActive);
+
+        WorldWeatherService.applyCoherentWeatherPatches(world);
+        Set<Hex> secondActive = world.getActiveWeatherHexes();
+        assertNotNull(secondActive);
+        for (Hex h : firstActive) {
+            if (!secondActive.contains(h)) {
+                assertEquals(GameConstants.WEATHER_CLEAR, h.getLocalWeather());
+            }
+        }
+
+        world.setHexes(hexes);
+        assertNull(world.getActiveWeatherHexes());
     }
 }

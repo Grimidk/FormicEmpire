@@ -10,6 +10,7 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.MultiMapGalleryDialog;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.ZeroDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 
 import javax.swing.*;
@@ -82,6 +83,7 @@ public class SettingsPanel extends JPanel {
     // --- Video Tab ---
     private JComboBox<String> sizeCombo;
     private JCheckBox fullScreenCheck;
+    private JCheckBox borderlessCheck;
     private JCheckBox daylightColorOverlayCheck;
     private JCheckBox weatherColorOverlayCheck;
     private JCheckBox darkModeCheck;
@@ -94,7 +96,7 @@ public class SettingsPanel extends JPanel {
     
     private JLabel langLabel, autoLabel, arachLabel, pauseFocusLabel, confirmQuitLabel, escapeKeyGameActionsLabel, tooltipsLabel, disablePopupsLabel, skipTutorialsLabel, overworldAutoRecenterLabel, fuzzParasiteAntsLabel, autoSaveGeneratedMapsLabel;
     private JLabel sandboxNoteLabel, turboLabel, showAuditMenuLabel, showFpsCounterLabel, freeAbilitiesLabel, infiniteResearchLabel, instantBuildingsLabel, assimilateAllLabel, allowNonOmniAssimilationLabel, mapEditorEnabledLabel, easyConqueringLabel, instantIntegrationLabel, cheatFogOfWarLabel, cheatRandomDisasterLabel, cheatRandomWarLabel, cheatRandomWeatherLabel, cheatRevealGlossaryLabel, animateWorldGenLabel;
-    private JLabel sizeLabel, fsLabel, daylightColorOverlayLabel, weatherColorOverlayLabel, darkModeLabel, frameRateLabel;
+    private JLabel sizeLabel, fsLabel, borderlessLabel, daylightColorOverlayLabel, weatherColorOverlayLabel, darkModeLabel, frameRateLabel;
     private JLabel masterLabel, musicLabel, sfxLabel;
     private JLabel defaultRoleWorkerLabel, defaultRoleSoldierLabel, defaultRoleMajorLabel, defaultRolePrincessLabel, defaultRoleQueenLabel;
     private JComboBox<AntRole> defaultRoleWorkerCombo, defaultRoleSoldierCombo, defaultRoleMajorCombo, defaultRolePrincessCombo, defaultRoleQueenCombo;
@@ -110,6 +112,7 @@ public class SettingsPanel extends JPanel {
     private JButton resetCheatsButton;
     private JButton resetMapButton;
     private boolean loadedFullScreen;
+    private boolean loadedBorderless;
     private String loadedScreenSize;
 
     private static class AutosaveOption {
@@ -195,9 +198,9 @@ public class SettingsPanel extends JPanel {
         styleButton(backButton);
         backButton.addActionListener(e -> {
             if (isInDialog) {
-                Window window = SwingUtilities.getWindowAncestor(this);
-                if (window instanceof JDialog) {
-                    window.dispose();
+                InWindowDialog host = InWindowDialog.findAncestor(this);
+                if (host != null) {
+                    host.dispose();
                 }
             } else {
                 this.frame.showCard(this.frame.getMenuReturnCard());
@@ -918,6 +921,7 @@ public class SettingsPanel extends JPanel {
             sizeCombo.setSelectedIndex(0);
         }
         fullScreenCheck.setSelected(true);
+        borderlessCheck.setSelected(true);
         daylightColorOverlayCheck.setSelected(true);
         weatherColorOverlayCheck.setSelected(true);
         darkModeCheck.setSelected(true);
@@ -1030,8 +1034,17 @@ public class SettingsPanel extends JPanel {
         styleCheckBox(fullScreenCheck);
         c.gridx = 1; panel.add(fullScreenCheck, c);
 
-        // Daylight color overlay
         c.gridy = 2; c.gridx = 0;
+        borderlessLabel = new JLabel();
+        borderlessLabel.setFont(AssetStyles.FONT_NORMAL);
+        borderlessLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(borderlessLabel, c);
+
+        borderlessCheck = new JCheckBox();
+        styleCheckBox(borderlessCheck);
+        c.gridx = 1; panel.add(borderlessCheck, c);
+
+        c.gridy = 3; c.gridx = 0;
         daylightColorOverlayLabel = new JLabel();
         daylightColorOverlayLabel.setFont(AssetStyles.FONT_NORMAL);
         daylightColorOverlayLabel.setForeground(AssetStyles.FONT_COLOR);
@@ -1041,8 +1054,7 @@ public class SettingsPanel extends JPanel {
         styleCheckBox(daylightColorOverlayCheck);
         c.gridx = 1; panel.add(daylightColorOverlayCheck, c);
 
-        // Weather color overlay
-        c.gridy = 3; c.gridx = 0;
+        c.gridy = 4; c.gridx = 0;
         weatherColorOverlayLabel = new JLabel();
         weatherColorOverlayLabel.setFont(AssetStyles.FONT_NORMAL);
         weatherColorOverlayLabel.setForeground(AssetStyles.FONT_COLOR);
@@ -1052,8 +1064,7 @@ public class SettingsPanel extends JPanel {
         styleCheckBox(weatherColorOverlayCheck);
         c.gridx = 1; panel.add(weatherColorOverlayCheck, c);
 
-        // Dark mode
-        c.gridy = 4; c.gridx = 0;
+        c.gridy = 5; c.gridx = 0;
         c.gridwidth = 1;
         c.anchor = GridBagConstraints.WEST;
         c.insets = new Insets(10, 15, 10, 15);
@@ -1066,7 +1077,7 @@ public class SettingsPanel extends JPanel {
         styleCheckBox(darkModeCheck);
         c.gridx = 1; panel.add(darkModeCheck, c);
 
-        c.gridy = 5; c.gridx = 0;
+        c.gridy = 6; c.gridx = 0;
         frameRateLabel = new JLabel();
         frameRateLabel.setFont(AssetStyles.FONT_NORMAL);
         frameRateLabel.setForeground(AssetStyles.FONT_COLOR);
@@ -1076,7 +1087,7 @@ public class SettingsPanel extends JPanel {
         styleComboBox(frameRateCombo);
         c.gridx = 1; panel.add(frameRateCombo, c);
 
-        c.gridy = 6;
+        c.gridy = 7;
         c.gridx = 0;
         c.gridwidth = 2;
         c.anchor = GridBagConstraints.EAST;
@@ -1213,6 +1224,7 @@ public class SettingsPanel extends JPanel {
         
         sizeLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_SCREEN_SIZE));
         fsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_FULLSCREEN));
+        borderlessLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_BORDERLESS));
         daylightColorOverlayLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_DAYLIGHT_COLOR_OVERLAY));
         weatherColorOverlayLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_WEATHER_COLOR_OVERLAY));
         darkModeLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_DARK_MODE));
@@ -1309,6 +1321,7 @@ public class SettingsPanel extends JPanel {
         setSettingTooltip(allowNonOmniAssimilationLabel, allowNonOmniAssimilationCheck, LanguageStrings.SETTINGS_ALLOW_NON_OMNI_ASSIMILATION_TT);
         setSettingTooltip(sizeLabel, sizeCombo, LanguageStrings.SETTINGS_SCREEN_SIZE_TT);
         setSettingTooltip(fsLabel, fullScreenCheck, LanguageStrings.SETTINGS_FULLSCREEN_TT);
+        setSettingTooltip(borderlessLabel, borderlessCheck, LanguageStrings.SETTINGS_BORDERLESS_TT);
         setSettingTooltip(daylightColorOverlayLabel, daylightColorOverlayCheck, LanguageStrings.SETTINGS_DAYLIGHT_COLOR_OVERLAY_TT);
         setSettingTooltip(weatherColorOverlayLabel, weatherColorOverlayCheck, LanguageStrings.SETTINGS_WEATHER_COLOR_OVERLAY_TT);
         setSettingTooltip(darkModeLabel, darkModeCheck, LanguageStrings.SETTINGS_DARK_MODE_TT);
@@ -1376,6 +1389,7 @@ public class SettingsPanel extends JPanel {
         
         refreshScreenSizeCombo(engine.getScreenSize());
         fullScreenCheck.setSelected(engine.isFullScreen());
+        borderlessCheck.setSelected(engine.isBorderless());
         daylightColorOverlayCheck.setSelected(engine.isDaylightColorOverlayEnabled());
         weatherColorOverlayCheck.setSelected(engine.isWeatherColorOverlayEnabled());
         darkModeCheck.setSelected(engine.isDarkMode());
@@ -1388,6 +1402,7 @@ public class SettingsPanel extends JPanel {
         loadDefaultRoleCombos();
 
         loadedFullScreen = engine.isFullScreen();
+        loadedBorderless = engine.isBorderless();
         loadedScreenSize = engine.getScreenSize();
     }
 
@@ -1438,6 +1453,9 @@ public class SettingsPanel extends JPanel {
 
     private boolean windowChromeChanged() {
         if (fullScreenCheck.isSelected() != loadedFullScreen) {
+            return true;
+        }
+        if (borderlessCheck.isSelected() != loadedBorderless) {
             return true;
         }
         if (!fullScreenCheck.isSelected()) {
@@ -1565,6 +1583,7 @@ public class SettingsPanel extends JPanel {
         
         engine.setScreenSize(resolveSelectedScreenSize());
         engine.setFullScreen(fullScreenCheck.isSelected());
+        engine.setBorderless(borderlessCheck.isSelected());
         engine.setDaylightColorOverlayEnabled(daylightColorOverlayCheck.isSelected());
         engine.setWeatherColorOverlayEnabled(weatherColorOverlayCheck.isSelected());
         engine.setDarkMode(darkModeCheck.isSelected());
@@ -1589,9 +1608,9 @@ public class SettingsPanel extends JPanel {
         if (inDialog) {
             frame.applyRuntimeSettings();
             if (chromeChanged) {
-                Window window = SwingUtilities.getWindowAncestor(this);
-                if (window != null) {
-                    window.dispose();
+                InWindowDialog host = InWindowDialog.findAncestor(this);
+                if (host != null) {
+                    host.dispose();
                 }
                 SwingUtilities.invokeLater(() -> {
                     frame.applyEngineSettings();
@@ -1599,6 +1618,7 @@ public class SettingsPanel extends JPanel {
                         frame.getGamePanel().applyOverworldRecenterSetting();
                     }
                     loadedFullScreen = engine.isFullScreen();
+                    loadedBorderless = engine.isBorderless();
                     loadedScreenSize = engine.getScreenSize();
                     showSavedMessage();
                 });
@@ -1614,6 +1634,7 @@ public class SettingsPanel extends JPanel {
         }
 
         loadedFullScreen = engine.isFullScreen();
+        loadedBorderless = engine.isBorderless();
         loadedScreenSize = engine.getScreenSize();
         showSavedMessage();
     }

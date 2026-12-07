@@ -4,6 +4,7 @@ import com.grimidk.formicempire.classes.constants.dynasty.IntelFact;
 import com.grimidk.formicempire.classes.constants.misc.ResourceType;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
@@ -441,6 +442,21 @@ public class DynastyIntelligenceService {
         if (colony == null || count <= 0) {
             return 0;
         }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int liveSpies = Math.min(
+                    summary.getCount(GameConstants.CLASS_PRINCESS),
+                    colony.getAssignedRoleCount(GameConstants.ROLE_SPY));
+            int toKill = summary.removeFromClass(GameConstants.CLASS_PRINCESS, Math.min(count, liveSpies));
+            if (toKill > 0) {
+                colony.recordSummarizedDeaths(toKill, DeathCause.CONFLICT, false, true, true);
+                int assigned = colony.getAssignedRoleCount(GameConstants.ROLE_SPY);
+                if (assigned > 0) {
+                    colony.setAssignedRoleCount(GameConstants.ROLE_SPY, Math.max(0, assigned - toKill));
+                }
+            }
+            return toKill;
+        }
         List<Ant> spies = new ArrayList<>();
         for (Ant ant : colony.getPrincesses()) {
             if (ant.isAlive() && ant.getRole() == GameConstants.ROLE_SPY) {
@@ -527,6 +543,11 @@ public class DynastyIntelligenceService {
     private int countLiveSpies(Colony colony) {
         if (colony == null) {
             return 0;
+        }
+        if (colony.isPopulationSummarized()) {
+            return Math.min(
+                    colony.getCasteCount(GameConstants.CLASS_PRINCESS),
+                    colony.getAssignedRoleCount(GameConstants.ROLE_SPY));
         }
         int count = 0;
         for (Ant ant : colony.getPrincesses()) {

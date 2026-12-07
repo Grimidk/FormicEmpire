@@ -1664,6 +1664,7 @@ public final class LanguageStrings {
     public static final String SETTINGS_LANGUAGE = "SETTINGS_LANGUAGE";
     public static final String SETTINGS_SCREEN_SIZE = "SETTINGS_SCREEN_SIZE";
     public static final String SETTINGS_FULLSCREEN = "SETTINGS_FULLSCREEN";
+    public static final String SETTINGS_BORDERLESS = "SETTINGS_BORDERLESS";
     public static final String SETTINGS_AUTOSAVE = "SETTINGS_AUTOSAVE";
     public static final String SETTINGS_TURBO = "SETTINGS_TURBO";
     public static final String SETTINGS_EVERY_MONTH = "SETTINGS_EVERY_MONTH";
@@ -1760,6 +1761,7 @@ public final class LanguageStrings {
     public static final String SETTINGS_MULTI_MAP_PREVIEW_TT = "SETTINGS_MULTI_MAP_PREVIEW_TT";
     public static final String SETTINGS_SCREEN_SIZE_TT = "SETTINGS_SCREEN_SIZE_TT";
     public static final String SETTINGS_FULLSCREEN_TT = "SETTINGS_FULLSCREEN_TT";
+    public static final String SETTINGS_BORDERLESS_TT = "SETTINGS_BORDERLESS_TT";
     public static final String SETTINGS_DAYLIGHT_COLOR_OVERLAY_TT = "SETTINGS_DAYLIGHT_COLOR_OVERLAY_TT";
     public static final String SETTINGS_WEATHER_COLOR_OVERLAY_TT = "SETTINGS_WEATHER_COLOR_OVERLAY_TT";
     public static final String SETTINGS_DARK_MODE_TT = "SETTINGS_DARK_MODE_TT";

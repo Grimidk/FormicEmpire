@@ -71,10 +71,18 @@ public class SaveManager {
     private static final String GLOSSARY_SEEN_TUTORIALS_KEY = "seenTutorials";
 
     private static final ExecutorService SHARED_EXECUTOR =
-            Executors.newSingleThreadExecutor(r -> new Thread(r, "save-worker"));
+            Executors.newSingleThreadExecutor(r -> {
+                Thread thread = new Thread(r, "save-worker");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     public static void shutdownSharedExecutor() {
         SHARED_EXECUTOR.shutdown();
+    }
+
+    public static void shutdownSharedExecutorNow() {
+        SHARED_EXECUTOR.shutdownNow();
     }
 
     private final File savesDir;
@@ -448,7 +456,7 @@ public class SaveManager {
         
         String slotName = String.format(LanguageStrings.get(LanguageStrings.SAVE_DEFAULT_NAME_FMT), slotId);
         try {
-            Savefile existing = loadSlot(slotId);
+            Savefile existing = loadSlotMetadata(slotId);
             if (existing != null && existing.getName() != null && !existing.getName().isEmpty()) {
                 slotName = existing.getName();
             }
@@ -817,20 +825,20 @@ public class SaveManager {
                     sc.hatchRateDrone = c.getHatchRateDrone();
                     sc.hatchRatePrincess = c.getHatchRatePrincess();
                     sc.modHatchRatesFlat = AntModService.flattenModRates(c.getModHatchRates());
-                    sc.workerMods = AntModService.aggregateModCounts(c.getWorkers());
-                    sc.soldierMods = AntModService.aggregateModCounts(c.getSoldiers());
-                    sc.majorMods = AntModService.aggregateModCounts(c.getMajors());
-                    sc.princessMods = AntModService.aggregateModCounts(c.getPrincesses());
-                    sc.queenMods = AntModService.aggregateModCounts(c.getQueens());
-                    sc.eggAges = ColonyPopulationService.aggregateAgeCounts(c.getEggs());
-                    sc.larvaAges = ColonyPopulationService.aggregateAgeCounts(c.getLarvae());
-                    sc.pupaAges = ColonyPopulationService.aggregateAgeCounts(c.getPupae());
-                    sc.workerAges = ColonyPopulationService.aggregateAgeCounts(c.getWorkers());
-                    sc.soldierAges = ColonyPopulationService.aggregateAgeCounts(c.getSoldiers());
-                    sc.majorAges = ColonyPopulationService.aggregateAgeCounts(c.getMajors());
-                    sc.droneAges = ColonyPopulationService.aggregateAgeCounts(c.getDrones());
-                    sc.princessAges = ColonyPopulationService.aggregateAgeCounts(c.getPrincesses());
-                    sc.queenAges = ColonyPopulationService.aggregateAgeCounts(c.getQueens());
+                    sc.workerMods = c.exportModCountsForSave(GameConstants.CLASS_WORKER);
+                    sc.soldierMods = c.exportModCountsForSave(GameConstants.CLASS_SOLDIER);
+                    sc.majorMods = c.exportModCountsForSave(GameConstants.CLASS_MAJOR);
+                    sc.princessMods = c.exportModCountsForSave(GameConstants.CLASS_PRINCESS);
+                    sc.queenMods = c.exportModCountsForSave(GameConstants.CLASS_QUEEN);
+                    sc.eggAges = c.exportAgeCountsForSave(GameConstants.CLASS_EGG);
+                    sc.larvaAges = c.exportAgeCountsForSave(GameConstants.CLASS_LARVA);
+                    sc.pupaAges = c.exportAgeCountsForSave(GameConstants.CLASS_PUPA);
+                    sc.workerAges = c.exportAgeCountsForSave(GameConstants.CLASS_WORKER);
+                    sc.soldierAges = c.exportAgeCountsForSave(GameConstants.CLASS_SOLDIER);
+                    sc.majorAges = c.exportAgeCountsForSave(GameConstants.CLASS_MAJOR);
+                    sc.droneAges = c.exportAgeCountsForSave(GameConstants.CLASS_DRONE);
+                    sc.princessAges = c.exportAgeCountsForSave(GameConstants.CLASS_PRINCESS);
+                    sc.queenAges = c.exportAgeCountsForSave(GameConstants.CLASS_QUEEN);
                     
                     // Stats
                     sc.aphids = c.getBugHandlingService().resolvePetCountForSave(c, GameConstants.TYPE_APHID);
@@ -998,6 +1006,7 @@ public class SaveManager {
             writeJsonLine(w, "allowTurboMode", engine.isAllowTurboMode(), false);
             writeJsonLine(w, "screenSize", engine.getScreenSize(), false);
             writeJsonLine(w, "fullScreen", engine.isFullScreen(), false);
+            writeJsonLine(w, "borderless", engine.isBorderless(), false);
             writeJsonLine(w, "autosaveFrequency", engine.getAutosaveFrequency(), false);
             writeJsonLine(w, "daylightColorOverlayEnabled", engine.isDaylightColorOverlayEnabled(), false);
             writeJsonLine(w, "weatherColorOverlayEnabled", engine.isWeatherColorOverlayEnabled(), false);
@@ -1147,6 +1156,7 @@ public class SaveManager {
             engine.setAllowTurboMode(Boolean.parseBoolean(m.getOrDefault("allowTurboMode", String.valueOf(engine.isAllowTurboMode()))));
             engine.setScreenSize(m.getOrDefault("screenSize", engine.getScreenSize()));
             engine.setFullScreen(Boolean.parseBoolean(m.getOrDefault("fullScreen", String.valueOf(engine.isFullScreen()))));
+            engine.setBorderless(Boolean.parseBoolean(m.getOrDefault("borderless", String.valueOf(engine.isBorderless()))));
             engine.setAutosaveFrequency(Integer.parseInt(m.getOrDefault("autosaveFrequency", String.valueOf(engine.getAutosaveFrequency()))));
             boolean legacyVisualFilters = m.containsKey("visualFiltersEnabled")
                     && Boolean.parseBoolean(m.get("visualFiltersEnabled"));

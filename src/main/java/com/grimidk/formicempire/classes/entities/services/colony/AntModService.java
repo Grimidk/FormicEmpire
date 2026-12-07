@@ -9,6 +9,7 @@ import com.grimidk.formicempire.classes.constants.critter.ant.AntSpecies;
 import com.grimidk.formicempire.classes.constants.unlocks.Upgrade;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
@@ -303,6 +304,108 @@ public final class AntModService {
         return AntModProfile.of(head, torso, abdomen, other);
     }
 
+    public static Map<Integer, Integer> rollProfileCounts(Colony colony, AntClass type, int count) {
+        if (count <= 0) {
+            return Collections.emptyMap();
+        }
+        if (!isEligibleClass(type)) {
+            return Map.of(AntModProfile.STANDARD_CODE, count);
+        }
+        float foodScale = 1f;
+        if (colony != null && colony.isAutomationEnabled()) {
+            foodScale = modAutomationFoodScale(colony);
+            if (foodScale <= 0f) {
+                return Map.of(AntModProfile.STANDARD_CODE, count);
+            }
+        }
+        List<AntMod> headOpts = getAvailableMods(colony, AntModSlot.HEAD);
+        List<AntMod> torsoOpts = getAvailableMods(colony, AntModSlot.TORSO);
+        List<AntMod> abdOpts = getAvailableMods(colony, AntModSlot.ABDOMEN);
+        if (headOpts.size() <= 1 && torsoOpts.size() <= 1 && abdOpts.size() <= 1) {
+            return Map.of(AntModProfile.STANDARD_CODE, count);
+        }
+        if (count <= 32) {
+            Map<Integer, Integer> result = new HashMap<>(4);
+            for (int i = 0; i < count; i++) {
+                result.merge(rollProfile(colony, type).getCode(), 1, Integer::sum);
+            }
+            return result;
+        }
+        Map<Integer, Double> headProbs = slotDigitProbabilities(colony, type, AntModSlot.HEAD, headOpts, foodScale);
+        Map<Integer, Double> torsoProbs = slotDigitProbabilities(colony, type, AntModSlot.TORSO, torsoOpts, foodScale);
+        Map<Integer, Double> abdProbs = slotDigitProbabilities(colony, type, AntModSlot.ABDOMEN, abdOpts, foodScale);
+        Map<Integer, Double> comboProbs = new HashMap<>(4);
+        for (Map.Entry<Integer, Double> h : headProbs.entrySet()) {
+            for (Map.Entry<Integer, Double> t : torsoProbs.entrySet()) {
+                double ht = h.getValue() * t.getValue();
+                if (ht <= 0.0) {
+                    continue;
+                }
+                for (Map.Entry<Integer, Double> a : abdProbs.entrySet()) {
+                    double p = ht * a.getValue();
+                    if (p <= 0.0) {
+                        continue;
+                    }
+                    int code = h.getKey() * 1000 + t.getKey() * 100 + a.getKey() * 10 + AntMod.DIGIT_NONE;
+                    comboProbs.merge(code, p, Double::sum);
+                }
+            }
+        }
+        if (comboProbs.isEmpty()) {
+            return Map.of(AntModProfile.STANDARD_CODE, count);
+        }
+        Map<Integer, Integer> result = new HashMap<>(comboProbs.size() * 2);
+        int assigned = 0;
+        int bestCode = AntModProfile.STANDARD_CODE;
+        double bestFrac = -1.0;
+        for (Map.Entry<Integer, Double> e : comboProbs.entrySet()) {
+            double exact = count * e.getValue();
+            int floor = (int) exact;
+            if (floor > 0) {
+                result.put(e.getKey(), floor);
+                assigned += floor;
+            }
+            double frac = exact - floor;
+            if (frac > bestFrac) {
+                bestFrac = frac;
+                bestCode = e.getKey();
+            }
+        }
+        int rem = count - assigned;
+        if (rem > 0) {
+            result.merge(bestCode, rem, Integer::sum);
+        }
+        return result;
+    }
+
+    private static Map<Integer, Double> slotDigitProbabilities(
+            Colony colony, AntClass type, AntModSlot slot, List<AntMod> options, float foodScale) {
+        if (!GameConstants.getConfigurableModSlots().contains(slot) || options.size() <= 1 || colony == null) {
+            return Map.of(AntMod.DIGIT_NONE, 1.0);
+        }
+        Map<Integer, Double> probs = new HashMap<>(options.size() * 2);
+        double total = 0.0;
+        for (AntMod mod : options) {
+            if (mod.isNone()) {
+                continue;
+            }
+            double rate = (colony.getModHatchRate(type, slot, mod.getDigit()) * foodScale) / 100.0;
+            if (rate <= 0.0) {
+                continue;
+            }
+            double take = Math.min(rate, Math.max(0.0, 1.0 - total));
+            if (take > 0.0) {
+                probs.merge(mod.getDigit(), take, Double::sum);
+                total += take;
+            }
+        }
+        double noneProb = Math.max(0.0, 1.0 - total);
+        if (noneProb > 0.0) {
+            probs.merge(AntMod.DIGIT_NONE, noneProb, Double::sum);
+        }
+        return probs.isEmpty() ? Map.of(AntMod.DIGIT_NONE, 1.0) : probs;
+    }
+
     private static int rollSlotDigit(Colony colony, AntClass type, AntModSlot slot) {
         if (!GameConstants.getConfigurableModSlots().contains(slot)) {
             return AntMod.DIGIT_NONE;
@@ -528,6 +631,13 @@ public final class AntModService {
         if (colony == null || type == null) {
             return AntModProfile.standard();
         }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            if (summary.getCount(type) <= 0) {
+                return rollProfile(colony, type);
+            }
+            return AntModProfile.fromCode(summary.sampleModCode(summary.getModCountsSnapshot(type)));
+        }
         List<Ant> ants = colony.getAntsByClass(type);
         if (ants.isEmpty()) {
             return rollProfile(colony, type);
@@ -541,19 +651,33 @@ public final class AntModService {
         if (dynasty == null || type == null) {
             return AntModProfile.standard();
         }
-        List<Ant> pool = new ArrayList<>();
+        int total = 0;
         for (Colony colony : dynasty.getColonies()) {
             if (colony != null) {
-                pool.addAll(colony.getAntsByClass(type));
+                total += colony.getCasteCount(type);
             }
         }
-        if (pool.isEmpty()) {
+        if (total <= 0) {
             Colony capital = dynasty.getCapital();
             return capital != null ? rollProfile(capital, type) : AntModProfile.standard();
         }
-        Ant picked = pool.get(GameRandom.nextInt(pool.size()));
-        AntModProfile profile = picked.getModProfile();
-        return profile != null ? profile : AntModProfile.standard();
+        int target = GameRandom.nextInt(total);
+        int cursor = 0;
+        for (Colony colony : dynasty.getColonies()) {
+            if (colony == null) {
+                continue;
+            }
+            int c = colony.getCasteCount(type);
+            if (c <= 0) {
+                continue;
+            }
+            cursor += c;
+            if (target < cursor) {
+                return sampleProfileFromColony(colony, type);
+            }
+        }
+        Colony capital = dynasty.getCapital();
+        return capital != null ? rollProfile(capital, type) : AntModProfile.standard();
     }
 
     public static Map<Integer, Integer> aggregateModCountsByCode(List<Ant> ants) {
@@ -656,35 +780,36 @@ public final class AntModService {
         if (colony == null || weight == 0 || ants == null || ants.isEmpty()) {
             return 0;
         }
-        int aliveStandard = 0;
-        Map<Integer, Integer> nonStandard = null;
-        for (Ant ant : ants) {
-            if (ant == null || !ant.isAlive()) {
-                continue;
-            }
-            AntModProfile profile = ant.getModProfile();
-            int code = profile != null ? profile.getCode() : AntModProfile.STANDARD_CODE;
-            if (code == AntModProfile.STANDARD_CODE) {
-                aliveStandard++;
-            } else {
-                if (nonStandard == null) {
-                    nonStandard = new HashMap<>();
-                }
-                nonStandard.merge(code, 1, Integer::sum);
-            }
+        return summarizeMilitaryCasteFromModCounts(
+                colony, type, aggregateModCountsByCode(ants), colonyMult, outModFactor);
+    }
+
+    public static int summarizeMilitaryCasteFromModCounts(
+            Colony colony, AntClass type, Map<Integer, Integer> modCounts, float colonyMult, float[] outModFactor) {
+        if (outModFactor != null && outModFactor.length > 0) {
+            outModFactor[0] = 1f;
         }
+        int weight = GameConstants.getMilitaryWeightForAntClass(type);
+        if (colony == null || weight == 0 || modCounts == null || modCounts.isEmpty()) {
+            return 0;
+        }
+        int aliveStandard = modCounts.getOrDefault(AntModProfile.STANDARD_CODE, 0);
         int totalPoints = aliveStandard > 0 ? Math.round(aliveStandard * weight * colonyMult) : 0;
-        if (nonStandard == null) {
+        if (modCounts.size() == 1 && modCounts.containsKey(AntModProfile.STANDARD_CODE)) {
             return totalPoints;
         }
         float weightedSum = aliveStandard;
         int totalAlive = aliveStandard;
-        for (Map.Entry<Integer, Integer> entry : nonStandard.entrySet()) {
-            int count = entry.getValue();
+        for (Map.Entry<Integer, Integer> entry : modCounts.entrySet()) {
+            int code = entry.getKey();
+            if (code == AntModProfile.STANDARD_CODE) {
+                continue;
+            }
+            int count = entry.getValue() != null ? entry.getValue() : 0;
             if (count <= 0) {
                 continue;
             }
-            AntModProfile profile = AntModProfile.fromCode(entry.getKey());
+            AntModProfile profile = AntModProfile.fromCode(code);
             float modFactor = computeModCombatFactor(type, profile, colony);
             totalPoints += Math.round(count * weight * colonyMult * modFactor);
             weightedSum += count * modFactor;
@@ -694,6 +819,34 @@ public final class AntModService {
             outModFactor[0] = weightedSum / totalAlive;
         }
         return totalPoints;
+    }
+
+    public static int sumMilitaryPointsFromModCounts(
+            Colony colony, AntClass type, Map<Integer, Integer> modCounts) {
+        int weight = GameConstants.getMilitaryWeightForAntClass(type);
+        if (colony == null || weight == 0 || modCounts == null || modCounts.isEmpty()) {
+            return 0;
+        }
+        float colonyMult = ColonyMilitaryService.computeStatMultiplier(colony);
+        int aliveStandard = modCounts.getOrDefault(AntModProfile.STANDARD_CODE, 0);
+        int total = aliveStandard > 0 ? Math.round(aliveStandard * weight * colonyMult) : 0;
+        if (modCounts.size() == 1 && modCounts.containsKey(AntModProfile.STANDARD_CODE)) {
+            return total;
+        }
+        for (Map.Entry<Integer, Integer> entry : modCounts.entrySet()) {
+            int code = entry.getKey();
+            if (code == AntModProfile.STANDARD_CODE) {
+                continue;
+            }
+            int count = entry.getValue() != null ? entry.getValue() : 0;
+            if (count <= 0) {
+                continue;
+            }
+            AntModProfile profile = AntModProfile.fromCode(code);
+            float modFactor = computeModCombatFactor(type, profile, colony);
+            total += Math.round(count * weight * colonyMult * modFactor);
+        }
+        return total;
     }
 
     public static int sumMilitaryPointsForAnts(Colony colony, AntClass type, List<Ant> ants) {

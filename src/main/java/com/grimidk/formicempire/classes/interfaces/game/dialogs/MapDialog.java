@@ -36,6 +36,7 @@ import com.grimidk.formicempire.classes.interfaces.ui.styles.UiScrollBarStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.styles.UiTableStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
 import com.grimidk.formicempire.classes.interfaces.ui.util.GameControlKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiResourceLoader;
 
@@ -252,13 +253,14 @@ public class MapDialog extends ZeroDialog {
         this((Window) owner, engine, world, onHexChange, onOpenWarDialog, onBackToMenu);
     }
 
-    public MapDialog(Window owner, Engine engine, World world, Runnable onHexChange, Runnable onOpenWarDialog) {
+    public MapDialog(Component owner, Engine engine, World world, Runnable onHexChange, Runnable onOpenWarDialog) {
         this(owner, engine, world, onHexChange, onOpenWarDialog, null);
     }
 
-    public MapDialog(Window owner, Engine engine, World world, Runnable onHexChange, Runnable onOpenWarDialog, Runnable onBackToMenu) {
+    public MapDialog(Component owner, Engine engine, World world, Runnable onHexChange, Runnable onOpenWarDialog, Runnable onBackToMenu) {
         super(owner, LanguageStrings.DIALOG_MAP_TITLE, owner != null ? owner.getSize() : AssetStyles.MAP_DIALOG_SIZE,
-                owner instanceof JDialog ? ModalityType.DOCUMENT_MODAL : ModalityType.APPLICATION_MODAL);
+                owner instanceof InWindowDialog ? Dialog.ModalityType.DOCUMENT_MODAL : Dialog.ModalityType.APPLICATION_MODAL);
+        setFillParent(true);
         this.engine = engine;
         this.world = world;
         if (this.world != null) {
@@ -1836,26 +1838,19 @@ public class MapDialog extends ZeroDialog {
 
     @Override
     public void showDialog() {
-        if (getOwner() != null && getOwner().isVisible()) {
-            setBounds(getOwner().getBounds());
-            setPreferredSize(getOwner().getSize());
-        }
         refreshDialog();
         prepareTutorialControls();
         normalizeSouthPanelButtons();
         disableFocusTraversal(this);
-        if (getOwner() != null && getOwner().isVisible()) {
-            setBounds(getOwner().getBounds());
+        MainFrame mf = getMainFrame();
+        if (mf != null) {
+            mf.applyGameCursors(this);
         } else {
             Dimension size = getPreferredSize();
             if (size == null || size.width < AssetStyles.DEFAULT_DIALOG_SIZE.width) {
                 size = AssetStyles.DEFAULT_DIALOG_SIZE;
             }
             setSize(size);
-            setLocationRelativeTo(null);
-        }
-        if (getOwner() instanceof MainFrame mainFrame) {
-            mainFrame.applyGameCursors(this);
         }
         setVisible(true);
     }

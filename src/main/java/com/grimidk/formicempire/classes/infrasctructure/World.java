@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
@@ -77,8 +79,9 @@ import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 public class World {
 
     private static final DynastyDeathService DYNASTY_DEATH_SERVICE = new DynastyDeathService();
+    private static final int CONTINENT_POOL_SIZE = Math.max(2, Math.min(Runtime.getRuntime().availableProcessors(), 8));
     private static final ExecutorService CONTINENT_EXECUTOR = Executors.newFixedThreadPool(
-            Math.max(2, Math.min(Runtime.getRuntime().availableProcessors(), 8)),
+            CONTINENT_POOL_SIZE,
             r -> {
                 Thread thread = new Thread(r, "continent-worker");
                 thread.setDaemon(true);
@@ -109,6 +112,7 @@ public class World {
     private final Map<Long, Hex> hexCoordCache = new ConcurrentHashMap<>();
     private volatile List<Hex> colonizedHexes;
     private volatile boolean colonizedHexesDirty = true;
+    private transient Set<Hex> activeWeatherHexes;
     private int syncedDisasterEpoch = Integer.MIN_VALUE;
     private final List<Hex> activeDisasterHexes = new ArrayList<>();
     private List<Dynasty> dynastys;
@@ -436,6 +440,7 @@ public class World {
     public void setHexes(ArrayList<Hex> hexes) {
         this.hexes = hexes;
         this.hexCoordCache.clear();
+        this.activeWeatherHexes = null;
         if (hexes != null) {
             for (Hex h : hexes) {
                 if (h != null) {
@@ -445,6 +450,18 @@ public class World {
             }
         }
         markColonizedHexIndexDirty();
+    }
+
+    public Set<Hex> getActiveWeatherHexes() {
+        return activeWeatherHexes;
+    }
+
+    public void setActiveWeatherHexes(Set<Hex> hexes) {
+        this.activeWeatherHexes = hexes;
+    }
+
+    public void invalidateActiveWeatherHexes() {
+        this.activeWeatherHexes = null;
     }
 
     public Hex getHexOfColony(Colony colony) {
@@ -7455,32 +7472,57 @@ public class World {
         return affected;
     }
 
+    private boolean isEngineStopping() {
+        return engine != null && engine.isKillSwitch();
+    }
+
     public void runMinute() {
+        if (isEngineStopping()) {
+            return;
+        }
         try (SimulationDiagnostics.TimedSection section = SimulationDiagnostics.start(Scope.WORLD_MINUTE)) {
             this.minute++;
 
             if (!this.spectatorMode) {
-                List<Hex> colonized = colonizedHexesForTicks();
-                SimulationDiagnostics.addCounter(Counter.HEXES_SCANNED_MINUTE, colonized.size());
-
-                long colonyNanos = 0L;
-                int colonies = 0;
                 boolean timingColonies = SimulationDiagnostics.isEnabled();
-                for (Hex hex : colonized) {
-                    if (hex == null || hex.getColony() == null) {
-                        continue;
+                if (this.activeHex != null) {
+                    SimulationDiagnostics.addCounter(Counter.HEXES_SCANNED_MINUTE, 1);
+                    Colony activeColony = this.activeHex.getColony();
+                    if (activeColony != null) {
+                        long colonyStart = timingColonies ? System.nanoTime() : 0L;
+                        activeColony.runMinutelyJobs();
+                        long colonyNanos = timingColonies ? (System.nanoTime() - colonyStart) : 0L;
+                        SimulationDiagnostics.addCounter(Counter.COLONIES_MINUTE, 1);
+                        SimulationDiagnostics.record(Scope.COLONY_MINUTELY_TOTAL, colonyNanos);
                     }
-                    colonies++;
-                    long colonyStart = timingColonies ? System.nanoTime() : 0L;
-                    hex.getColony().runMinutelyJobs();
-                    if (timingColonies) {
-                        colonyNanos += System.nanoTime() - colonyStart;
+                } else {
+                    List<Hex> colonized = colonizedHexesForTicks();
+                    SimulationDiagnostics.addCounter(Counter.HEXES_SCANNED_MINUTE, colonized.size());
+
+                    long colonyNanos = 0L;
+                    int colonies = 0;
+                    for (Hex hex : colonized) {
+                        if (isEngineStopping()) {
+                            return;
+                        }
+                        if (hex == null || hex.getColony() == null) {
+                            continue;
+                        }
+                        colonies++;
+                        long colonyStart = timingColonies ? System.nanoTime() : 0L;
+                        hex.getColony().runMinutelyJobs();
+                        if (timingColonies) {
+                            colonyNanos += System.nanoTime() - colonyStart;
+                        }
                     }
+                    SimulationDiagnostics.addCounter(Counter.COLONIES_MINUTE, colonies);
+                    SimulationDiagnostics.record(Scope.COLONY_MINUTELY_TOTAL, colonyNanos);
                 }
-                SimulationDiagnostics.addCounter(Counter.COLONIES_MINUTE, colonies);
-                SimulationDiagnostics.record(Scope.COLONY_MINUTELY_TOTAL, colonyNanos);
             }
 
+            if (isEngineStopping()) {
+                return;
+            }
             if (this.minute > 59) {
                 this.minute = 0;
                 this.runHour();
@@ -7489,6 +7531,9 @@ public class World {
     }
 
     public void runHour() {
+        if (isEngineStopping()) {
+            return;
+        }
         try (SimulationDiagnostics.TimedSection section = SimulationDiagnostics.start(Scope.WORLD_HOUR)) {
             this.hour++;
 
@@ -7497,6 +7542,9 @@ public class World {
             SimulationDiagnostics.addCounter(Counter.HEXES_SCANNED_HOUR, hexCount);
 
             runContinentHourlyJobsParallel(activeColonized);
+            if (isEngineStopping()) {
+                return;
+            }
 
             boolean isEclipse = (this.timeOfDay == GameConstants.TIME_SOLAR_ECLIPSE ||
                                  this.timeOfDay == GameConstants.TIME_LUNAR_ECLIPSE);
@@ -7509,13 +7557,16 @@ public class World {
             WorldWeatherService.tickWeatherDrift(this);
             disasterService.processHourly(this);
 
+            if (isEngineStopping()) {
+                return;
+            }
             if (engine != null) {
                 engine.notifyHourListeners();
             }
 
             warService.tickWarProgressHourly();
 
-            if (this.hour > 23) {
+            if (!isEngineStopping() && this.hour > 23) {
                 this.hour = 0;
                 this.runDay();
             }
@@ -7523,57 +7574,62 @@ public class World {
     }
 
     private void runContinentHourlyJobsParallel(List<Hex> hexList) {
-        List<Continent> activeLandmasses = new ArrayList<>();
-        for (Continent c : getAllLandmasses()) {
-            if (c != null && c.hasPopulatedHexes()) {
-                activeLandmasses.add(c);
-            }
+        if (hexList == null || hexList.isEmpty()) {
+            return;
         }
-        if (activeLandmasses.isEmpty()) {
-            if (hexList != null && !hexList.isEmpty()) {
-                boolean timingColonies = SimulationDiagnostics.isEnabled();
-                long colonyNanos = 0L;
-                int colonies = 0;
-                for (Hex hex : hexList) {
-                    if (hex != null && hex.getColony() != null) {
-                        colonies++;
-                        long colonyStart = timingColonies ? System.nanoTime() : 0L;
-                        hex.getColony().runHourlyJobs(hex.getBiome(), this.engine);
-                        if (timingColonies) {
-                            colonyNanos += System.nanoTime() - colonyStart;
-                        }
+        boolean timingColonies = SimulationDiagnostics.isEnabled();
+        if (hexList.size() < 16) {
+            long colonyNanos = 0L;
+            int colonies = 0;
+            for (Hex hex : hexList) {
+                if (isEngineStopping()) {
+                    return;
+                }
+                if (hex != null && hex.getColony() != null) {
+                    colonies++;
+                    long colonyStart = timingColonies ? System.nanoTime() : 0L;
+                    hex.getColony().runHourlyJobs(hex.getBiome(), this.engine);
+                    if (timingColonies) {
+                        colonyNanos += System.nanoTime() - colonyStart;
                     }
                 }
-                SimulationDiagnostics.addCounter(Counter.COLONIES_HOUR, colonies);
-                SimulationDiagnostics.record(Scope.COLONY_HOURLY_TOTAL, colonyNanos);
             }
+            SimulationDiagnostics.addCounter(Counter.COLONIES_HOUR, colonies);
+            SimulationDiagnostics.record(Scope.COLONY_HOURLY_TOTAL, colonyNanos);
             return;
         }
 
-        int groupCount = activeLandmasses.size();
+        List<Hex> mainThreadHexes = new ArrayList<>();
+        List<List<Hex>> workerBuckets = partitionHexesByDynastyBuckets(hexList, mainThreadHexes);
+
+        int bucketCount = workerBuckets.size();
         Semaphore semaphore = new Semaphore(0);
         AtomicReference<Throwable> firstError = new AtomicReference<>(null);
+        AtomicLong totalColonyNanos = new AtomicLong(0L);
+        int totalColonies = mainThreadHexes.size();
 
-        for (Continent landmass : activeLandmasses) {
-            List<Hex> populatedHexes = landmass.getPopulatedHexes();
+        for (List<Hex> bucket : workerBuckets) {
+            totalColonies += bucket.size();
             CONTINENT_EXECUTOR.execute(() -> {
                 try {
-                    boolean timingColonies = SimulationDiagnostics.isEnabled();
-                    long colonyNanos = 0L;
-                    int colonies = 0;
-                    for (Hex hex : populatedHexes) {
-                        if (hex == null || hex.getColony() == null) {
+                    long localNanos = 0L;
+                    for (Hex hex : bucket) {
+                        if (isEngineStopping()) {
+                            return;
+                        }
+                        Colony colony = hex.getColony();
+                        if (colony == null) {
                             continue;
                         }
-                        colonies++;
                         long colonyStart = timingColonies ? System.nanoTime() : 0L;
-                        hex.getColony().runHourlyJobs(hex.getBiome(), this.engine);
+                        colony.runHourlyJobs(hex.getBiome(), this.engine);
                         if (timingColonies) {
-                            colonyNanos += System.nanoTime() - colonyStart;
+                            localNanos += System.nanoTime() - colonyStart;
                         }
                     }
-                    SimulationDiagnostics.addCounter(Counter.COLONIES_HOUR, colonies);
-                    SimulationDiagnostics.record(Scope.COLONY_HOURLY_TOTAL, colonyNanos);
+                    if (timingColonies && localNanos > 0L) {
+                        totalColonyNanos.addAndGet(localNanos);
+                    }
                 } catch (Throwable t) {
                     firstError.compareAndSet(null, t);
                 } finally {
@@ -7582,7 +7638,28 @@ public class World {
             });
         }
 
-        semaphore.acquireUninterruptibly(groupCount);
+        long mainNanos = 0L;
+        for (Hex hex : mainThreadHexes) {
+            if (isEngineStopping()) {
+                break;
+            }
+            Colony colony = hex.getColony();
+            if (colony == null) {
+                continue;
+            }
+            long colonyStart = timingColonies ? System.nanoTime() : 0L;
+            colony.runHourlyJobs(hex.getBiome(), this.engine);
+            if (timingColonies) {
+                mainNanos += System.nanoTime() - colonyStart;
+            }
+        }
+        if (timingColonies && mainNanos > 0L) {
+            totalColonyNanos.addAndGet(mainNanos);
+        }
+
+        if (bucketCount > 0) {
+            semaphore.acquireUninterruptibly(bucketCount);
+        }
 
         Throwable error = firstError.get();
         if (error != null) {
@@ -7591,12 +7668,18 @@ public class World {
             } else if (error instanceof Error) {
                 throw (Error) error;
             } else {
-                throw new RuntimeException("Error during continent hourly jobs", error);
+                throw new RuntimeException("Error during colony hourly jobs", error);
             }
         }
+
+        SimulationDiagnostics.addCounter(Counter.COLONIES_HOUR, totalColonies);
+        SimulationDiagnostics.record(Scope.COLONY_HOURLY_TOTAL, totalColonyNanos.get());
     }
 
     public void runDay() {
+        if (isEngineStopping()) {
+            return;
+        }
         try (SimulationDiagnostics.TimedSection section = SimulationDiagnostics.start(Scope.WORLD_DAY)) {
             this.day++;
 
@@ -7606,6 +7689,9 @@ public class World {
             long dynastyNanos = 0L;
             boolean timingDynasties = SimulationDiagnostics.isEnabled();
             for (Dynasty dynasty : this.dynastys) {
+                if (isEngineStopping()) {
+                    return;
+                }
                 if (dynasty.isPlayer() || GameNumbers.runsNpcDailyWorkToday(this.day, dynasty.getId())) {
                     long dynastyStart = timingDynasties ? System.nanoTime() : 0L;
                     dynasty.runDailyJobs(this, engine != null ? engine.getTradeManager() : null);
@@ -7618,25 +7704,7 @@ public class World {
 
             List<Hex> colonized = colonizedHexesForTicks();
             SimulationDiagnostics.addCounter(Counter.HEXES_SCANNED_DAY, colonized.size());
-
-            long colonyNanos = 0L;
-            int colonies = 0;
-            boolean timingColonies = SimulationDiagnostics.isEnabled();
-            for (Hex hex : colonized) {
-                if (hex == null || hex.getColony() == null) {
-                    continue;
-                }
-                colonies++;
-                Colony colony = hex.getColony();
-                long colonyStart = timingColonies ? System.nanoTime() : 0L;
-                colony.runDailyJobs(this.getTemperatureIcon(), hex.getBiome(), hex);
-                tryQueenRecoveryNuptial(this, colony, hex);
-                if (timingColonies) {
-                    colonyNanos += System.nanoTime() - colonyStart;
-                }
-            }
-            SimulationDiagnostics.addCounter(Counter.COLONIES_DAY, colonies);
-            SimulationDiagnostics.record(Scope.COLONY_DAILY_TOTAL, colonyNanos);
+            runColonyDailyJobsParallel(colonized);
 
             for (Dynasty dynasty : this.dynastys) {
                 ColonyMilitaryService.refreshDynastyMilitaryPower(dynasty);
@@ -7682,7 +7750,7 @@ public class World {
                 engine.notifyDayListeners();
             }
 
-            if (this.day > 30) {
+            if (!isEngineStopping() && this.day > 30) {
                 this.day = 1;
                 this.runMonth();
             }
@@ -7690,10 +7758,16 @@ public class World {
     }
 
     public void runMonth() {
+        if (isEngineStopping()) {
+            return;
+        }
         this.month++;
         Season monthSeason = GameConstants.seasonForMonth(this.month);
 
         for (Hex hex : colonizedHexesForTicks()) {
+            if (isEngineStopping()) {
+                return;
+            }
             if (hex == null) {
                 continue;
             }
@@ -7750,6 +7824,180 @@ public class World {
                 colony.runYearlyJobs(this, hex);
             }
         }
+    }
+
+    private void runColonyDailyJobsParallel(List<Hex> colonized) {
+        if (colonized == null || colonized.isEmpty()) {
+            return;
+        }
+        Temperature currentTemp = this.getTemperatureIcon();
+        boolean timingColonies = SimulationDiagnostics.isEnabled();
+
+        if (colonized.size() < 16) {
+            long colonyNanos = 0L;
+            int colonies = 0;
+            for (Hex hex : colonized) {
+                if (isEngineStopping()) {
+                    return;
+                }
+                if (hex == null || hex.getColony() == null) {
+                    continue;
+                }
+                colonies++;
+                Colony colony = hex.getColony();
+                long colonyStart = timingColonies ? System.nanoTime() : 0L;
+                colony.runDailyJobs(currentTemp, hex.getBiome(), hex);
+                tryQueenRecoveryNuptial(this, colony, hex);
+                if (timingColonies) {
+                    colonyNanos += System.nanoTime() - colonyStart;
+                }
+            }
+            SimulationDiagnostics.addCounter(Counter.COLONIES_DAY, colonies);
+            SimulationDiagnostics.record(Scope.COLONY_DAILY_TOTAL, colonyNanos);
+            return;
+        }
+
+        List<Hex> mainThreadHexes = new ArrayList<>();
+        List<List<Hex>> workerBuckets = partitionHexesByDynastyBuckets(colonized, mainThreadHexes);
+
+        int bucketCount = workerBuckets.size();
+        Semaphore semaphore = new Semaphore(0);
+        AtomicReference<Throwable> firstError = new AtomicReference<>(null);
+        AtomicLong totalColonyNanos = new AtomicLong(0L);
+        int totalColonies = mainThreadHexes.size();
+
+        for (List<Hex> bucket : workerBuckets) {
+            totalColonies += bucket.size();
+            CONTINENT_EXECUTOR.execute(() -> {
+                try {
+                    long localNanos = 0L;
+                    for (Hex hex : bucket) {
+                        if (isEngineStopping()) {
+                            return;
+                        }
+                        Colony colony = hex.getColony();
+                        if (colony == null) {
+                            continue;
+                        }
+                        long colonyStart = timingColonies ? System.nanoTime() : 0L;
+                        colony.runDailyJobs(currentTemp, hex.getBiome(), hex);
+                        if (timingColonies) {
+                            localNanos += System.nanoTime() - colonyStart;
+                        }
+                    }
+                    if (timingColonies && localNanos > 0L) {
+                        totalColonyNanos.addAndGet(localNanos);
+                    }
+                } catch (Throwable t) {
+                    firstError.compareAndSet(null, t);
+                } finally {
+                    semaphore.release();
+                }
+            });
+        }
+
+        long mainNanos = 0L;
+        for (Hex hex : mainThreadHexes) {
+            if (isEngineStopping()) {
+                break;
+            }
+            Colony colony = hex.getColony();
+            if (colony == null) {
+                continue;
+            }
+            long colonyStart = timingColonies ? System.nanoTime() : 0L;
+            colony.runDailyJobs(currentTemp, hex.getBiome(), hex);
+            if (timingColonies) {
+                mainNanos += System.nanoTime() - colonyStart;
+            }
+        }
+        if (timingColonies && mainNanos > 0L) {
+            totalColonyNanos.addAndGet(mainNanos);
+        }
+
+        if (bucketCount > 0) {
+            semaphore.acquireUninterruptibly(bucketCount);
+        }
+
+        Throwable error = firstError.get();
+        if (error != null) {
+            if (error instanceof RuntimeException) {
+                throw (RuntimeException) error;
+            } else if (error instanceof Error) {
+                throw (Error) error;
+            } else {
+                throw new RuntimeException("Error during colony daily jobs", error);
+            }
+        }
+
+        if (!isEngineStopping()) {
+            for (Hex hex : colonized) {
+                if (isEngineStopping()) {
+                    return;
+                }
+                if (hex == null) {
+                    continue;
+                }
+                Colony colony = hex.getColony();
+                if (colony != null && colony.getQueens().isEmpty() && colony.getDaysWithoutQueen() > 0) {
+                    tryQueenRecoveryNuptial(this, colony, hex);
+                }
+            }
+        }
+
+        SimulationDiagnostics.addCounter(Counter.COLONIES_DAY, totalColonies);
+        SimulationDiagnostics.record(Scope.COLONY_DAILY_TOTAL, totalColonyNanos.get());
+    }
+
+    private List<List<Hex>> partitionHexesByDynastyBuckets(List<Hex> colonized, List<Hex> mainThreadHexes) {
+        Map<Dynasty, List<Hex>> byDynasty = new IdentityHashMap<>();
+        Set<Dynasty> mainThreadDynasties = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        for (Hex hex : colonized) {
+            if (hex == null || hex.getColony() == null) {
+                continue;
+            }
+            Colony colony = hex.getColony();
+            Dynasty dyn = colony.getDynasty();
+            if (dyn == null) {
+                mainThreadHexes.add(hex);
+                continue;
+            }
+            if (colony.runsFullSimulation()) {
+                mainThreadDynasties.add(dyn);
+            }
+            byDynasty.computeIfAbsent(dyn, ignored -> new ArrayList<>()).add(hex);
+        }
+
+        List<List<Hex>> aiGroups = new ArrayList<>(byDynasty.size());
+        for (Map.Entry<Dynasty, List<Hex>> entry : byDynasty.entrySet()) {
+            if (mainThreadDynasties.contains(entry.getKey())) {
+                mainThreadHexes.addAll(entry.getValue());
+            } else {
+                aiGroups.add(entry.getValue());
+            }
+        }
+
+        int bucketCount = Math.min(aiGroups.size(), CONTINENT_POOL_SIZE);
+        List<List<Hex>> workerBuckets = new ArrayList<>(bucketCount);
+        for (int i = 0; i < bucketCount; i++) {
+            workerBuckets.add(new ArrayList<>());
+        }
+        if (bucketCount > 0) {
+            aiGroups.sort((a, b) -> Integer.compare(b.size(), a.size()));
+            int[] bucketSizes = new int[bucketCount];
+            for (List<Hex> group : aiGroups) {
+                int bestIdx = 0;
+                for (int i = 1; i < bucketCount; i++) {
+                    if (bucketSizes[i] < bucketSizes[bestIdx]) {
+                        bestIdx = i;
+                    }
+                }
+                workerBuckets.get(bestIdx).addAll(group);
+                bucketSizes[bestIdx] += group.size();
+            }
+        }
+        return workerBuckets;
     }
 
     private void tryQueenRecoveryNuptial(World world, Colony colony, Hex hex) {

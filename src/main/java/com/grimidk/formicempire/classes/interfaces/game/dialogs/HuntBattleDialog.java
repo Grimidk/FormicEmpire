@@ -17,17 +17,17 @@ public class HuntBattleDialog extends ZeroDialog {
     private final BattleDialogSupport dialogSupport = new BattleDialogSupport();
     private final Engine engine;
 
-    public HuntBattleDialog(JFrame owner, Colony colony, Engine engine, int targetId) {
-        this((Window) owner, colony, engine, targetId, HuntBattleViewPanel.BattleKind.HUNT, ModalityType.MODELESS);
+    public HuntBattleDialog(Component owner, Colony colony, Engine engine, int targetId) {
+        this(owner, colony, engine, targetId, HuntBattleViewPanel.BattleKind.HUNT, Dialog.ModalityType.MODELESS);
     }
 
     public HuntBattleDialog(
-            Window owner,
+            Component owner,
             Colony colony,
             Engine engine,
             int battleId,
             HuntBattleViewPanel.BattleKind battleKind,
-            ModalityType modalityType) {
+            Dialog.ModalityType modalityType) {
         super(owner,
                 battleKind == HuntBattleViewPanel.BattleKind.INVASION
                         ? LanguageStrings.DIALOG_INVASION_BATTLE_TITLE
@@ -54,13 +54,9 @@ public class HuntBattleDialog extends ZeroDialog {
             }
         });
 
-        if (owner instanceof MainFrame mainFrame) {
-            mainFrame.applyGameCursors(this);
-        } else if (owner != null) {
-            Window root = SwingUtilities.getWindowAncestor(owner);
-            if (root instanceof MainFrame mainFrame) {
-                mainFrame.applyGameCursors(this);
-            }
+        MainFrame resolvedFrame = getMainFrame();
+        if (resolvedFrame != null) {
+            resolvedFrame.applyGameCursors(this);
         }
     }
 
@@ -76,7 +72,7 @@ public class HuntBattleDialog extends ZeroDialog {
             return;
         }
         dialogSupport.updateControls(engine);
-        dialogSupport.openFullScreen(this, getOwner(), engine);
+        dialogSupport.openFullScreen(this, getMainFrame() != null ? getMainFrame() : getOwner(), engine);
         setVisible(true);
     }
 

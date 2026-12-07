@@ -214,4 +214,32 @@ class WarCombatSkillServiceTest {
         assertTrue(GameConstants.ROLE_SIEGE.isHexDefenseOnly());
         assertFalse(GameConstants.ROLE_DEFENDER.participatesInBorderBattle());
     }
+
+    @Test
+    void applyRedeployRegenLeavesSummarizedColoniesSummarizedAndHealsMaterializedColonies() {
+        Dynasty dynasty = new Dynasty(11, "Test", false, GameConstants.SPECIES_OMNI);
+        dynasty.unlockUpgrade(GameUnlocks.STAT_SKELETON);
+
+        Colony summarized = new Colony(111, "Summarized", false);
+        summarized.setActive(false);
+        summarized.setAge(7);
+        summarized.getWorkers().add(new Ant(summarized, GameConstants.CLASS_WORKER));
+        summarized.getQueens().add(new Ant(summarized, GameConstants.CLASS_QUEEN));
+        dynasty.addColony(summarized);
+        assertTrue(summarized.summarizePopulationIfEligible());
+        assertTrue(summarized.isPopulationSummarized());
+
+        Colony active = new Colony(112, "Active", true);
+        Ant worker = new Ant(active, GameConstants.CLASS_WORKER);
+        AntModService.applyModStats(worker, active);
+        worker.setHealth(Math.round(worker.getMaxHealth() * 0.5f));
+        float healthBefore = worker.getHealth();
+        active.getWorkers().add(worker);
+        dynasty.addColony(active);
+
+        WarCombatSkillService.applyRedeployRegen(dynasty);
+
+        assertTrue(summarized.isPopulationSummarized());
+        assertTrue(worker.getHealth() > healthBefore);
+    }
 }

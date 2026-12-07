@@ -36,6 +36,7 @@ import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.DynastyColorSwatch;
 import com.grimidk.formicempire.classes.interfaces.ui.styles.UiTableStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiIconTooltips;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiNameSearchBar;
@@ -407,11 +408,12 @@ public class DynastyManagementDialog extends ZeroDialog {
 
     private void openTradeDialog(Colony origin, Colony target, Trade existingTrade) {
         disposeTradeCreationDialog();
-        tradeCreationDialog = new TradeCreationDialog(this, origin, target, engine, existingTrade);
+        TradeCreationDialog opened = new TradeCreationDialog(this, origin, target, engine, existingTrade);
+        tradeCreationDialog = opened;
         tradeCreationDialog.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
-                if (tradeCreationDialog == e.getWindow()) {
+                if (tradeCreationDialog == opened) {
                     tradeCreationDialog = null;
                 }
             }
@@ -1293,7 +1295,7 @@ public class DynastyManagementDialog extends ZeroDialog {
         }
     }
 
-    private static class TradeCreationDialog extends JDialog {
+    private static class TradeCreationDialog extends InWindowDialog {
         private final Colony origin;
         private final Colony target;
         private final Engine engine;
@@ -1316,8 +1318,8 @@ public class DynastyManagementDialog extends ZeroDialog {
 
         private double totalTransportCapacity = 0.0;
 
-        public TradeCreationDialog(Window owner, Colony origin, Colony target, Engine engine, Trade existingTrade) {
-            super(owner, (existingTrade == null ? LanguageStrings.get(LanguageStrings.UI_ESTABLISH) : LanguageStrings.get(LanguageStrings.DYNASTY_MODIFY)) + " " + LanguageStrings.get(LanguageStrings.PANEL_TRADE), ModalityType.APPLICATION_MODAL); // generic trade key used
+        public TradeCreationDialog(Component owner, Colony origin, Colony target, Engine engine, Trade existingTrade) {
+            super(owner, (existingTrade == null ? LanguageStrings.get(LanguageStrings.UI_ESTABLISH) : LanguageStrings.get(LanguageStrings.DYNASTY_MODIFY)) + " " + LanguageStrings.get(LanguageStrings.PANEL_TRADE), Dialog.ModalityType.APPLICATION_MODAL); // generic trade key used
             this.origin = origin;
             this.target = target;
             this.engine = engine;
@@ -3933,8 +3935,7 @@ public class DynastyManagementDialog extends ZeroDialog {
                 ? Math.min(current, Math.max(maxCount, perTargetLimit))
                 : spinnerMax;
 
-        Window owner = parent instanceof Window window ? window : SwingUtilities.getWindowAncestor(parent);
-        JDialog dialog = new JDialog(owner,
+        InWindowDialog dialog = new InWindowDialog(parent,
                 LanguageStrings.get(LanguageStrings.DIPLO_SEND_DIPLOMATS_TITLE),
                 Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setLayout(new BorderLayout());

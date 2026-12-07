@@ -23,6 +23,7 @@ import com.grimidk.formicempire.classes.constants.dynasty.PactRequestIncomingPol
 import com.grimidk.formicempire.classes.constants.misc.ResourceType;
 import com.grimidk.formicempire.classes.constants.dynasty.TradeMethod;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.CrossDynastyTradeProposal;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.world.Bridge;
@@ -2145,6 +2146,11 @@ public class DynastyDiplomacyService {
         if (colony == null) {
             return 0;
         }
+        if (colony.isPopulationSummarized()) {
+            return Math.min(
+                    colony.getCasteCount(GameConstants.CLASS_PRINCESS),
+                    colony.getAssignedRoleCount(GameConstants.ROLE_DIPLOMAT));
+        }
         int count = 0;
         for (Ant ant : colony.getPrincesses()) {
             if (ant.isAlive() && ant.getRole() == GameConstants.ROLE_DIPLOMAT) {
@@ -2210,35 +2216,87 @@ public class DynastyDiplomacyService {
     }
 
     private Colony spendDynastyRandomDrones(int count) {
-        List<Ant> liveDrones = new ArrayList<>();
-        Map<Ant, Colony> owners = new HashMap<>();
+        if (count <= 0) {
+            return dynasty.getCapital();
+        }
+        int totalDrones = 0;
+        List<Colony> droneColonies = new ArrayList<>();
         for (Colony colony : dynasty.getColonies()) {
-            for (Ant drone : colony.getDrones()) {
-                if (drone.isAlive()) {
-                    liveDrones.add(drone);
-                    owners.put(drone, colony);
-                }
+            int c = colony != null ? colony.getCasteCount(GameConstants.CLASS_DRONE) : 0;
+            if (c > 0) {
+                totalDrones += c;
+                droneColonies.add(colony);
             }
         }
-        if (liveDrones.size() < count) {
+        if (totalDrones < count) {
             return null;
         }
-        Collections.shuffle(liveDrones, GameRandom.getShuffleRandom());
-        Map<Colony, Integer> spentPerColony = new HashMap<>();
-        for (int i = 0; i < count; i++) {
-            Ant drone = liveDrones.get(i);
-            Colony colony = owners.get(drone);
-            drone.goDie(colony, DeathCause.OTHER);
-            colony.getDrones().remove(drone);
-            colony.recordAntDeath(drone, DeathCause.OTHER);
-            spentPerColony.merge(colony, 1, Integer::sum);
+        Map<Colony, Integer> takeByColony = new HashMap<>();
+        int remainingTotal = totalDrones;
+        int remainingTake = count;
+        for (int i = 0; i < droneColonies.size() && remainingTake > 0; i++) {
+            Colony colony = droneColonies.get(i);
+            int available = colony.getCasteCount(GameConstants.CLASS_DRONE);
+            int take;
+            if (i == droneColonies.size() - 1) {
+                take = Math.min(available, remainingTake);
+            } else {
+                double expected = remainingTake * (double) available / remainingTotal;
+                int floor = (int) expected;
+                take = floor + (GameRandom.nextDouble() < (expected - floor) ? 1 : 0);
+                take = Math.min(available, Math.min(remainingTake, take));
+            }
+            if (take > 0) {
+                takeByColony.put(colony, take);
+                remainingTake -= take;
+            }
+            remainingTotal -= available;
+        }
+        for (int i = 0; i < droneColonies.size() && remainingTake > 0; i++) {
+            Colony colony = droneColonies.get(i);
+            int already = takeByColony.getOrDefault(colony, 0);
+            int spare = colony.getCasteCount(GameConstants.CLASS_DRONE) - already;
+            if (spare > 0) {
+                int add = Math.min(spare, remainingTake);
+                takeByColony.put(colony, already + add);
+                remainingTake -= add;
+            }
         }
         Colony logColony = null;
         int mostSpent = 0;
-        for (Map.Entry<Colony, Integer> entry : spentPerColony.entrySet()) {
-            if (entry.getValue() > mostSpent) {
-                mostSpent = entry.getValue();
-                logColony = entry.getKey();
+        for (Map.Entry<Colony, Integer> entry : takeByColony.entrySet()) {
+            Colony colony = entry.getKey();
+            int take = entry.getValue();
+            if (take <= 0) {
+                continue;
+            }
+            ColonyPopulationSummary summary = colony.getPopulationSummary();
+            int spent = 0;
+            if (summary != null) {
+                spent = summary.removeFromClass(GameConstants.CLASS_DRONE, take);
+                if (spent > 0) {
+                    colony.recordSummarizedDeaths(spent, DeathCause.OTHER, false, false, true);
+                }
+            } else {
+                List<Ant> pool = new ArrayList<>();
+                for (Ant drone : colony.getDrones()) {
+                    if (drone != null && drone.isAlive()) {
+                        pool.add(drone);
+                    }
+                }
+                Collections.shuffle(pool, GameRandom.getShuffleRandom());
+                int removeCount = Math.min(take, pool.size());
+                for (int i = 0; i < removeCount; i++) {
+                    Ant drone = pool.get(i);
+                    drone.goDie(colony, DeathCause.OTHER);
+                    colony.getDrones().remove(drone);
+                    colony.recordAntDeath(drone, DeathCause.OTHER);
+                    spent++;
+                }
+            }
+            if (spent > mostSpent) {
+                mostSpent = spent;
+                logColony = colony;
             }
         }
         if (logColony == null) {
@@ -2250,6 +2308,9 @@ public class DynastyDiplomacyService {
     private int countLiveDrones(Colony colony) {
         if (colony == null) {
             return 0;
+        }
+        if (colony.isPopulationSummarized()) {
+            return colony.getCasteCount(GameConstants.CLASS_DRONE);
         }
         int count = 0;
         for (Ant drone : colony.getDrones()) {

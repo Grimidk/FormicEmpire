@@ -5,13 +5,24 @@ import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.KeyboardFocusManager;
 import java.awt.Window;
 import javax.swing.JDialog;
 import javax.swing.SwingUtilities;
-import java.awt.KeyboardFocusManager;
 
 public final class UiDialogUtils {
     private UiDialogUtils() {
+    }
+
+    public static void prepareDialog(InWindowDialog dialog, Component parent) {
+        if (dialog == null) {
+            return;
+        }
+        Container content = dialog.getContentPane();
+        content.setBackground(AssetStyles.UI_BG_PRIMARY);
+        dialog.refreshOverlayChromeTheme();
+        applyGameCursors(dialog, parent);
+        AssetStyles.applyThemeToContainer(content);
     }
 
     public static void prepareDialog(JDialog dialog, Component parent) {
@@ -24,6 +35,14 @@ public final class UiDialogUtils {
         AssetStyles.applyThemeToContainer(content);
     }
 
+    public static void show(InWindowDialog dialog, Component parent) {
+        prepareDialog(dialog, parent);
+        if (dialog.getSize().width <= 0 || dialog.getSize().height <= 0) {
+            dialog.pack();
+        }
+        dialog.setVisible(true);
+    }
+
     public static void show(JDialog dialog, Component parent) {
         prepareDialog(dialog, parent);
         if (dialog.getSize().width <= 0 || dialog.getSize().height <= 0) {
@@ -34,6 +53,10 @@ public final class UiDialogUtils {
     }
 
     public static Window resolveForegroundOwner(Component fallback) {
+        MainFrame mainFrame = InWindowDialog.resolveMainFrameAllowingActive(fallback);
+        if (mainFrame != null) {
+            return mainFrame;
+        }
         Window root = fallback instanceof Window window ? window : SwingUtilities.getWindowAncestor(fallback);
         Window active = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
         if (active != null && isUnderGameRoot(active, root)) {
@@ -66,6 +89,16 @@ public final class UiDialogUtils {
             }
         }
         return false;
+    }
+
+    private static void applyGameCursors(InWindowDialog dialog, Component parent) {
+        MainFrame mainFrame = dialog.getMainFrame();
+        if (mainFrame == null) {
+            mainFrame = InWindowDialog.resolveMainFrame(parent);
+        }
+        if (mainFrame != null) {
+            mainFrame.applyGameCursors(dialog);
+        }
     }
 
     private static void applyGameCursors(JDialog dialog, Component parent) {

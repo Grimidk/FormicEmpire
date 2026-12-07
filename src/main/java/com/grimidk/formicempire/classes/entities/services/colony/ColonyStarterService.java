@@ -263,7 +263,7 @@ public class ColonyStarterService {
             }
         }
         
-        if (colony.getPhysicsService() != null) {
+        if (colony.isActive() && colony.getPhysicsService() != null) {
             colony.getPhysicsService().randomizeAllAntPositions(colony);
         }
 

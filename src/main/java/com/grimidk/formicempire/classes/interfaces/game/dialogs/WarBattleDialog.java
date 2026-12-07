@@ -6,6 +6,7 @@ import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 
 import javax.swing.*;
 import java.awt.*;
@@ -19,13 +20,9 @@ public class WarBattleDialog extends ZeroDialog {
     private final BattleDialogSupport dialogSupport = new BattleDialogSupport();
     private final Engine engine;
 
-    public WarBattleDialog(JFrame owner, War war, Engine engine) {
-        this((Window) owner, war, engine);
-    }
-
-    public WarBattleDialog(Window owner, War war, Engine engine) {
+    public WarBattleDialog(Component owner, War war, Engine engine) {
         super(owner, LanguageStrings.DIALOG_BATTLE_TITLE, AssetStyles.DEFAULT_DIALOG_SIZE,
-                owner instanceof JDialog ? ModalityType.DOCUMENT_MODAL : ModalityType.APPLICATION_MODAL);
+                owner instanceof InWindowDialog ? Dialog.ModalityType.DOCUMENT_MODAL : Dialog.ModalityType.APPLICATION_MODAL);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         this.war = war;
         this.engine = engine;
@@ -48,13 +45,9 @@ public class WarBattleDialog extends ZeroDialog {
             }
         });
 
-        if (owner instanceof MainFrame mainFrame) {
-            mainFrame.applyGameCursors(this);
-        } else if (owner != null) {
-            Window root = SwingUtilities.getWindowAncestor(owner);
-            if (root instanceof MainFrame mainFrame) {
-                mainFrame.applyGameCursors(this);
-            }
+        MainFrame resolvedFrame = getMainFrame();
+        if (resolvedFrame != null) {
+            resolvedFrame.applyGameCursors(this);
         }
     }
 
@@ -62,7 +55,7 @@ public class WarBattleDialog extends ZeroDialog {
         battlePanel.startAnimation();
         battlePanel.refreshScene();
         dialogSupport.updateControls(engine);
-        dialogSupport.openFullScreen(this, getOwner(), engine);
+        dialogSupport.openFullScreen(this, getMainFrame() != null ? getMainFrame() : getOwner(), engine);
         setVisible(true);
     }
 

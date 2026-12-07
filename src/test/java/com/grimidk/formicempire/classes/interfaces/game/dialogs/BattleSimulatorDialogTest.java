@@ -278,11 +278,11 @@ class BattleSimulatorDialogTest {
                 assertEquals(LanguageStrings.get(LanguageStrings.UI_CLOSE), closeButton.getText());
                 assertTrue(dialog.southPanel.getPreferredSize().width <= 1180,
                         "South panel buttons should fit within dialog width without clipping");
-                assertTrue(dialog.isDisplayable());
+                assertTrue(dialog.isDialogAlive());
                 closeButton.doClick();
-                assertFalse(dialog.isDisplayable());
+                assertFalse(dialog.isDialogAlive());
             } finally {
-                if (dialog.isDisplayable()) {
+                if (dialog.isDialogAlive()) {
                     dialog.dispose();
                 }
             }

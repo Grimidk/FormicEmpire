@@ -40,6 +40,7 @@ import com.grimidk.formicempire.classes.interfaces.game.dialogs.ResearchTreePane
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.ZeroDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.HelpAnimatedSpriteLabel;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 import com.grimidk.formicempire.classes.infrasctructure.assets.ClasspathTextFiles;
 import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
@@ -181,9 +182,9 @@ public class HelpPanel extends JPanel {
         AssetStyles.styleButton(backButton);
         backButton.addActionListener(e -> {
             if (inDialog) {
-                Window window = SwingUtilities.getWindowAncestor(this);
-                if (window instanceof JDialog) {
-                    window.dispose();
+                InWindowDialog host = InWindowDialog.findAncestor(this);
+                if (host != null) {
+                    host.dispose();
                 }
             } else {
                 this.frame.showCard(MainFrame.CARD_INIT);
@@ -548,9 +549,9 @@ public class HelpPanel extends JPanel {
         AssetStyles.styleButton(replayBtn);
         replayBtn.addActionListener(e -> {
             if (inDialog && frame != null && frame.getGamePanel() != null && frame.getGamePanel().isEngineStarted()) {
-                Window w = SwingUtilities.getWindowAncestor(this);
-                if (w != null) {
-                    w.dispose();
+                InWindowDialog host = InWindowDialog.findAncestor(this);
+                if (host != null) {
+                    host.dispose();
                 }
                 frame.getGamePanel().startTutorialSpotlightTour();
             } else {
@@ -2507,8 +2508,8 @@ public class HelpPanel extends JPanel {
     }
 
     public static void showTutorialDialog(Component parent, Engine engine) {
-        Window window = SwingUtilities.getWindowAncestor(parent);
-        JDialog dialog = new JDialog(window, LanguageStrings.withAppDisplayName(LanguageStrings.HELP_TUTORIAL_TITLE), Dialog.ModalityType.APPLICATION_MODAL);
+        MainFrame mainFrame = InWindowDialog.resolveMainFrameAllowingActive(parent);
+        InWindowDialog dialog = new InWindowDialog(mainFrame != null ? mainFrame : parent, LanguageStrings.withAppDisplayName(LanguageStrings.HELP_TUTORIAL_TITLE), Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setLayout(new BorderLayout());
 
         String[] pageTitleKeys = {
@@ -2750,8 +2751,8 @@ public class HelpPanel extends JPanel {
     }
 
     private static void showTextFileDialog(Component parent, String titleKey, String text) {
-        Window window = SwingUtilities.getWindowAncestor(parent);
-        JDialog dialog = new JDialog(window, LanguageStrings.get(titleKey), Dialog.ModalityType.APPLICATION_MODAL);
+        MainFrame mainFrame = InWindowDialog.resolveMainFrameAllowingActive(parent);
+        InWindowDialog dialog = new InWindowDialog(mainFrame != null ? mainFrame : parent, LanguageStrings.get(titleKey), Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setLayout(new BorderLayout());
 
         JTextArea textArea = new JTextArea(text);
@@ -2777,7 +2778,7 @@ public class HelpPanel extends JPanel {
         buttonPanel.add(closeButton);
 
         dialog.add(buttonPanel, BorderLayout.SOUTH);
-        UiDialogUtils.show(dialog, window != null ? window : parent);
+        UiDialogUtils.show(dialog, mainFrame != null ? mainFrame : parent);
     }
 
     JTabbedPane getMainTabsForTest() {
@@ -2801,6 +2802,7 @@ public class HelpPanel extends JPanel {
 
         public HelpDialog(MainFrame frame) {
             super(frame, LanguageStrings.UI_HELP, AssetStyles.DEFAULT_DIALOG_SIZE);
+            setFillParent(true);
 
             setLayout(new BorderLayout());
 
@@ -2828,25 +2830,18 @@ public class HelpPanel extends JPanel {
 
         @Override
         public void showDialog() {
-            if (getOwner() != null && getOwner().isVisible()) {
-                setBounds(getOwner().getBounds());
-                setPreferredSize(getOwner().getSize());
-            }
             refreshDialog();
             normalizeSouthPanelButtons();
             disableFocusTraversal(this);
-            if (getOwner() != null && getOwner().isVisible()) {
-                setBounds(getOwner().getBounds());
+            MainFrame mainFrame = getMainFrame();
+            if (mainFrame != null) {
+                mainFrame.applyGameCursors(this);
             } else {
                 Dimension size = getPreferredSize();
                 if (size == null || size.width < AssetStyles.DEFAULT_DIALOG_SIZE.width) {
                     size = AssetStyles.DEFAULT_DIALOG_SIZE;
                 }
                 setSize(size);
-                setLocationRelativeTo(null);
-            }
-            if (getOwner() instanceof MainFrame mainFrame) {
-                mainFrame.applyGameCursors(this);
             }
             setVisible(true);
         }

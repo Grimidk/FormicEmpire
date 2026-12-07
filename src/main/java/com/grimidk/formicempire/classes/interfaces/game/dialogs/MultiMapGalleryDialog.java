@@ -16,6 +16,7 @@ import com.grimidk.formicempire.classes.interfaces.game.gamepanels.MiniMapPanel;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.DiceRollResource;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 
@@ -23,7 +24,6 @@ import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -31,6 +31,9 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JTextField;
+import javax.swing.JViewport;
+import javax.swing.ScrollPaneConstants;
+import javax.swing.Scrollable;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
@@ -39,6 +42,8 @@ import javax.swing.WindowConstants;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GraphicsEnvironment;
@@ -46,6 +51,7 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.LayoutManager;
 import java.awt.Rectangle;
 import java.awt.Window;
 import java.awt.event.KeyEvent;
@@ -54,7 +60,7 @@ import java.awt.event.WindowEvent;
 import java.util.ArrayList;
 import java.util.List;
 
-public class MultiMapGalleryDialog extends JDialog {
+public class MultiMapGalleryDialog extends InWindowDialog {
     private static final int MAP_COUNT = 12;
     private final Engine engine;
     private final List<MiniMapPanel> mapPanels = new ArrayList<>();
@@ -85,17 +91,14 @@ public class MultiMapGalleryDialog extends JDialog {
     }
 
     public MultiMapGalleryDialog(Window owner, Engine engine) {
-        super(owner, LanguageStrings.get(LanguageStrings.MULTI_MAP_TITLE), ModalityType.DOCUMENT_MODAL);
+        super(owner, LanguageStrings.get(LanguageStrings.MULTI_MAP_TITLE), Dialog.ModalityType.DOCUMENT_MODAL);
         this.engine = engine;
         setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        setFillParent(true);
 
-        if (owner instanceof MainFrame mainFrame) {
-            mainFrame.applyGameCursors(this);
-        } else if (owner != null) {
-            Window root = SwingUtilities.getWindowAncestor(owner);
-            if (root instanceof MainFrame mf) {
-                mf.applyGameCursors(this);
-            }
+        MainFrame resolvedFrame = getMainFrame();
+        if (resolvedFrame != null) {
+            resolvedFrame.applyGameCursors(this);
         }
 
         JPanel contentPane = new JPanel(new BorderLayout());
@@ -191,20 +194,22 @@ public class MultiMapGalleryDialog extends JDialog {
         northPanel.add(resetParamsButton);
         contentPane.add(northPanel, BorderLayout.NORTH);
 
-        JPanel gridPanel = new JPanel(new GridLayout(3, 4, 10, 10));
+        GalleryGridPanel gridPanel = new GalleryGridPanel(new GridLayout(3, 4, 10, 10));
         gridPanel.setBackground(AssetStyles.UI_BG_PRIMARY);
         gridPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
         for (int i = 0; i < MAP_COUNT; i++) {
             final int cardIndex = i;
             JPanel card = new JPanel(new BorderLayout(0, 4));
+            card.setMinimumSize(new Dimension(0, 0));
             card.setBackground(AssetStyles.UI_BG_SECONDARY);
             card.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createLineBorder(AssetStyles.BORDER_COLOR, AssetStyles.BORDER_THICKNESS_INTERNAL),
                     BorderFactory.createEmptyBorder(6, 6, 6, 6)));
 
             MiniMapPanel miniMap = new MiniMapPanel(null, (World) null, null);
-            miniMap.setPreferredSize(new Dimension(240, 150));
+            miniMap.setMinimumSize(new Dimension(120, 80));
+            miniMap.setPreferredSize(new Dimension(220, 145));
             mapPanels.add(miniMap);
             card.add(miniMap, BorderLayout.CENTER);
 
@@ -212,8 +217,9 @@ public class MultiMapGalleryDialog extends JDialog {
             cardSouth.setOpaque(false);
 
             JLabel statLabel = new JLabel(LanguageStrings.get(LanguageStrings.MULTI_MAP_GENERATING), SwingConstants.CENTER);
-            statLabel.setFont(AssetStyles.FONT_NORMAL);
+            statLabel.setFont(AssetStyles.FONT_SMALL);
             statLabel.setForeground(AssetStyles.FONT_COLOR);
+            statLabel.setMinimumSize(new Dimension(0, 0));
             statLabels.add(statLabel);
             cardSouth.add(statLabel, BorderLayout.NORTH);
 
@@ -241,6 +247,8 @@ public class MultiMapGalleryDialog extends JDialog {
         }
 
         JScrollPane scrollPane = new JScrollPane(gridPanel);
+        scrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scrollPane.getVerticalScrollBar().setUnitIncrement(24);
         scrollPane.setBorder(BorderFactory.createEmptyBorder());
         scrollPane.getViewport().setBackground(AssetStyles.UI_BG_PRIMARY);
         contentPane.add(scrollPane, BorderLayout.CENTER);
@@ -321,10 +329,15 @@ public class MultiMapGalleryDialog extends JDialog {
         worldSizeCombo.setSelectedItem(GameConstants.getDefaultWorldSizePreset());
     }
 
-    private void closeDialog() {
+    @Override
+    public void dispose() {
         if (currentWorker != null && !currentWorker.isDone()) {
             currentWorker.cancel(true);
         }
+        super.dispose();
+    }
+
+    private void closeDialog() {
         dispose();
     }
 
@@ -492,10 +505,7 @@ public class MultiMapGalleryDialog extends JDialog {
                 targetWorld,
                 LanguageStrings.format(LanguageStrings.MULTI_MAP_DEFAULT_NAME_FMT, index + 1),
                 3);
-        Window owner = getOwner();
-        MainFrame mf = (owner instanceof MainFrame m)
-                ? m
-                : (SwingUtilities.getWindowAncestor(this) instanceof MainFrame m ? m : null);
+        MainFrame mf = getMainFrame();
         Engine eng = this.engine != null ? this.engine : (mf != null ? mf.getEngine() : null);
         WorldBuilderDialog builder = new WorldBuilderDialog(mf, eng, data);
         builder.setVisible(true);
@@ -640,6 +650,7 @@ public class MultiMapGalleryDialog extends JDialog {
                         String info = String.format(LanguageStrings.get(LanguageStrings.MULTI_MAP_STATS_FMT),
                                 w.getContinentCount(), w.getIslandCount(), contPct, icePct);
                         statLabels.get(index).setText(info);
+                        statLabels.get(index).setToolTipText(info);
                         copyButtons.get(index).setEnabled(true);
                         editButtons.get(index).setEnabled(true);
                         generatedCount++;
@@ -660,5 +671,39 @@ public class MultiMapGalleryDialog extends JDialog {
             }
         };
         currentWorker.execute();
+    }
+
+    static final class GalleryGridPanel extends JPanel implements Scrollable {
+        GalleryGridPanel(LayoutManager layout) {
+            super(layout);
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 24;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return Math.max(24, orientation == SwingConstants.VERTICAL
+                    ? visibleRect.height - 24
+                    : visibleRect.width - 24);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return getParent() instanceof JViewport viewport
+                    && viewport.getHeight() >= getPreferredSize().height;
+        }
     }
 }

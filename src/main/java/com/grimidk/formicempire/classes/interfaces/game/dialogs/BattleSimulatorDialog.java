@@ -40,6 +40,7 @@ import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.DiceRollResource;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 
@@ -64,6 +65,7 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GraphicsEnvironment;
@@ -410,11 +412,9 @@ public class BattleSimulatorDialog extends ZeroDialog {
 
     public BattleSimulatorDialog(Window owner, Engine engine) {
         super(owner, LanguageStrings.UI_BATTLE_SIMULATOR, new Dimension(1180, 780));
-        this.mainFrame = owner instanceof MainFrame mf ? mf : null;
+        this.mainFrame = InWindowDialog.resolveMainFrame(owner);
         this.engine = engine;
-        if (this.mainFrame != null && !MainFrame.CARD_GAME.equals(this.mainFrame.getCurrentCard())) {
-            this.mainFrame.setMainMenuLoaded(false);
-        }
+        setFillParent(true);
 
         List<AntSpecies> allSpecies = GameConstants.getSpecies();
         this.defaultAttackerSpecies = GameConstants.SPECIES_OMNI;
@@ -476,15 +476,6 @@ public class BattleSimulatorDialog extends ZeroDialog {
         updateWarPreview();
         updateCritterPreview();
 
-        addWindowListener(new WindowAdapter() {
-            @Override
-            public void windowClosed(WindowEvent e) {
-                if (mainFrame != null && !MainFrame.CARD_GAME.equals(mainFrame.getCurrentCard())) {
-                    mainFrame.setMainMenuLoaded(true);
-                }
-            }
-        });
-
         UiDialogUtils.prepareDialog(this, owner);
     }
 
@@ -524,13 +515,8 @@ public class BattleSimulatorDialog extends ZeroDialog {
     public void showDialog() {
         refreshDialog();
         disableFocusTraversal(this);
-        Window owner = getOwner();
-        Rectangle bounds = (owner != null && owner.isShowing())
-                ? owner.getBounds()
-                : GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-        setBounds(bounds);
-        if (owner instanceof MainFrame mf) {
-            mf.applyGameCursors(this);
+        if (mainFrame != null) {
+            mainFrame.applyGameCursors(this);
         }
         setVisible(true);
     }
@@ -731,12 +717,12 @@ public class BattleSimulatorDialog extends ZeroDialog {
 
     private void launchBattleRush() {
         if (isCritterTabSelected()) {
-            runBattleRush(engine, this::isDisplayable, startingSpeed -> {
+            runBattleRush(engine, this::isDialogAlive, startingSpeed -> {
                 randomizeCritterBattle();
                 return runSingleCritterBattle(false, startingSpeed, false);
             });
         } else {
-            runBattleRush(engine, this::isDisplayable, startingSpeed -> {
+            runBattleRush(engine, this::isDialogAlive, startingSpeed -> {
                 randomizeArmies();
                 return runSingleBattle(false, startingSpeed, false);
             });
@@ -801,7 +787,7 @@ public class BattleSimulatorDialog extends ZeroDialog {
                 sim.world().getWarService().concludeWar(sim.war(), winnerId, LanguageStrings.WAR_CONCLUSION_DEFEAT);
             }
             SwingUtilities.invokeLater(() -> {
-                if (battleDialog.isDisplayable()) {
+                if (battleDialog.isDialogAlive()) {
                     battleDialog.liveUpdate();
                 }
             });
@@ -820,7 +806,7 @@ public class BattleSimulatorDialog extends ZeroDialog {
             battleDialog.showDialog();
             battleCompleted = !sim.war().isActive();
         } finally {
-            if (battleDialog.isDisplayable()) {
+            if (battleDialog.isDialogAlive()) {
                 battleDialog.dispose();
             }
             if (engine != null) {
@@ -917,19 +903,19 @@ public class BattleSimulatorDialog extends ZeroDialog {
                 engine,
                 sim.battleId(),
                 sim.battleKind(),
-                ModalityType.DOCUMENT_MODAL);
+                Dialog.ModalityType.DOCUMENT_MODAL);
         Runnable hourTickListener = () -> {
             TickOutcome outcome = sim.tickHour();
             if (outcome != TickOutcome.CONTINUE) {
                 SwingUtilities.invokeLater(() -> {
-                    if (battleDialog.isDisplayable()) {
+                    if (battleDialog.isDialogAlive()) {
                         battleDialog.liveUpdate();
                     }
                 });
             }
         };
         Runnable minuteTickListener = () -> SwingUtilities.invokeLater(() -> {
-            if (battleDialog.isDisplayable()) {
+            if (battleDialog.isDialogAlive()) {
                 battleDialog.liveUpdate();
             }
         });
@@ -948,7 +934,7 @@ public class BattleSimulatorDialog extends ZeroDialog {
             battleDialog.showDialog();
             battleCompleted = sim.isFinished();
         } finally {
-            if (battleDialog.isDisplayable()) {
+            if (battleDialog.isDialogAlive()) {
                 battleDialog.dispose();
             }
             if (engine != null) {

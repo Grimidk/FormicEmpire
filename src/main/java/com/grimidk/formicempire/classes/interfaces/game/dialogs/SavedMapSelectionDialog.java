@@ -11,6 +11,7 @@ import com.grimidk.formicempire.classes.interfaces.MainFrame;
 import com.grimidk.formicempire.classes.interfaces.game.gamepanels.MiniMapPanel;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 
@@ -18,12 +19,12 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
@@ -47,7 +48,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 
-public class SavedMapSelectionDialog extends JDialog {
+public class SavedMapSelectionDialog extends InWindowDialog {
 
     private static final int PAGE_SIZE = 12;
 
@@ -89,19 +90,21 @@ public class SavedMapSelectionDialog extends JDialog {
         this.engine = engine;
         this.allowSelect = allowSelect;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        setFillParent(true);
         setMinimumSize(new Dimension(860, 640));
         setPreferredSize(new Dimension(1080, 780));
 
         JPanel contentPane = new JPanel(new BorderLayout());
         contentPane.setBackground(AssetStyles.UI_BG_PRIMARY);
 
-        JPanel gridPanel = new JPanel(new GridLayout(3, 4, 10, 10));
+        MultiMapGalleryDialog.GalleryGridPanel gridPanel = new MultiMapGalleryDialog.GalleryGridPanel(new GridLayout(3, 4, 10, 10));
         gridPanel.setBackground(AssetStyles.UI_BG_PRIMARY);
         gridPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
         for (int i = 0; i < PAGE_SIZE; i++) {
             final int slotIndex = i;
             JPanel card = new JPanel(new BorderLayout(0, 4));
+            card.setMinimumSize(new Dimension(0, 0));
             card.setBackground(AssetStyles.UI_BG_SECONDARY);
             card.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createLineBorder(AssetStyles.BORDER_COLOR, AssetStyles.BORDER_THICKNESS_INTERNAL),
@@ -110,6 +113,7 @@ public class SavedMapSelectionDialog extends JDialog {
             JLabel nameLabel = new JLabel("", SwingConstants.CENTER);
             nameLabel.setFont(AssetStyles.FONT_BOLD);
             nameLabel.setForeground(AssetStyles.FONT_COLOR_BRIGHT);
+            nameLabel.setMinimumSize(new Dimension(0, 0));
             nameLabels.add(nameLabel);
             card.add(nameLabel, BorderLayout.NORTH);
 
@@ -136,17 +140,19 @@ public class SavedMapSelectionDialog extends JDialog {
             cardSouth.setOpaque(false);
 
             JLabel statLabel = new JLabel("", SwingConstants.CENTER);
-            statLabel.setFont(AssetStyles.FONT_NORMAL);
+            statLabel.setFont(AssetStyles.FONT_SMALL);
             statLabel.setForeground(AssetStyles.FONT_COLOR);
+            statLabel.setMinimumSize(new Dimension(0, 0));
             statLabels.add(statLabel);
             cardSouth.add(statLabel, BorderLayout.NORTH);
 
-            JPanel actionPanel = new JPanel(new GridLayout(1, allowSelect ? 3 : 2, 6, 0));
+            JPanel actionPanel = new JPanel(new GridLayout(1, allowSelect ? 3 : 2, 4, 0));
             actionPanel.setOpaque(false);
 
             if (allowSelect) {
                 JButton selectBtn = new JButton(LanguageStrings.get(LanguageStrings.SAVED_MAP_SELECT));
                 AssetStyles.styleCompactButton(selectBtn);
+                selectBtn.setMinimumSize(new Dimension(0, AssetStyles.MIN_CONTROL_HIT_SIZE));
                 selectBtn.setEnabled(false);
                 selectBtn.addActionListener(e -> selectMapAt(slotIndex));
                 selectButtons.add(selectBtn);
@@ -155,6 +161,7 @@ public class SavedMapSelectionDialog extends JDialog {
 
             JButton editBtn = new JButton(LanguageStrings.get(LanguageStrings.UI_EDIT));
             AssetStyles.styleCompactButton(editBtn);
+            editBtn.setMinimumSize(new Dimension(0, AssetStyles.MIN_CONTROL_HIT_SIZE));
             editBtn.setEnabled(false);
             editBtn.addActionListener(e -> editMapAt(slotIndex));
             editButtons.add(editBtn);
@@ -162,6 +169,7 @@ public class SavedMapSelectionDialog extends JDialog {
 
             JButton deleteBtn = new JButton(LanguageStrings.get(LanguageStrings.SAVED_MAP_DELETE));
             AssetStyles.styleCompactButton(deleteBtn);
+            deleteBtn.setMinimumSize(new Dimension(0, AssetStyles.MIN_CONTROL_HIT_SIZE));
             deleteBtn.setEnabled(false);
             deleteBtn.addActionListener(e -> deleteMapAt(slotIndex));
             deleteButtons.add(deleteBtn);
@@ -175,6 +183,8 @@ public class SavedMapSelectionDialog extends JDialog {
         }
 
         JScrollPane scrollPane = new JScrollPane(gridPanel);
+        scrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scrollPane.getVerticalScrollBar().setUnitIncrement(24);
         scrollPane.setBorder(BorderFactory.createEmptyBorder());
         scrollPane.getViewport().setBackground(AssetStyles.UI_BG_PRIMARY);
         contentPane.add(scrollPane, BorderLayout.CENTER);
@@ -249,6 +259,12 @@ public class SavedMapSelectionDialog extends JDialog {
         UiDialogUtils.prepareDialog(this, owner);
         Rectangle maxBounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
         setBounds(maxBounds);
+    }
+
+    @Override
+    public void dispose() {
+        cancelCurrentWorker();
+        super.dispose();
     }
 
     private void cancelCurrentWorker() {
@@ -362,6 +378,7 @@ public class SavedMapSelectionDialog extends JDialog {
                             ? d.mapName
                             : LanguageStrings.format(LanguageStrings.MULTI_MAP_DEFAULT_NAME_FMT, startIndex + idx + 1);
                     nameLabels.get(idx).setText(displayName);
+                    nameLabels.get(idx).setToolTipText(displayName);
                     miniMaps.get(idx).setExplicitWorld(w);
 
                     int totalHexes = (w.getHexes() != null) ? w.getHexes().size() : 0;
@@ -380,6 +397,7 @@ public class SavedMapSelectionDialog extends JDialog {
                     String info = String.format(LanguageStrings.get(LanguageStrings.SAVED_MAP_STATS_FMT),
                             w.getWorldWidth(), w.getWorldHeight(), landPct, w.getContinentCount(), w.getIslandCount());
                     statLabels.get(idx).setText(info);
+                    statLabels.get(idx).setToolTipText(info);
                     if (allowSelect && idx < selectButtons.size()) {
                         selectButtons.get(idx).setEnabled(true);
                     }

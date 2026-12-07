@@ -8,16 +8,19 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
+import com.grimidk.formicempire.classes.constants.critter.ant.AntModProfile;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
 import com.grimidk.formicempire.classes.constants.misc.ResourceType;
 import com.grimidk.formicempire.classes.constants.unlocks.Assimilation;
 import com.grimidk.formicempire.classes.constants.world.Biome;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
-import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
+import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.world.Bridge;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.world.ResourceSource;
@@ -895,6 +898,12 @@ public class ColonyLabourService {
             return;
         }
 
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            runSummarizedNuptial(colony, summary, world, currentHex);
+            return;
+        }
+
         colony.getPopulationService().runPrincessRoleAssignment(colony, null);
 
         List<Ant> allDrones = collectAvailableDrones(colony);
@@ -984,9 +993,100 @@ public class ColonyLabourService {
         }
     }
 
+    private void runSummarizedNuptial(
+            Colony colony, ColonyPopulationSummary summary, World world, Hex currentHex) {
+        int availableDrones = summary.getAvailableForTrade(GameConstants.CLASS_DRONE);
+        int availableBreeders = computeSummarizedBreederCount(colony, summary);
+        if (availableDrones <= 0 || availableBreeders <= 0) {
+            return;
+        }
+
+        int potentialQueens = Math.min(availableDrones, availableBreeders);
+        int currentQueens = summary.getCount(GameConstants.CLASS_QUEEN);
+        int maxQueens = colony.getStatsService().getQueensCapacity(colony);
+        int spaceAvailable = maxQueens - currentQueens;
+        int queensToAdd = 0;
+        int queensLeaving = 0;
+        boolean queenless = currentQueens == 0;
+
+        if (spaceAvailable > 0) {
+            queensToAdd = Math.min(spaceAvailable, potentialQueens);
+            if (!queenless) {
+                queensLeaving = potentialQueens - queensToAdd;
+            }
+        } else if (!queenless) {
+            queensLeaving = potentialQueens;
+        }
+
+        if (queenless && queensToAdd <= 0) {
+            return;
+        }
+
+        int pairsToFly = queenless ? queensToAdd : potentialQueens;
+        if (pairsToFly <= 0) {
+            return;
+        }
+
+        summary.removeFromClass(GameConstants.CLASS_DRONE, pairsToFly);
+        Map<Integer, Integer> removedMods =
+                summary.removeFromClassReturningMods(GameConstants.CLASS_PRINCESS, pairsToFly);
+
+        for (int i = 0; i < queensToAdd; i++) {
+            int inheritedCode = summary.sampleModCode(removedMods);
+            summary.addAnts(GameConstants.CLASS_QUEEN, 1, 0, inheritedCode);
+        }
+
+        if (queensToAdd > 0) {
+            colony.setDaysWithoutQueen(0);
+        }
+        colony.invalidateActiveRoleCountCache();
+        colony.markRoleAssignmentDirty();
+
+        colony.logEvent(ColonyLogPrefixes.NUPTIAL + " "
+            + String.format(LanguageStrings.get(LanguageStrings.LOG_NUPTIAL_QUEENS_FMT), queensToAdd));
+
+        if (colony.getDynasty() != null) {
+            colony.getDynasty().incrementNuptialFlights();
+        }
+        if (world != null) {
+            Dynasty dynasty = colony.getDynasty();
+            world.getHistoryService().record(WorldHistoryEventType.NUPTIAL_FLIGHT,
+                    LanguageStrings.HISTORY_NUPTIAL_FLIGHT_FMT,
+                    dynasty != null ? dynasty.getId() : -1, colony.getId(), -1,
+                    WorldHistoryEvent.colonyArg(colony.getId()),
+                    WorldHistoryEvent.plainArg(queensToAdd),
+                    WorldHistoryEvent.plainArg(queensLeaving));
+        }
+
+        if (queensLeaving > 0) {
+            runSpreading(colony, queensLeaving, world, currentHex);
+        }
+    }
+
+    private static int computeSummarizedBreederCount(Colony colony, ColonyPopulationSummary summary) {
+        int availablePrincesses = summary.getAvailableForTrade(GameConstants.CLASS_PRINCESS);
+        if (availablePrincesses <= 0) {
+            return 0;
+        }
+        int nonBreederQuotas = 0;
+        for (AntRole role : GameConstants.getAntRoles()) {
+            if (role != null
+                    && role.getAntClass() == GameConstants.CLASS_PRINCESS
+                    && role != GameConstants.ROLE_BREEDER) {
+                nonBreederQuotas += colony.getAssignedRoleCount(role);
+            }
+        }
+        return Math.max(0, availablePrincesses - nonBreederQuotas);
+    }
+
     public static boolean meetsNuptialRequirements(Colony colony) {
         if (colony == null || !colony.hasUpgrade(GameUnlocks.TYPE_PRINCESS)) {
             return false;
+        }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            return summary.getAvailableForTrade(GameConstants.CLASS_DRONE) > 0
+                    && computeSummarizedBreederCount(colony, summary) > 0;
         }
         if (colony.getDrones().isEmpty() || colony.getPrincesses().isEmpty()) {
             return false;

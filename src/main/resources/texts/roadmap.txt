@@ -6,7 +6,8 @@ To Fix (By decreasing priority):
 	High:
 		(none right now)
 	Mid:
-		(none right now)
+		make sure scripts run in all machines without addiontal downloads
+		map gallery is cutting off the 4th map 
 	Low:
 		(none right now)
 	Important not Urgent:
@@ -84,7 +85,7 @@ Other assets:
 To Feature (to be done in priority order by blocks): 
 Needed for launch (v1.0) (Launch Version):
 	Priority:
-		rework popups and dialogs to not be different windows and make mainframe borderless (setting default)
+		(none right now)
 
 	Everything else :
 		critter system:

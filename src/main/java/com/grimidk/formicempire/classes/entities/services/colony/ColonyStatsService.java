@@ -1,10 +1,12 @@
 package com.grimidk.formicempire.classes.entities.services.colony;
 
 import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
+import com.grimidk.formicempire.classes.constants.critter.ant.AntModProfile;
 import com.grimidk.formicempire.classes.constants.unlocks.Building;
 import com.grimidk.formicempire.classes.constants.world.Temperature;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.services.dynasty.DynastySynergyService;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
@@ -15,9 +17,169 @@ import java.util.List;
 import java.util.Map;
 
 public class ColonyStatsService {
-    
+
+    private static final float[] SPLIT_10_90 = {0.1f, 0.9f};
+    private static final float[] SPLIT_20_80 = {0.2f, 0.8f};
+    private static final float[] SPLIT_90_10 = {0.9f, 0.1f};
+    private static final float[] SPLIT_50_50 = {0.5f, 0.5f};
+
+    private static final StatsSnapshot EMPTY_SNAPSHOT = new StatsSnapshot(
+            null, null, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0f, 0f, 0f, 1f, 0f, 0.20, 0.0, 0.0, false);
+
+    private volatile StatsSnapshot cachedSnapshot;
+
+    private static final class StatsSnapshot {
+        final Colony colony;
+        final Dynasty dynasty;
+        final int buildingsVersion;
+        final int upgradesVersion;
+        final int buildingsSize;
+        final int upgradesSize;
+        final int plantsCapacity;
+        final int mushroomsCapacity;
+        final int proteinCapacity;
+        final int waterCapacity;
+        final int syrupsCapacity;
+        final int resinsCapacity;
+        final int mineralsCapacity;
+        final int eggsCapacity;
+        final int queensCapacity;
+        final int researchSpeed;
+        final int passiveLabResearcherBonus;
+        final float layingRate;
+        final float conversionRate;
+        final float collectingRate;
+        final float meatEatingEfficiency;
+        final float gravingRate;
+        final double thirstBaseResistance;
+        final double passiveWaterHourly;
+        final double passiveProteinHourly;
+        final boolean hasRoleHunter;
+
+        StatsSnapshot(
+                Colony colony,
+                Dynasty dynasty,
+                int buildingsVersion,
+                int upgradesVersion,
+                int buildingsSize,
+                int upgradesSize,
+                int plantsCapacity,
+                int mushroomsCapacity,
+                int proteinCapacity,
+                int waterCapacity,
+                int syrupsCapacity,
+                int resinsCapacity,
+                int mineralsCapacity,
+                int eggsCapacity,
+                int queensCapacity,
+                int researchSpeed,
+                int passiveLabResearcherBonus,
+                float layingRate,
+                float conversionRate,
+                float collectingRate,
+                float meatEatingEfficiency,
+                float gravingRate,
+                double thirstBaseResistance,
+                double passiveWaterHourly,
+                double passiveProteinHourly,
+                boolean hasRoleHunter) {
+            this.colony = colony;
+            this.dynasty = dynasty;
+            this.buildingsVersion = buildingsVersion;
+            this.upgradesVersion = upgradesVersion;
+            this.buildingsSize = buildingsSize;
+            this.upgradesSize = upgradesSize;
+            this.plantsCapacity = plantsCapacity;
+            this.mushroomsCapacity = mushroomsCapacity;
+            this.proteinCapacity = proteinCapacity;
+            this.waterCapacity = waterCapacity;
+            this.syrupsCapacity = syrupsCapacity;
+            this.resinsCapacity = resinsCapacity;
+            this.mineralsCapacity = mineralsCapacity;
+            this.eggsCapacity = eggsCapacity;
+            this.queensCapacity = queensCapacity;
+            this.researchSpeed = researchSpeed;
+            this.passiveLabResearcherBonus = passiveLabResearcherBonus;
+            this.layingRate = layingRate;
+            this.conversionRate = conversionRate;
+            this.collectingRate = collectingRate;
+            this.meatEatingEfficiency = meatEatingEfficiency;
+            this.gravingRate = gravingRate;
+            this.thirstBaseResistance = thirstBaseResistance;
+            this.passiveWaterHourly = passiveWaterHourly;
+            this.passiveProteinHourly = passiveProteinHourly;
+            this.hasRoleHunter = hasRoleHunter;
+        }
+
+        boolean matches(Colony c, Dynasty d, int bVer, int uVer, int bSize, int uSize) {
+            return this.colony == c
+                    && this.dynasty == d
+                    && this.buildingsVersion == bVer
+                    && this.upgradesVersion == uVer
+                    && this.buildingsSize == bSize
+                    && this.upgradesSize == uSize;
+        }
+    }
+
+    private StatsSnapshot snapshotFor(Colony colony) {
+        if (colony == null) {
+            return EMPTY_SNAPSHOT;
+        }
+        Dynasty dynasty = colony.getDynasty();
+        int bVer = colony.getBuildingsVersion();
+        int bSize = colony.getUnlockedBuildings().size();
+        int uVer = dynasty != null ? dynasty.getUpgradesVersion() : 0;
+        int uSize = dynasty != null ? dynasty.getUnlockedUpgrades().size() : 0;
+        StatsSnapshot snap = this.cachedSnapshot;
+        if (snap != null && snap.matches(colony, dynasty, bVer, uVer, bSize, uSize)) {
+            return snap;
+        }
+
+        int plantsCap = computePlantsCapacity(colony);
+        int mushroomsCap = computeMushroomsCapacity(colony);
+        int proteinCap = computeProteinCapacity(colony);
+        int waterCap = computeWaterCapacity(colony);
+        int syrupsCap = computeSyrupsCapacity(colony);
+        int resinsCap = computeResinsCapacity(colony);
+        int mineralsCap = computeMineralsCapacity(colony);
+        int eggsCap = computeEggsCapacity(colony);
+        int queensCap = computeQueensCapacity(colony);
+        int resSpeed = computeResearchSpeed(colony);
+        int labBonus = computePassiveLabResearcherBonus(colony);
+        float layRate = computeLayingRate(colony);
+        float convRate = computeConversionRate(colony);
+        float collRate = computeCollectingRate(colony);
+        float meatEff = computeMeatEatingEfficiency(colony);
+        float gravRate = computeGravingRate(colony);
+        double thirstRes = computeThirstBaseResistance(colony);
+        double passiveWater = 0.0;
+        if (colony.hasBuilding(GameUnlocks.PASSIVE_WATER)) {
+            double dailyPct = colony.hasUpgrade(GameUnlocks.STAT_PASSIVE_1) ? 0.20 : 0.10;
+            passiveWater = (waterCap * dailyPct) / 24.0;
+        }
+        double passiveProtein = 0.0;
+        if (colony.hasBuilding(GameUnlocks.PASSIVE_PROTEIN)) {
+            passiveProtein = (proteinCap * GameNumbers.WEB_BUILDING_PROTEIN_DAILY_FRACTION) / 24.0;
+        }
+        boolean hasHunter = colony.hasUpgrade(GameUnlocks.ROLE_HUNTER);
+
+        StatsSnapshot fresh = new StatsSnapshot(
+                colony, dynasty, bVer, uVer, bSize, uSize,
+                plantsCap, mushroomsCap, proteinCap, waterCap, syrupsCap, resinsCap, mineralsCap, eggsCap, queensCap,
+                resSpeed, labBonus, layRate, convRate, collRate, meatEff, gravRate,
+                thirstRes, passiveWater, passiveProtein, hasHunter);
+        this.cachedSnapshot = fresh;
+        return fresh;
+    }
+
     // --- Capacities ---
     public int getPlantsCapacity(Colony colony) {
+        return snapshotFor(colony).plantsCapacity;
+    }
+
+    private static int computePlantsCapacity(Colony colony) {
         int base = 0;
         if (colony.hasBuilding(GameUnlocks.PLANT_CHAMBER_5)) base = 400000;
         else if (colony.hasBuilding(GameUnlocks.PLANT_CHAMBER_4)) base = 150000;
@@ -34,7 +196,12 @@ public class ColonyStatsService {
         }
         return result;
     }
+
     public int getMushroomsCapacity(Colony colony) {
+        return snapshotFor(colony).mushroomsCapacity;
+    }
+
+    private static int computeMushroomsCapacity(Colony colony) {
         int base = 0;
         if (colony.hasBuilding(GameUnlocks.MUSHROOM_CHAMBER_5)) base = 600000;
         else if (colony.hasBuilding(GameUnlocks.MUSHROOM_CHAMBER_4)) base = 250000;
@@ -47,7 +214,12 @@ public class ColonyStatsService {
         }
         return applyResourceMoundCapacity(colony, base, GameUnlocks.MUSHROOM_MOUND_2, GameUnlocks.MUSHROOM_MOUND_4);
     }
+
     public int getProteinCapacity(Colony colony) {
+        return snapshotFor(colony).proteinCapacity;
+    }
+
+    private static int computeProteinCapacity(Colony colony) {
         int base = 0;
         if (colony.hasBuilding(GameUnlocks.MEAT_CHAMBER_5)) base = 250000;
         else if (colony.hasBuilding(GameUnlocks.MEAT_CHAMBER_4)) base = 100000;
@@ -60,7 +232,12 @@ public class ColonyStatsService {
         }
         return applyResourceMoundCapacity(colony, base, GameUnlocks.MEAT_MOUND_2, GameUnlocks.MEAT_MOUND_4);
     }
+
     public int getWaterCapacity(Colony colony) {
+        return snapshotFor(colony).waterCapacity;
+    }
+
+    private static int computeWaterCapacity(Colony colony) {
         int base = 0;
         if (colony.hasBuilding(GameUnlocks.WATER_RESERVOIR_5)) base = 150000;
         else if (colony.hasBuilding(GameUnlocks.WATER_RESERVOIR_4)) base = 60000;
@@ -73,7 +250,12 @@ public class ColonyStatsService {
         }
         return applyResourceMoundCapacity(colony, base, GameUnlocks.WATER_MOUND_2, GameUnlocks.WATER_MOUND_4);
     }
+
     public int getSyrupsCapacity(Colony colony) {
+        return snapshotFor(colony).syrupsCapacity;
+    }
+
+    private static int computeSyrupsCapacity(Colony colony) {
         int base = 0;
         if (colony.hasBuilding(GameUnlocks.SYRUP_RESERVOIR_5)) base = 60000;
         else if (colony.hasBuilding(GameUnlocks.SYRUP_RESERVOIR_4)) base = 25000;
@@ -86,7 +268,12 @@ public class ColonyStatsService {
         }
         return applyResourceMoundCapacity(colony, base, GameUnlocks.SYRUP_MOUND_2, GameUnlocks.SYRUP_MOUND_4);
     }
+
     public int getResinsCapacity(Colony colony) {
+        return snapshotFor(colony).resinsCapacity;
+    }
+
+    private static int computeResinsCapacity(Colony colony) {
         int base = 0;
         if (colony.hasBuilding(GameUnlocks.RESIN_RESERVOIR_5)) base = 20000;
         else if (colony.hasBuilding(GameUnlocks.RESIN_RESERVOIR_4)) base = 7500;
@@ -99,7 +286,12 @@ public class ColonyStatsService {
         }
         return applyResourceMoundCapacity(colony, base, GameUnlocks.RESIN_MOUND_2, GameUnlocks.RESIN_MOUND_4);
     }
+
     public int getMineralsCapacity(Colony colony) {
+        return snapshotFor(colony).mineralsCapacity;
+    }
+
+    private static int computeMineralsCapacity(Colony colony) {
         int base = 0;
         if (colony.hasBuilding(GameUnlocks.ROCK_WAREHOUSE_5)) base = 15000;
         else if (colony.hasBuilding(GameUnlocks.ROCK_WAREHOUSE_4)) base = 6000;
@@ -112,7 +304,12 @@ public class ColonyStatsService {
         }
         return applyResourceMoundCapacity(colony, base, GameUnlocks.ROCK_MOUND_2, GameUnlocks.ROCK_MOUND_4);
     }
+
     public int getEggsCapacity(Colony colony) {
+        return snapshotFor(colony).eggsCapacity;
+    }
+
+    private static int computeEggsCapacity(Colony colony) {
         int base = 0;
         if (colony.hasBuilding(GameUnlocks.EGG_CHAMBER_5)) base = 3000;
         else if (colony.hasBuilding(GameUnlocks.EGG_CHAMBER_4)) base = 1200;
@@ -125,7 +322,12 @@ public class ColonyStatsService {
         }
         return base;
     }
+
     public int getQueensCapacity(Colony colony) {
+        return snapshotFor(colony).queensCapacity;
+    }
+
+    private static int computeQueensCapacity(Colony colony) {
         boolean canMultiQueen = colony.hasUpgrade(GameUnlocks.ASSIMILATED_MULTIQUEEN);
         
         if (colony.hasBuilding(GameUnlocks.ROYAL_CHAMBER_5)) return canMultiQueen ? 40 : 1;
@@ -256,6 +458,10 @@ public class ColonyStatsService {
 
     // --- Rates ---
     public int getResearchSpeed(Colony colony) {
+        return snapshotFor(colony).researchSpeed;
+    }
+
+    private static int computeResearchSpeed(Colony colony) {
         if (colony.hasUpgrade(GameUnlocks.STAT_RESEARCH_3)) return 8;
         if (colony.hasUpgrade(GameUnlocks.STAT_RESEARCH_2)) return 4;
         if (colony.hasUpgrade(GameUnlocks.STAT_RESEARCH_1)) return 2;
@@ -264,6 +470,10 @@ public class ColonyStatsService {
     }
 
     public int getPassiveLabResearcherBonus(Colony colony) {
+        return snapshotFor(colony).passiveLabResearcherBonus;
+    }
+
+    private static int computePassiveLabResearcherBonus(Colony colony) {
         if (colony == null || !colony.hasBuilding(GameUnlocks.PASSIVE_LAB)) {
             return 0;
         }
@@ -303,6 +513,10 @@ public class ColonyStatsService {
         return 0;
     }
     public float getLayingRate(Colony colony) {
+        return snapshotFor(colony).layingRate;
+    }
+
+    private static float computeLayingRate(Colony colony) {
         if (colony.hasUpgrade(GameUnlocks.STAT_LAYING_3)) return 6f;
         if (colony.hasUpgrade(GameUnlocks.STAT_LAYING_2)) return 4f;
         if (colony.hasUpgrade(GameUnlocks.STAT_LAYING_1)) return 2f;
@@ -310,6 +524,10 @@ public class ColonyStatsService {
         return 0f;
     }
     public float getConversionRate(Colony colony) {
+        return snapshotFor(colony).conversionRate;
+    }
+
+    private static float computeConversionRate(Colony colony) {
         if (colony.hasUpgrade(GameUnlocks.STAT_FARMING_3)) return 0.8f;
         if (colony.hasUpgrade(GameUnlocks.STAT_FARMING_2)) return 0.4f;
         if (colony.hasUpgrade(GameUnlocks.STAT_FARMING_1)) return 0.2f;
@@ -318,6 +536,10 @@ public class ColonyStatsService {
     }
 
     public float getMeatEatingEfficiency(Colony colony) {
+        return snapshotFor(colony).meatEatingEfficiency;
+    }
+
+    private static float computeMeatEatingEfficiency(Colony colony) {
         if (colony == null) {
             return 1f;
         }
@@ -331,6 +553,10 @@ public class ColonyStatsService {
         return 0f;
     }
     public float getGravingRate(Colony colony) {
+        return snapshotFor(colony).gravingRate;
+    }
+
+    private static float computeGravingRate(Colony colony) {
         if (colony.hasUpgrade(GameUnlocks.STAT_GRAVING_3)) return 24f;
         if (colony.hasUpgrade(GameUnlocks.STAT_GRAVING_2)) return 16f;
         if (colony.hasUpgrade(GameUnlocks.STAT_GRAVING_1)) return 10f;
@@ -338,15 +564,20 @@ public class ColonyStatsService {
         return 0f;
     }
     public float getCollectingRate(Colony colony) {
+        return snapshotFor(colony).collectingRate;
+    }
+
+    private static float computeCollectingRate(Colony colony) {
         if (colony.hasUpgrade(GameUnlocks.ROLE_FORAGER)) return 1f;
         return 0f;
     }
 
     public float getHuntingRate(Colony colony) {
-        if (!colony.hasUpgrade(GameUnlocks.ROLE_HUNTER)) {
+        StatsSnapshot snap = snapshotFor(colony);
+        if (!snap.hasRoleHunter) {
             return 0f;
         }
-        float base = getCollectingRate(colony);
+        float base = snap.collectingRate;
         return colony.canEatMeat() ? base * GameNumbers.HUNTER_MEAT_COLLECTING_MULT : base;
     }
     public float getParasiteDetection(Colony colony) {
@@ -577,6 +808,14 @@ public class ColonyStatsService {
     public int getBaseSpeed(Colony colony) { return colony.hasUpgrade(GameUnlocks.STAT_ACID) ? 1 : 0; }
     public int getBaseSize(Colony colony){ return colony.hasUpgrade(GameUnlocks.STAT_LONGEVITY) ? 1 : 0; }
     
+    public double getPassiveWaterHourly(Colony colony) {
+        return snapshotFor(colony).passiveWaterHourly;
+    }
+
+    public double getPassiveProteinHourly(Colony colony) {
+        return snapshotFor(colony).passiveProteinHourly;
+    }
+
     // --- Production/Consumption Aggregates ---
     public float[] getForagerSplit(Colony colony) {
         int farmerCount = getEffectiveFarmerCount(colony);
@@ -591,18 +830,18 @@ public class ColonyStatsService {
         boolean criticalWater = !waterFull && colony.getWater() < Math.max(waterNeed * 3, (int) (waterCap * 0.15));
 
         if (criticalWater) {
-            return new float[]{0.1f, 0.9f};
+            return SPLIT_10_90;
         }
         if (!colony.canEatFungi() && !waterFull && colony.getWater() < (int) (waterCap * 0.6)) {
-            return new float[]{0.2f, 0.8f};
+            return SPLIT_20_80;
         }
 
         if ((lowPlants && !plantsFull) || (!plantsFull && waterFull)) {
-            return new float[]{0.9f, 0.1f}; 
+            return SPLIT_90_10; 
         } else if (plantsFull && !waterFull) {
-            return new float[]{0.1f, 0.9f}; 
+            return SPLIT_10_90; 
         }
-        return new float[]{0.5f, 0.5f};
+        return SPLIT_50_50;
     }
     
     public int getEffectiveFarmerCount(Colony colony) {
@@ -635,23 +874,13 @@ public class ColonyStatsService {
     public double getWaterProductionHourly(Colony colony) {
         int foragerCount = colony.getAssignedRoleCount(GameConstants.ROLE_FORAGER);
         float split = getForagerSplit(colony)[1];
-        
-        double passive = 0;
-        if (colony.hasBuilding(GameUnlocks.PASSIVE_WATER)) {
-            double dailyPct = colony.hasUpgrade(GameUnlocks.STAT_PASSIVE_1) ? 0.20 : 0.10;
-            passive = (getWaterCapacity(colony) * dailyPct) / 24.0;
-        }
-        
-        return (foragerCount * split * getCollectingRate(colony)) + passive;
+        StatsSnapshot snap = snapshotFor(colony);
+        return (foragerCount * split * snap.collectingRate) + snap.passiveWaterHourly;
     }
 
     public double getProteinProductionHourly(Colony colony) {
         int hunterCount = colony.getAssignedRoleCount(GameConstants.ROLE_HUNTER);
-        double passive = 0;
-        if (colony.hasBuilding(GameUnlocks.PASSIVE_PROTEIN)) {
-            passive = (getProteinCapacity(colony) * GameNumbers.WEB_BUILDING_PROTEIN_DAILY_FRACTION) / 24.0;
-        }
-        return (hunterCount * getHuntingRate(colony)) + passive;
+        return (hunterCount * getHuntingRate(colony)) + snapshotFor(colony).passiveProteinHourly;
     }
 
     public double getMineralProductionHourly(Colony colony) {
@@ -703,6 +932,14 @@ public class ColonyStatsService {
         return Math.min((int)demand, available);
     }
     
+    private static double computeThirstBaseResistance(Colony colony) {
+        double baseResistance = 0.20;
+        if (colony.hasUpgrade(GameUnlocks.ASSIMILATED_HEATRESIST)) baseResistance = 0.80;
+        else if (colony.hasUpgrade(GameUnlocks.STAT_THIRST_2)) baseResistance = 0.60;
+        else if (colony.hasUpgrade(GameUnlocks.STAT_THIRST_1)) baseResistance = 0.40;
+        return baseResistance;
+    }
+
     public int getWaterConsumption(Colony colony) {
         int adultAnts = 0;
         adultAnts += colony.getWorkers().size();
@@ -712,10 +949,7 @@ public class ColonyStatsService {
         adultAnts += colony.getPrincesses().size();
         adultAnts += colony.getQueens().size();
 
-        double baseResistance = 0.20;
-        if (colony.hasUpgrade(GameUnlocks.ASSIMILATED_HEATRESIST)) baseResistance = 0.80;
-        else if (colony.hasUpgrade(GameUnlocks.STAT_THIRST_2)) baseResistance = 0.60;
-        else if (colony.hasUpgrade(GameUnlocks.STAT_THIRST_1)) baseResistance = 0.40;
+        double baseResistance = snapshotFor(colony).thirstBaseResistance;
         
         double consumption = adultAnts * (1.0 - baseResistance);
         if (adultAnts > 0 && consumption < 1.0) return 1;
@@ -759,6 +993,37 @@ public class ColonyStatsService {
     }
 
     public int getTotalConsumption(Colony colony){
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            float base = getBaseConsumption(colony);
+            int totalConsumption = 0;
+            for (int i = 0; i < 9; i++) {
+                AntClass antClass = ColonyPopulationSummary.classAt(i);
+                if (antClass == GameConstants.CLASS_EGG || antClass == GameConstants.CLASS_PUPA) {
+                    continue;
+                }
+                int count = summary.getCount(antClass);
+                if (count <= 0) {
+                    continue;
+                }
+                if (!AntModService.isEligibleClass(antClass)) {
+                    int perAnt = Math.max(1, (int) Math.ceil(base * antClass.getConsumptionMult()));
+                    totalConsumption += count * perAnt;
+                    continue;
+                }
+                Map<Integer, Integer> modCounts = summary.getModCountsSnapshot(antClass);
+                for (Map.Entry<Integer, Integer> entry : modCounts.entrySet()) {
+                    int c = entry.getValue() != null ? entry.getValue() : 0;
+                    if (c <= 0) {
+                        continue;
+                    }
+                    AntModProfile profile = AntModProfile.fromCode(entry.getKey());
+                    float consumption = base * antClass.getConsumptionMult() * AntModService.consumptionMult(profile);
+                    totalConsumption += c * Math.max(1, (int) Math.ceil(consumption));
+                }
+            }
+            return totalConsumption;
+        }
         int totalConsumption = 0;
         for (Map.Entry<AntClass, List<Ant>> entry : colony.getAntGroups().entrySet()) {
             AntClass antClass = entry.getKey();
@@ -780,6 +1045,28 @@ public class ColonyStatsService {
             return 0;
         }
         int base = getBaseConsumption(colony);
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int overhead = 0;
+            for (int i = 0; i < 9; i++) {
+                AntClass type = ColonyPopulationSummary.classAt(i);
+                if (!AntModService.isEligibleClass(type) || summary.getCount(type) <= 0) {
+                    continue;
+                }
+                float baseline = base * type.getConsumptionMult();
+                Map<Integer, Integer> modCounts = summary.getModCountsSnapshot(type);
+                for (Map.Entry<Integer, Integer> entry : modCounts.entrySet()) {
+                    int code = entry.getKey();
+                    int c = entry.getValue() != null ? entry.getValue() : 0;
+                    if (c <= 0 || code == AntModProfile.STANDARD_CODE) {
+                        continue;
+                    }
+                    float consumption = base * type.getConsumptionMult() * AntModService.consumptionMult(AntModProfile.fromCode(code));
+                    overhead += c * Math.max(0, (int) Math.ceil(consumption - baseline));
+                }
+            }
+            return overhead;
+        }
         int overhead = 0;
         for (Map.Entry<AntClass, List<Ant>> entry : colony.getAntGroups().entrySet()) {
             AntClass type = entry.getKey();
@@ -805,6 +1092,11 @@ public class ColonyStatsService {
         if (colony == null || antClass == null) {
             return 0.0;
         }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int count = summary.getCount(antClass);
+            return count > 0 ? (double) summary.getAgeSum(antClass) / count : 0.0;
+        }
         List<Ant> ants = colony.getAntsByClass(antClass);
         if (ants == null || ants.isEmpty()) {
             return 0.0;
@@ -821,7 +1113,22 @@ public class ColonyStatsService {
     }
 
     public double getAverageAntAge(Colony colony) {
-        if (colony == null || colony.getAntGroups() == null) {
+        if (colony == null) {
+            return 0.0;
+        }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int total = summary.getTotalLiving();
+            if (total <= 0) {
+                return 0.0;
+            }
+            long sum = 0;
+            for (int i = 0; i < 9; i++) {
+                sum += summary.getAgeSum(ColonyPopulationSummary.classAt(i));
+            }
+            return (double) sum / total;
+        }
+        if (colony.getAntGroups() == null) {
             return 0.0;
         }
         long sum = 0;

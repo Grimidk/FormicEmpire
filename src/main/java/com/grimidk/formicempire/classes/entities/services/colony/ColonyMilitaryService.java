@@ -4,6 +4,7 @@ import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntModProfile;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.infrasctructure.Savefile;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
@@ -149,15 +150,42 @@ public final class ColonyMilitaryService {
         float colonyMult = computeStatMultiplier(colony);
         float[] factorOut = new float[1];
 
-        int wPts = AntModService.summarizeMilitaryCaste(colony, GameConstants.CLASS_WORKER, colony.getWorkers(), colonyMult, factorOut);
-        float wFac = factorOut[0];
-        int sPts = AntModService.summarizeMilitaryCaste(colony, GameConstants.CLASS_SOLDIER, colony.getSoldiers(), colonyMult, factorOut);
-        float sFac = factorOut[0];
-        int mPts = AntModService.summarizeMilitaryCaste(colony, GameConstants.CLASS_MAJOR, colony.getMajors(), colonyMult, factorOut);
-        float mFac = factorOut[0];
-        int pPts = AntModService.summarizeMilitaryCaste(colony, GameConstants.CLASS_PRINCESS, colony.getPrincesses(), colonyMult, factorOut);
-        float pFac = factorOut[0];
-        int qPts = AntModService.summarizeMilitaryCaste(colony, GameConstants.CLASS_QUEEN, colony.getQueens(), colonyMult, factorOut);
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        int wPts;
+        float wFac;
+        int sPts;
+        float sFac;
+        int mPts;
+        float mFac;
+        int pPts;
+        float pFac;
+        int qPts;
+        if (summary != null) {
+            wPts = AntModService.summarizeMilitaryCasteFromModCounts(
+                    colony, GameConstants.CLASS_WORKER, summary.getModCountsSnapshot(GameConstants.CLASS_WORKER), colonyMult, factorOut);
+            wFac = factorOut[0];
+            sPts = AntModService.summarizeMilitaryCasteFromModCounts(
+                    colony, GameConstants.CLASS_SOLDIER, summary.getModCountsSnapshot(GameConstants.CLASS_SOLDIER), colonyMult, factorOut);
+            sFac = factorOut[0];
+            mPts = AntModService.summarizeMilitaryCasteFromModCounts(
+                    colony, GameConstants.CLASS_MAJOR, summary.getModCountsSnapshot(GameConstants.CLASS_MAJOR), colonyMult, factorOut);
+            mFac = factorOut[0];
+            pPts = AntModService.summarizeMilitaryCasteFromModCounts(
+                    colony, GameConstants.CLASS_PRINCESS, summary.getModCountsSnapshot(GameConstants.CLASS_PRINCESS), colonyMult, factorOut);
+            pFac = factorOut[0];
+            qPts = AntModService.summarizeMilitaryCasteFromModCounts(
+                    colony, GameConstants.CLASS_QUEEN, summary.getModCountsSnapshot(GameConstants.CLASS_QUEEN), colonyMult, factorOut);
+        } else {
+            wPts = AntModService.summarizeMilitaryCaste(colony, GameConstants.CLASS_WORKER, colony.getWorkers(), colonyMult, factorOut);
+            wFac = factorOut[0];
+            sPts = AntModService.summarizeMilitaryCaste(colony, GameConstants.CLASS_SOLDIER, colony.getSoldiers(), colonyMult, factorOut);
+            sFac = factorOut[0];
+            mPts = AntModService.summarizeMilitaryCaste(colony, GameConstants.CLASS_MAJOR, colony.getMajors(), colonyMult, factorOut);
+            mFac = factorOut[0];
+            pPts = AntModService.summarizeMilitaryCaste(colony, GameConstants.CLASS_PRINCESS, colony.getPrincesses(), colonyMult, factorOut);
+            pFac = factorOut[0];
+            qPts = AntModService.summarizeMilitaryCaste(colony, GameConstants.CLASS_QUEEN, colony.getQueens(), colonyMult, factorOut);
+        }
         float qFac = factorOut[0];
 
         int total = wPts + sPts + mPts + pPts + qPts;
@@ -187,11 +215,25 @@ public final class ColonyMilitaryService {
             return 0;
         }
         int points = 0;
-        points += AntModService.sumMilitaryPointsForAnts(colony, GameConstants.CLASS_WORKER, colony.getWorkers());
-        points += AntModService.sumMilitaryPointsForAnts(colony, GameConstants.CLASS_SOLDIER, colony.getSoldiers());
-        points += AntModService.sumMilitaryPointsForAnts(colony, GameConstants.CLASS_MAJOR, colony.getMajors());
-        points += AntModService.sumMilitaryPointsForAnts(colony, GameConstants.CLASS_PRINCESS, colony.getPrincesses());
-        points += AntModService.sumMilitaryPointsForAnts(colony, GameConstants.CLASS_QUEEN, colony.getQueens());
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            points += AntModService.sumMilitaryPointsFromModCounts(
+                    colony, GameConstants.CLASS_WORKER, summary.getModCountsSnapshot(GameConstants.CLASS_WORKER));
+            points += AntModService.sumMilitaryPointsFromModCounts(
+                    colony, GameConstants.CLASS_SOLDIER, summary.getModCountsSnapshot(GameConstants.CLASS_SOLDIER));
+            points += AntModService.sumMilitaryPointsFromModCounts(
+                    colony, GameConstants.CLASS_MAJOR, summary.getModCountsSnapshot(GameConstants.CLASS_MAJOR));
+            points += AntModService.sumMilitaryPointsFromModCounts(
+                    colony, GameConstants.CLASS_PRINCESS, summary.getModCountsSnapshot(GameConstants.CLASS_PRINCESS));
+            points += AntModService.sumMilitaryPointsFromModCounts(
+                    colony, GameConstants.CLASS_QUEEN, summary.getModCountsSnapshot(GameConstants.CLASS_QUEEN));
+        } else {
+            points += AntModService.sumMilitaryPointsForAnts(colony, GameConstants.CLASS_WORKER, colony.getWorkers());
+            points += AntModService.sumMilitaryPointsForAnts(colony, GameConstants.CLASS_SOLDIER, colony.getSoldiers());
+            points += AntModService.sumMilitaryPointsForAnts(colony, GameConstants.CLASS_MAJOR, colony.getMajors());
+            points += AntModService.sumMilitaryPointsForAnts(colony, GameConstants.CLASS_PRINCESS, colony.getPrincesses());
+            points += AntModService.sumMilitaryPointsForAnts(colony, GameConstants.CLASS_QUEEN, colony.getQueens());
+        }
         if (points > 0) {
             return points;
         }

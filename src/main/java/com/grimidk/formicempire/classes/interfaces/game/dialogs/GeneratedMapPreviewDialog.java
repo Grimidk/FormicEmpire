@@ -11,13 +11,13 @@ import com.grimidk.formicempire.classes.interfaces.game.gamepanels.MiniMapPanel;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.DiceRollResource;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
@@ -29,18 +29,19 @@ import javax.swing.WindowConstants;
 import javax.swing.border.EmptyBorder;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
+import java.awt.Component;
+import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
-import java.awt.Window;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.List;
 
-public class GeneratedMapPreviewDialog extends JDialog {
+public class GeneratedMapPreviewDialog extends InWindowDialog {
 
     private static final String CARD_PARAMS = "PARAMS";
     private static final String CARD_PREVIEW = "PREVIEW";
@@ -130,19 +131,15 @@ public class GeneratedMapPreviewDialog extends JDialog {
     private WorldGenConfig currentConfig;
     private Outcome outcome = Outcome.CANCELLED;
 
-    public GeneratedMapPreviewDialog(Window owner, WorldGenConfig initialConfig, String mapName) {
-        super(owner, LanguageStrings.get(LanguageStrings.SAVE_WORLD_PARAMS_TITLE), ModalityType.DOCUMENT_MODAL);
+    public GeneratedMapPreviewDialog(Component owner, WorldGenConfig initialConfig, String mapName) {
+        super(owner, LanguageStrings.get(LanguageStrings.SAVE_WORLD_PARAMS_TITLE), Dialog.ModalityType.DOCUMENT_MODAL);
         this.currentConfig = WorldGenConfig.clamped(initialConfig);
         this.mapName = mapName;
         setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
 
-        if (owner instanceof MainFrame mainFrame) {
-            mainFrame.applyGameCursors(this);
-        } else if (owner != null) {
-            Window root = SwingUtilities.getWindowAncestor(owner);
-            if (root instanceof MainFrame mf) {
-                mf.applyGameCursors(this);
-            }
+        MainFrame resolvedFrame = getMainFrame();
+        if (resolvedFrame != null) {
+            resolvedFrame.applyGameCursors(this);
         }
 
         cardsPanel.setBackground(AssetStyles.UI_BG_PRIMARY);

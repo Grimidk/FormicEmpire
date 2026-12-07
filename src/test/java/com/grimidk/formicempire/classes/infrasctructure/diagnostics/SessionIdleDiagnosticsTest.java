@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Timeout;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.assets.AntSpriteCompositor;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 
 class SessionIdleDiagnosticsTest {
@@ -39,6 +40,7 @@ class SessionIdleDiagnosticsTest {
         for (int h = 0; h < 24 * 30; h++) {
             world.runHour();
         }
+        GameConstants.getAntSprite(GameConstants.CLASS_WORKER, GameConstants.SPECIES_OMNI, null, 1, 1, 1, 1, false);
 
         int antCacheAfterSim = AntSpriteCompositor.compositeCacheSize();
         SessionDiagnostics.Snapshot duringSim = SessionDiagnostics.capture(engine);

@@ -3,14 +3,26 @@ package com.grimidk.formicempire.classes.interfaces.ui.util;
 import com.grimidk.formicempire.classes.infrasctructure.audio.SfxService;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.registries.SoundEffects;
+import com.grimidk.formicempire.classes.interfaces.MainFrame;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 
+import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dialog;
 import java.awt.Window;
+import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import javax.swing.AbstractButton;
+import javax.swing.BorderFactory;
 import javax.swing.Icon;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.UIManager;
+import javax.swing.WindowConstants;
 
 public final class UiOptionPane {
     private static final int DIALOG_ICON_SIZE_PX = 32;
@@ -31,14 +43,11 @@ public final class UiOptionPane {
     }
 
     public static void showMessageDialog(Component parent, Object message, String title, int messageType) {
-        JDialog dialog = createDialog(parent, title, createPane(message, messageType, JOptionPane.DEFAULT_OPTION, null, null, null));
-        showBlockingDialog(dialog, parent);
+        showOptionPane(parent, title, createPane(message, messageType, JOptionPane.DEFAULT_OPTION, null, null, null));
     }
 
     public static void showForegroundMessageDialog(Component parent, Object message, String title, int messageType) {
-        Window owner = UiDialogUtils.resolveForegroundOwner(parent);
-        JDialog dialog = createDialog(owner, title, createPane(message, messageType, JOptionPane.DEFAULT_OPTION, null, null, null));
-        showForegroundBlockingDialog(dialog, owner);
+        showMessageDialog(InWindowDialog.resolveMainFrameAllowingActive(parent), message, title, messageType);
     }
 
     public static int showConfirmDialog(Component parent, Object message, String title, int optionType) {
@@ -47,8 +56,7 @@ public final class UiOptionPane {
 
     public static int showConfirmDialog(Component parent, Object message, String title, int optionType, int messageType) {
         JOptionPane pane = createPane(message, messageType, optionType, null, null, null);
-        JDialog dialog = createDialog(parent, title, pane);
-        showBlockingDialog(dialog, parent);
+        showOptionPane(parent, title, pane);
         return readIntegerValue(pane.getValue());
     }
 
@@ -73,8 +81,7 @@ public final class UiOptionPane {
             Object[] options,
             Object initialValue) {
         JOptionPane pane = createPane(message, messageType, optionType, icon, options, initialValue);
-        JDialog dialog = createDialog(parent, title, pane);
-        showBlockingDialog(dialog, parent);
+        showOptionPane(parent, title, pane);
         return readOptionValue(pane.getValue(), options);
     }
 
@@ -87,11 +94,8 @@ public final class UiOptionPane {
             Icon icon,
             Object[] options,
             Object initialValue) {
-        Window owner = UiDialogUtils.resolveForegroundOwner(parent);
-        JOptionPane pane = createPane(message, messageType, optionType, icon, options, initialValue);
-        JDialog dialog = createDialog(owner, title, pane);
-        showForegroundBlockingDialog(dialog, owner);
-        return readOptionValue(pane.getValue(), options);
+        MainFrame mainFrame = InWindowDialog.resolveMainFrameAllowingActive(parent);
+        return showOptionDialog(mainFrame != null ? mainFrame : parent, message, title, optionType, messageType, icon, options, initialValue);
     }
 
     public static String showInputDialog(Component parent, Object message, Object initialSelectionValue) {
@@ -110,8 +114,7 @@ public final class UiOptionPane {
             Object initialSelection) {
         JOptionPane pane = createPane(message, messageType, JOptionPane.OK_CANCEL_OPTION, null, null, initialSelection);
         pane.setWantsInput(true);
-        JDialog dialog = createDialog(parent, title, pane);
-        showBlockingDialog(dialog, parent);
+        showOptionPane(parent, title, pane);
         Object value = pane.getInputValue();
         if (value == null || value == JOptionPane.UNINITIALIZED_VALUE) {
             return null;
@@ -154,24 +157,77 @@ public final class UiOptionPane {
         return dialogIcon;
     }
 
-    private static JDialog createDialog(Component parent, String title, JOptionPane pane) {
-        return pane.createDialog(parent, title);
+    private static void showOptionPane(Component parent, String title, JOptionPane pane) {
+        MainFrame mainFrame = InWindowDialog.resolveMainFrameAllowingActive(parent);
+        String resolvedTitle = title != null ? title : LanguageStrings.APP_DISPLAY_NAME;
+        if (mainFrame != null && mainFrame.isDisplayable()) {
+            InWindowDialog dialog = new InWindowDialog(mainFrame, resolvedTitle, Dialog.ModalityType.APPLICATION_MODAL);
+            dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+            JPanel wrapper = new JPanel(new BorderLayout());
+            wrapper.setBackground(AssetStyles.UI_BG_PRIMARY);
+            wrapper.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+            pane.setBackground(AssetStyles.UI_BG_PRIMARY);
+            wrapper.add(pane, BorderLayout.CENTER);
+            dialog.getContentPane().add(wrapper, BorderLayout.CENTER);
+
+            pane.addPropertyChangeListener(evt -> {
+                String prop = evt.getPropertyName();
+                if (!dialog.isDisposed()
+                        && JOptionPane.VALUE_PROPERTY.equals(prop)
+                        && evt.getNewValue() != null
+                        && evt.getNewValue() != JOptionPane.UNINITIALIZED_VALUE) {
+                    dialog.dispose();
+                }
+            });
+            dialog.addWindowListener(new WindowAdapter() {
+                @Override
+                public void windowOpened(WindowEvent e) {
+                    pane.selectInitialValue();
+                }
+
+                @Override
+                public void windowClosing(WindowEvent e) {
+                    pane.setValue(Integer.valueOf(JOptionPane.CLOSED_OPTION));
+                    dialog.dispose();
+                }
+            });
+            EdgeTriggeredKeyBindings.bind(
+                    dialog.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW),
+                    dialog.getRootPane().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT),
+                    dialog.getRootPane().getActionMap(),
+                    KeyEvent.VK_ESCAPE,
+                    "optionPaneEscape",
+                    () -> {
+                        pane.setValue(Integer.valueOf(JOptionPane.CLOSED_OPTION));
+                        dialog.dispose();
+                    });
+
+            UiDialogUtils.prepareDialog(dialog, mainFrame);
+            styleOptionPaneButtons(pane);
+            dialog.pack();
+            SfxService.play(SoundEffects.POPUP);
+            dialog.setVisible(true);
+            dialog.dispose();
+            return;
+        }
+
+        Window fallbackOwner = UiDialogUtils.resolveForegroundOwner(parent);
+        JDialog fallbackDialog = pane.createDialog(fallbackOwner, resolvedTitle);
+        UiDialogUtils.prepareDialog(fallbackDialog, parent);
+        styleOptionPaneButtons(pane);
+        SfxService.play(SoundEffects.POPUP);
+        fallbackDialog.setVisible(true);
+        fallbackDialog.dispose();
     }
 
-    private static void showBlockingDialog(JDialog dialog, Component parent) {
-        UiDialogUtils.prepareDialog(dialog, parent);
-        SfxService.play(SoundEffects.POPUP);
-        dialog.setVisible(true);
-        dialog.dispose();
-    }
-
-    private static void showForegroundBlockingDialog(JDialog dialog, Component parent) {
-        UiDialogUtils.prepareDialog(dialog, parent);
-        dialog.setModal(true);
-        dialog.setAlwaysOnTop(true);
-        SfxService.play(SoundEffects.POPUP);
-        dialog.setVisible(true);
-        dialog.dispose();
+    private static void styleOptionPaneButtons(Container container) {
+        for (Component comp : container.getComponents()) {
+            if (comp instanceof AbstractButton button) {
+                AssetStyles.styleButton(button);
+            } else if (comp instanceof Container nested) {
+                styleOptionPaneButtons(nested);
+            }
+        }
     }
 
     private static int readIntegerValue(Object value) {

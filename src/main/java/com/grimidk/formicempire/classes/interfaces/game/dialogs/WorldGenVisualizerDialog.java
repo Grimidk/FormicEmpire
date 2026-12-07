@@ -6,13 +6,13 @@ import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
 import com.grimidk.formicempire.classes.interfaces.game.gamepanels.MiniMapPanel;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -25,7 +25,7 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.util.Map;
 
-public class WorldGenVisualizerDialog extends JDialog implements WorldGenStepListener {
+public class WorldGenVisualizerDialog extends InWindowDialog implements WorldGenStepListener {
     private static final Map<String, String> STEP_NAME_KEYS = Map.ofEntries(
             Map.entry("Initialize World", LanguageStrings.WORLDGEN_STEP_INIT),
             Map.entry("Allocate Hex Grid", LanguageStrings.WORLDGEN_STEP_ALLOCATE),

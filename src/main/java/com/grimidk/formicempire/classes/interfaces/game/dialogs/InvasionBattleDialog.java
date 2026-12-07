@@ -19,7 +19,7 @@ public final class InvasionBattleDialog extends ZeroDialog {
     private final Engine engine;
 
     public InvasionBattleDialog(JFrame owner, Colony colony, Engine engine, int alertId) {
-        super(owner, LanguageStrings.DIALOG_INVASION_BATTLE_TITLE, AssetStyles.DEFAULT_DIALOG_SIZE, ModalityType.MODELESS);
+        super(owner, LanguageStrings.DIALOG_INVASION_BATTLE_TITLE, AssetStyles.DEFAULT_DIALOG_SIZE, Dialog.ModalityType.MODELESS);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         this.engine = engine;
         battlePanel = new HuntBattleViewPanel(colony, engine, alertId, HuntBattleViewPanel.BattleKind.INVASION);
@@ -40,8 +40,9 @@ public final class InvasionBattleDialog extends ZeroDialog {
             }
         });
 
-        if (owner instanceof MainFrame mainFrame) {
-            mainFrame.applyGameCursors(this);
+        MainFrame resolvedFrame = getMainFrame();
+        if (resolvedFrame != null) {
+            resolvedFrame.applyGameCursors(this);
         }
     }
 
@@ -53,7 +54,7 @@ public final class InvasionBattleDialog extends ZeroDialog {
         battlePanel.startAnimation();
         battlePanel.refreshScene();
         dialogSupport.updateControls(engine);
-        dialogSupport.openFullScreen(this, getOwner(), engine);
+        dialogSupport.openFullScreen(this, getMainFrame() != null ? getMainFrame() : getOwner(), engine);
         setVisible(true);
     }
 

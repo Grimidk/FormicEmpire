@@ -90,6 +90,7 @@ public final class WorldWeatherService {
                 h.setLocalWeather(GameConstants.WEATHER_CLEAR);
             }
         }
+        world.invalidateActiveWeatherHexes();
         return covered.size();
     }
 
@@ -189,11 +190,21 @@ public final class WorldWeatherService {
             }
         }
 
-        for (Hex h : allHexes) {
-            if (h != null && !covered.contains(h)) {
-                h.setLocalWeather(resolveBaselineWeather(h.getBiome(), world));
+        Set<Hex> previousActive = world.getActiveWeatherHexes();
+        if (previousActive == null) {
+            for (Hex h : allHexes) {
+                if (h != null && !covered.contains(h)) {
+                    h.setLocalWeather(resolveBaselineWeather(h.getBiome(), world));
+                }
+            }
+        } else {
+            for (Hex h : previousActive) {
+                if (h != null && !covered.contains(h)) {
+                    h.setLocalWeather(resolveBaselineWeather(h.getBiome(), world));
+                }
             }
         }
+        world.setActiveWeatherHexes(covered);
     }
 
     public static void tickWeatherDrift(World world) {
@@ -206,16 +217,33 @@ public final class WorldWeatherService {
             return;
         }
 
-        List<Hex> allHexes = world.getHexes();
-        for (Hex h : allHexes) {
+        Set<Hex> tracked = world.getActiveWeatherHexes();
+        if (tracked == null) {
+            List<Hex> allHexes = world.getHexes();
+            tracked = new HashSet<>();
+            for (Hex h : allHexes) {
+                if (h != null && h.getLocalWeather() != resolveBaselineWeather(h.getBiome(), world)) {
+                    tracked.add(h);
+                }
+            }
+            world.setActiveWeatherHexes(tracked);
+        }
+        if (tracked.isEmpty()) {
+            return;
+        }
+
+        List<Hex> snapshot = new ArrayList<>(tracked);
+        for (Hex h : snapshot) {
             if (h != null && isPrecipitation(h.getLocalWeather())) {
                 if (GameRandom.nextInt(100) < 15) {
                     Hex east = h.getNorthEast() != null ? h.getNorthEast() : h.getSouthEast();
                     if (east != null && !isPrecipitation(east.getLocalWeather())) {
                         east.setLocalWeather(h.getLocalWeather());
+                        tracked.add(east);
                     }
                     if (GameRandom.nextInt(100) < 40) {
                         h.setLocalWeather(resolveBaselineWeather(h.getBiome(), world));
+                        tracked.remove(h);
                     }
                 }
             }

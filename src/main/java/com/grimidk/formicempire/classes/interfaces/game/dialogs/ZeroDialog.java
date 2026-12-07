@@ -11,6 +11,7 @@ import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.Di
 import com.grimidk.formicempire.classes.interfaces.game.TutorialSpotlightOverlay;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 
 import javax.swing.*;
 import java.awt.*;
@@ -21,7 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-public abstract class ZeroDialog extends JDialog {
+public abstract class ZeroDialog extends InWindowDialog {
 
     protected final JPanel southPanel;
     
@@ -33,24 +34,28 @@ public abstract class ZeroDialog extends JDialog {
     private boolean tutorialControlsPrepared;
 
     public ZeroDialog(JFrame owner, String titleKey, Dimension preferredSize) {
-        this((Window) owner, titleKey, preferredSize);
+        this((Component) owner, titleKey, preferredSize);
     }
 
     public ZeroDialog(Window owner, String titleKey, Dimension preferredSize) {
-        this(owner, titleKey, preferredSize, ModalityType.APPLICATION_MODAL);
+        this((Component) owner, titleKey, preferredSize, Dialog.ModalityType.APPLICATION_MODAL);
     }
 
-    public ZeroDialog(Window owner, String titleKey, Dimension preferredSize, ModalityType modalityType) {
-        super(owner, LanguageStrings.get(titleKey), modalityType != null ? modalityType : ModalityType.APPLICATION_MODAL);
+    public ZeroDialog(Component owner, String titleKey, Dimension preferredSize) {
+        this(owner, titleKey, preferredSize, Dialog.ModalityType.APPLICATION_MODAL);
+    }
+
+    public ZeroDialog(Window owner, String titleKey, Dimension preferredSize, Dialog.ModalityType modalityType) {
+        this((Component) owner, titleKey, preferredSize, modalityType);
+    }
+
+    public ZeroDialog(Component owner, String titleKey, Dimension preferredSize, Dialog.ModalityType modalityType) {
+        super(owner, LanguageStrings.get(titleKey), modalityType != null ? modalityType : Dialog.ModalityType.APPLICATION_MODAL);
         this.titleKey = titleKey;
 
-        if (owner instanceof MainFrame mainFrame) {
-            mainFrame.applyGameCursors(this);
-        } else if (owner != null) {
-            Window root = SwingUtilities.getWindowAncestor(owner);
-            if (root instanceof MainFrame mf) {
-                mf.applyGameCursors(this);
-            }
+        MainFrame resolvedFrame = getMainFrame();
+        if (resolvedFrame != null) {
+            resolvedFrame.applyGameCursors(this);
         }
         
         getContentPane().setBackground(AssetStyles.UI_BG_PRIMARY);
@@ -113,6 +118,7 @@ public abstract class ZeroDialog extends JDialog {
     
     public void refreshTranslations() {
         setTitle(LanguageStrings.get(titleKey));
+        refreshOverlayChromeTranslations();
         closeButton.setText(LanguageStrings.get(LanguageStrings.UI_CLOSE));
         if (tutorialReplayButton != null) {
             styleTutorialReplayButton(tutorialReplayButton);
@@ -121,6 +127,7 @@ public abstract class ZeroDialog extends JDialog {
     }
 
     public void refreshTheme() {
+        refreshOverlayChromeTheme();
         getContentPane().setBackground(AssetStyles.UI_BG_PRIMARY);
         southPanel.setBackground(AssetStyles.UI_BG_SECONDARY);
         AssetStyles.styleButton(closeButton);
@@ -153,12 +160,13 @@ public abstract class ZeroDialog extends JDialog {
         if (consumeEscape()) {
             return;
         }
-        if (shouldDelegateEscapeToGamePanel()
-                && getOwner() instanceof MainFrame frame && frame.getGamePanel() != null
-                && frame.getGamePanel().handleEscapeKey()) {
-            return;
-        }
         requestClose();
+    }
+
+    @Override
+    protected void onRestoredToFront() {
+        refreshDialog();
+        liveUpdate();
     }
 
     @Override
@@ -172,14 +180,18 @@ public abstract class ZeroDialog extends JDialog {
     }
 
     protected Engine resolveTutorialEngine() {
-        Window owner = getOwner();
-        if (owner instanceof MainFrame mainFrame) {
+        MainFrame mainFrame = getMainFrame();
+        if (mainFrame != null) {
             return mainFrame.getEngine();
+        }
+        Window owner = getOwner();
+        if (owner instanceof MainFrame mf) {
+            return mf.getEngine();
         }
         if (owner != null) {
             Window root = SwingUtilities.getWindowAncestor(owner);
-            if (root instanceof MainFrame mainFrame) {
-                return mainFrame.getEngine();
+            if (root instanceof MainFrame mf) {
+                return mf.getEngine();
             }
         }
         return null;
@@ -349,19 +361,8 @@ public abstract class ZeroDialog extends JDialog {
         }
         setSize(size);
 
-        if (getOwner() != null && getOwner().isVisible()) {
-            Point ownerLoc = getOwner().getLocationOnScreen();
-            int x = ownerLoc.x + (getOwner().getWidth() - getWidth()) / 2;
-            int y = ownerLoc.y + 100;
-            setLocation(x, y);
-        } else {
-            setLocationRelativeTo(null);
-            Point loc = getLocation();
-            setLocation(loc.x, loc.y + 60);
-        }
-
-        if (getOwner() instanceof MainFrame mainFrame) {
-            mainFrame.applyGameCursors(this);
+        if (getMainFrame() != null) {
+            getMainFrame().applyGameCursors(this);
         }
 
         setVisible(true);

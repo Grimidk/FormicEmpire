@@ -20,6 +20,7 @@ import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TriggerManager;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.GameControlKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 import com.grimidk.formicempire.classes.infrasctructure.assets.GameSpritePreloader;
@@ -242,6 +243,9 @@ public class GamePanel extends ZeroGamePanel {
 
     private void setupOverworldIdleRecenter() {
         overworldIdleRecenterTimer = new Timer(OVERWORLD_IDLE_RECENTER_POLL_MS, e -> {
+            if (frame.hasActiveOverlayDialog()) {
+                return;
+            }
             if (!isOverworldAutoRecenterEnabled()) {
                 return;
             }
@@ -645,19 +649,19 @@ public class GamePanel extends ZeroGamePanel {
                 inputMap,
                 actionMap,
                 () -> {
-                    if (!engineStarted || controlPanel == null) {
+                    if (!engineStarted || controlPanel == null || frame.hasActiveOverlayDialog()) {
                         return;
                     }
                     controlPanel.togglePauseFromInput();
                 },
                 () -> {
-                    if (!engineStarted || controlPanel == null) {
+                    if (!engineStarted || controlPanel == null || frame.hasActiveOverlayDialog()) {
                         return;
                     }
                     controlPanel.stepSpeedFromInput(1);
                 },
                 () -> {
-                    if (!engineStarted || controlPanel == null) {
+                    if (!engineStarted || controlPanel == null || frame.hasActiveOverlayDialog()) {
                         return;
                     }
                     controlPanel.stepSpeedFromInput(-1);
@@ -669,7 +673,7 @@ public class GamePanel extends ZeroGamePanel {
             return;
         }
         plusSpeedKeyDispatcher = e -> {
-            if (!engineStarted || controlPanel == null || e.getID() != KeyEvent.KEY_TYPED) {
+            if (!engineStarted || controlPanel == null || frame.hasActiveOverlayDialog() || e.getID() != KeyEvent.KEY_TYPED) {
                 return false;
             }
             Component source = e.getComponent();
@@ -850,7 +854,7 @@ public class GamePanel extends ZeroGamePanel {
         if (colony == null || !colony.belongsToPlayerDynasty()) return;
         clearUnlockNudge(upgradeActionForTab(tabType));
 
-        if (upgradeDialog != null && (!upgradeDialog.isDisplayable() || upgradeDialog.getColony() != colony)) {
+        if (upgradeDialog != null && (!upgradeDialog.isDialogAlive() || upgradeDialog.getColony() != colony)) {
             upgradeDialog.dispose();
             upgradeDialog = null;
         }
@@ -1665,6 +1669,13 @@ public class GamePanel extends ZeroGamePanel {
             critterManagementDialog = null;
             closed = true;
         }
+        if (!closed && frame.getDialogOverlayHost() != null && frame.getDialogOverlayHost().hasActiveDialog()) {
+            InWindowDialog top = frame.getDialogOverlayHost().getTopDialog();
+            if (top != null) {
+                top.dispose();
+                closed = true;
+            }
+        }
         return closed;
     }
 
@@ -1683,15 +1694,30 @@ public class GamePanel extends ZeroGamePanel {
         if (convoyDialog != null) { convoyDialog.dispose(); convoyDialog = null; }
         if (settingsDialog != null) { settingsDialog.dispose(); settingsDialog = null; }
         if (helpDialog != null) { helpDialog.dispose(); helpDialog = null; }
+        if (frame.getDialogOverlayHost() != null) {
+            frame.getDialogOverlayHost().disposeAll();
+        }
     }
 
     public void endSession() {
-        cleanupSession();
+        cleanupSession(false);
+    }
+
+    public void endSessionForExit() {
+        cleanupSession(true);
     }
 
     private void cleanupSession() {
+        cleanupSession(false);
+    }
+
+    private void cleanupSession(boolean exitingApp) {
+        Engine eng = frame.getEngine();
+        if (eng != null) {
+            eng.pauseAndWaitForIdle(exitingApp ? 150L : 1500L);
+        }
         frame.dismissSpotlightSilently();
-        if (controlPanel != null) {
+        if (!exitingApp && controlPanel != null) {
             controlPanel.clearAllNewBadges();
         }
         cancelLoadWorker();
@@ -1706,18 +1732,17 @@ public class GamePanel extends ZeroGamePanel {
         lastPeaceOfferPromptWarId = -1;
         lastStaticActiveHex = null;
 
-        if (gameAreaPanel != null) {
+        if (!exitingApp && gameAreaPanel != null) {
             stopOverworldSpring();
             overworldPanDragging = false;
             overworldPanLastScreen = null;
             gameAreaPanel.resetView();
         }
-        if (colonyPanel != null) colonyPanel.reset();
-        if (worldPanel != null) worldPanel.reset();
-        if (alertPanel != null) alertPanel.updateAlerts(new ArrayList<>());
-        if (miniMapPanel != null) miniMapPanel.reset();
+        if (!exitingApp && colonyPanel != null) colonyPanel.reset();
+        if (!exitingApp && worldPanel != null) worldPanel.reset();
+        if (!exitingApp && alertPanel != null) alertPanel.updateAlerts(new ArrayList<>());
+        if (!exitingApp && miniMapPanel != null) miniMapPanel.reset();
 
-        Engine eng = frame.getEngine();
         HuntCreatureCombatService.clearAll();
         WarCreatureCombatService.clearAll();
         if (eng != null) {
@@ -1726,14 +1751,18 @@ public class GamePanel extends ZeroGamePanel {
             eng.setCheatRevealMap(false);
             eng.setWorld(null);
         }
-        updateStatusIndicator(true);
-        if (controlPanel != null) {
-            controlPanel.setPlayPauseButtonText(true);
+        if (!exitingApp) {
+            updateStatusIndicator(true);
+            if (controlPanel != null) {
+                controlPanel.setPlayPauseButtonText(true);
+            }
         }
 
         this.engineStarted = false;
         frame.clearFocusPauseState();
-        statusLabel.setText(LanguageStrings.get(LanguageStrings.UI_NOT_STARTED));
+        if (!exitingApp) {
+            statusLabel.setText(LanguageStrings.get(LanguageStrings.UI_NOT_STARTED));
+        }
     }
 
     private void handleBackButton() {
@@ -1758,7 +1787,7 @@ public class GamePanel extends ZeroGamePanel {
             }
         }
         if (engine != null) {
-            engine.pauseEngine();
+            engine.pauseAndWaitForIdle(1500L);
         }
 
         World worldToSave = null;
@@ -1772,7 +1801,7 @@ public class GamePanel extends ZeroGamePanel {
                 slotId = w.getSaveSlotId();
                 if (slotId > 0 && sm != null) {
                     worldToSave = w;
-                    Savefile existing = sm.loadSlot(slotId);
+                    Savefile existing = sm.loadSlotMetadata(slotId);
                     saveName = (existing != null && existing.getName() != null && !existing.getName().trim().isEmpty())
                             ? existing.getName()
                             : LanguageStrings.format(LanguageStrings.SAVE_DEFAULT_NAME_FMT, slotId);
@@ -1830,11 +1859,11 @@ public class GamePanel extends ZeroGamePanel {
             engine.setWorldGenStepListener(visualizerDialog);
         }
 
-        JDialog loadingDialog;
+        InWindowDialog loadingDialog;
         if (visualizerDialog != null) {
             loadingDialog = visualizerDialog;
         } else {
-            loadingDialog = new JDialog(frame, LanguageStrings.get(LanguageStrings.UI_DIALOG_LOADING_TITLE), true);
+            loadingDialog = new InWindowDialog(frame, LanguageStrings.get(LanguageStrings.UI_DIALOG_LOADING_TITLE), true);
             loadingDialog.setUndecorated(true);
             loadingDialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 
@@ -2054,6 +2083,16 @@ public class GamePanel extends ZeroGamePanel {
         if (!engineStarted) {
             return;
         }
+        if (frame.hasActiveOverlayDialog()) {
+            pendingMinuteGuiSteps.set(0);
+            if (mapDialog != null && mapDialog.isShowing()) {
+                mapDialog.updateTimeDisplay();
+            }
+            if (visualFrameListener != null) {
+                visualFrameListener.run();
+            }
+            return;
+        }
         Engine engine = frame.getEngine();
         if (engine != null && !engine.isPaused()) {
             drainPendingMinuteGuiSteps(false);
@@ -2065,6 +2104,37 @@ public class GamePanel extends ZeroGamePanel {
         if (visualFrameListener != null) {
             visualFrameListener.run();
         }
+    }
+
+    public void onOverlayDialogsClosed() {
+        if (!engineStarted) {
+            return;
+        }
+        Engine engine = frame.getEngine();
+        World world = engine != null ? engine.getWorld() : null;
+        if (world == null) {
+            return;
+        }
+        Colony colony = world.getActiveHex() != null ? world.getActiveHex().getColony() : null;
+        gameAreaPanel.setColony(colony);
+        updateStaticWorldInfo();
+        worldPanel.updateMinuteData(world);
+        worldPanel.updateHourData(world);
+        worldPanel.updateDayData(world);
+        worldPanel.updateMonthData(world);
+        colonyPanel.updateMinuteData(colony);
+        colonyPanel.updateHourData(colony);
+        colonyPanel.updateDayData(colony);
+        if (miniMapPanel != null) {
+            miniMapPanel.refreshMap();
+        }
+        if (controlPanel != null) {
+            forceControlPanelMenuRefresh();
+            controlPanel.updateTickLabel(engine);
+            controlPanel.setPlayPauseButtonText(engine.isPaused());
+        }
+        updateGameAreaSize();
+        paintGameAreaWhilePaused();
     }
 
     private void drainPendingMinuteGuiSteps() {
@@ -2232,6 +2302,9 @@ public class GamePanel extends ZeroGamePanel {
     }
 
     private void performMinuteGuiUpdate(int physicsSteps, boolean repaintAfter) {
+        if (frame.hasActiveOverlayDialog()) {
+            return;
+        }
         Engine engine = frame.getEngine();
         World world = engine != null ? engine.getWorld() : null;
         boolean spectator = world != null && world.isSpectatorMode();
@@ -2288,11 +2361,15 @@ public class GamePanel extends ZeroGamePanel {
         if (world == null) return;
 
         int hourKey = world.getDay() * 24 + world.getHour();
+        boolean overlayActive = frame.hasActiveOverlayDialog();
 
-        worldPanel.updateHourData(world);
-        colonyPanel.updateHourData(colony);
+        if (!overlayActive) {
+            worldPanel.updateHourData(world);
+            colonyPanel.updateHourData(colony);
+        }
 
-        boolean miniMapDue = miniMapPanel != null
+        boolean miniMapDue = !overlayActive
+                && miniMapPanel != null
                 && ((mapDialog != null && mapDialog.isShowing())
                 || hourKey - lastMiniMapRefreshHourKey >= GameNumbers.GUI_HOUR_MINIMAP_REFRESH_INTERVAL
                 || lastMiniMapRefreshHourKey == Integer.MIN_VALUE);
@@ -2304,12 +2381,13 @@ public class GamePanel extends ZeroGamePanel {
             mapDialog.liveUpdate();
         }
         
-        if (colony != null && colony.belongsToPlayerDynasty()) {
+        if (!overlayActive && colony != null && colony.belongsToPlayerDynasty()) {
             updateGameAreaSize();
         }
 
-        boolean controlPanelDue = hourKey - lastControlPanelRefreshHourKey >= GameNumbers.GUI_HOUR_CONTROL_PANEL_REFRESH_INTERVAL
-                || lastControlPanelRefreshHourKey == Integer.MIN_VALUE;
+        boolean controlPanelDue = !overlayActive
+                && (hourKey - lastControlPanelRefreshHourKey >= GameNumbers.GUI_HOUR_CONTROL_PANEL_REFRESH_INTERVAL
+                || lastControlPanelRefreshHourKey == Integer.MIN_VALUE);
 
         if (statsDialog != null && statsDialog.isShowing()) {
             statsDialog.liveUpdate();
@@ -2387,8 +2465,10 @@ public class GamePanel extends ZeroGamePanel {
         Colony colony = world != null && world.getActiveHex() != null ? world.getActiveHex().getColony() : null;
         if (world == null) return;
 
-        worldPanel.updateDayData(world);
-        colonyPanel.updateDayData(colony);
+        if (!frame.hasActiveOverlayDialog()) {
+            worldPanel.updateDayData(world);
+            colonyPanel.updateDayData(colony);
+        }
 
         processPendingDiplomacyNotifications(world);
         processPendingNpcWarAlerts(world);

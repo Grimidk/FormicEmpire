@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
@@ -22,10 +23,10 @@ import com.grimidk.formicempire.classes.infrasctructure.diagnostics.SimulationDi
 import com.grimidk.formicempire.classes.infrasctructure.diagnostics.SimulationDiagnostics.Scope;
 
 public class Engine extends Thread {
-    private World world;
-    private GameSpeed speed = GameConstants.SPEED_NORMAL;
+    private volatile World world;
+    private volatile GameSpeed speed = GameConstants.SPEED_NORMAL;
     private final Semaphore semaphore;
-    private boolean killSwitch;
+    private volatile boolean killSwitch;
     private volatile boolean paused;
     private volatile boolean battleViewActive = false;
     
@@ -47,6 +48,7 @@ public class Engine extends Thread {
     private boolean allowTurboMode = false;
     private String screenSize = "1000x700";
     private boolean fullScreen = true;
+    private boolean borderless = true;
     private int autosaveFrequency = 1; // 1 = every month
     private int lastPlayedSlotId = 0;
     
@@ -132,6 +134,7 @@ public class Engine extends Thread {
         this.semaphore = new Semaphore(1);
         this.killSwitch = false;
         this.paused = true;
+        setDaemon(true);
         this.tradeManager = new TradeManager();
         this.addHourTickListener(this.tradeManager);
         this.settingsSaveManager = new SaveManager();
@@ -307,6 +310,32 @@ public class Engine extends Thread {
         this.killSwitch = killSwitch;
     }
 
+    public void shutdown() {
+        this.paused = true;
+        this.killSwitch = true;
+        interrupt();
+    }
+
+    public boolean pauseAndWaitForIdle(long timeoutMs) {
+        this.paused = true;
+        interrupt();
+        if (!isAlive()) {
+            return true;
+        }
+        boolean acquired = false;
+        try {
+            acquired = semaphore.tryAcquire(Math.max(0L, timeoutMs), TimeUnit.MILLISECONDS);
+            return acquired;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } finally {
+            if (acquired) {
+                semaphore.release();
+            }
+        }
+    }
+
     public void pauseEngine() {
         this.paused = true;
     }
@@ -450,20 +479,21 @@ public class Engine extends Thread {
                 continue;
             }
 
-            if (!paused) {
+            if (!paused && !killSwitch) {
                 semaphore.acquireUninterruptibly();
                 try {
-                    if (this.world != null) {
-                        int steps = (this.world.isSpectatorMode() && speed.getId() == GameSpeed.ID_HYPER_TURBO)
+                    World activeWorld = this.world;
+                    if (activeWorld != null && !killSwitch) {
+                        int steps = (activeWorld.isSpectatorMode() && speed.getId() == GameSpeed.ID_HYPER_TURBO)
                                 ? GameNumbers.SPECTATOR_HYPER_TURBO_MINUTES_PER_TICK
                                 : 1;
                         for (int i = 0; i < steps; i++) {
-                            if (paused || killSwitch || this.world == null) {
+                            if (paused || killSwitch || this.world != activeWorld) {
                                 break;
                             }
-                            this.world.runMinute();
+                            activeWorld.runMinute();
                         }
-                        if (this.world != null) {
+                        if (!killSwitch && this.world == activeWorld) {
                             notifyMinuteListeners();
                         }
                     }
@@ -511,6 +541,14 @@ public class Engine extends Thread {
 
     public void setFullScreen(boolean fullScreen) {
         this.fullScreen = fullScreen;
+    }
+
+    public boolean isBorderless() {
+        return borderless;
+    }
+
+    public void setBorderless(boolean borderless) {
+        this.borderless = borderless;
     }
 
     public int getAutosaveFrequency() {

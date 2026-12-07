@@ -170,4 +170,36 @@ public class ColonyStatsServiceTest {
         assertEquals(20.0, dynasty.getAverageAntAge(GameConstants.CLASS_WORKER), 0.0001);
         assertEquals(30.0, dynasty.getAverageAntAge(), 0.0001);
     }
+
+    @Test
+    public void snapshotInvalidatesOnBuildingUpgradeDynastyAndColonyChanges() {
+        int initialWaterCap = statsService.getWaterCapacity(colony);
+        assertEquals(1000, initialWaterCap);
+
+        colony.unlockBuilding(GameUnlocks.WATER_RESERVOIR_1);
+        assertEquals(2500, statsService.getWaterCapacity(colony));
+
+        colony.downgradeEligibleBuildings(1);
+        assertEquals(1000, statsService.getWaterCapacity(colony));
+
+        assertEquals(0, statsService.getResearchSpeed(colony));
+        dynasty.unlockUpgrade(GameUnlocks.ROLE_RESEARCHER);
+        assertEquals(1, statsService.getResearchSpeed(colony));
+        dynasty.revokeUpgrade(GameUnlocks.ROLE_RESEARCHER);
+        assertEquals(0, statsService.getResearchSpeed(colony));
+
+        Colony otherColony = new Colony(99, "Other", true);
+        Dynasty otherDynasty = new Dynasty(99, "Other Dynasty", true, GameConstants.SPECIES_OMNI);
+        otherDynasty.unlockUpgrade(GameUnlocks.STAT_RESEARCH_3);
+        otherDynasty.addColony(otherColony);
+        otherColony.unlockBuilding(GameUnlocks.PLANT_CHAMBER_2);
+
+        assertEquals(8, statsService.getResearchSpeed(otherColony));
+        assertEquals(25000, statsService.getPlantsCapacity(otherColony));
+        assertEquals(0, statsService.getResearchSpeed(colony));
+
+        otherDynasty.unlockUpgrade(GameUnlocks.ROLE_RESEARCHER);
+        colony.setDynasty(otherDynasty);
+        assertEquals(8, statsService.getResearchSpeed(colony));
+    }
 }

@@ -14,6 +14,7 @@ import com.grimidk.formicempire.classes.constants.unlocks.Building;
 import com.grimidk.formicempire.classes.constants.world.DisasterType;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyStarterService;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyUnassignedAntService;
@@ -393,6 +394,70 @@ public class WorldDisasterService {
         if (colony == null || casualtyFraction <= 0.0) {
             return 0;
         }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            AntClass[] overworldClasses = {
+                GameConstants.CLASS_WORKER,
+                GameConstants.CLASS_SOLDIER,
+                GameConstants.CLASS_MAJOR,
+                GameConstants.CLASS_DRONE,
+                GameConstants.CLASS_PRINCESS
+            };
+            int[] counts = new int[overworldClasses.length];
+            int total = 0;
+            for (int i = 0; i < overworldClasses.length; i++) {
+                counts[i] = summary.getAvailableForTrade(overworldClasses[i]);
+                total += counts[i];
+            }
+            if (total <= 0) {
+                return 0;
+            }
+            int killCount = Math.min(total, Math.max(1, (int) Math.round(total * casualtyFraction)));
+            int killedTotal = 0;
+            boolean princessDied = false;
+            int remaining = killCount;
+            int remainingTotal = total;
+            for (int i = 0; i < overworldClasses.length && remaining > 0; i++) {
+                if (counts[i] <= 0) {
+                    continue;
+                }
+                int take;
+                if (i == overworldClasses.length - 1 || remainingTotal <= remaining) {
+                    take = Math.min(counts[i], remaining);
+                } else {
+                    double exact = remaining * (double) counts[i] / remainingTotal;
+                    int floor = (int) exact;
+                    take = floor + (GameRandom.nextDouble() < (exact - floor) ? 1 : 0);
+                    take = Math.min(counts[i], Math.min(remaining, take));
+                }
+                if (take > 0) {
+                    int killed = summary.removeFromClass(overworldClasses[i], take);
+                    killedTotal += killed;
+                    remaining -= killed;
+                    if (killed > 0 && overworldClasses[i] == GameConstants.CLASS_PRINCESS) {
+                        princessDied = true;
+                    }
+                }
+                remainingTotal -= counts[i];
+            }
+            if (remaining > 0) {
+                for (int i = 0; i < overworldClasses.length && remaining > 0; i++) {
+                    int avail = summary.getCount(overworldClasses[i]);
+                    if (avail > 0) {
+                        int killed = summary.removeFromClass(overworldClasses[i], Math.min(avail, remaining));
+                        killedTotal += killed;
+                        remaining -= killed;
+                        if (killed > 0 && overworldClasses[i] == GameConstants.CLASS_PRINCESS) {
+                            princessDied = true;
+                        }
+                    }
+                }
+            }
+            if (killedTotal > 0) {
+                colony.recordSummarizedDeaths(killedTotal, DeathCause.DISASTER, false, princessDied, true);
+            }
+            return killedTotal;
+        }
         Engine engine = ColonyUnassignedAntService.resolveEngine(colony);
         List<Ant> victims = new ArrayList<>();
 
@@ -450,6 +515,20 @@ public class WorldDisasterService {
 
     private static void killAllAntsInColony(Colony colony) {
         if (colony == null) {
+            return;
+        }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int total = summary.getTotalLiving();
+            if (total <= 0) {
+                return;
+            }
+            boolean hadQueens = summary.getCount(GameConstants.CLASS_QUEEN) > 0;
+            boolean hadPrincesses = summary.getCount(GameConstants.CLASS_PRINCESS) > 0;
+            for (int i = 0; i < 9; i++) {
+                summary.clearClass(ColonyPopulationSummary.classAt(i));
+            }
+            colony.recordSummarizedDeaths(total, DeathCause.DISASTER, hadQueens, hadPrincesses, true);
             return;
         }
         for (AntClass ac : GameConstants.getAntClasses()) {

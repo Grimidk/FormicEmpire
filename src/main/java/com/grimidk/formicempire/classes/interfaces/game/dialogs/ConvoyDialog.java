@@ -33,8 +33,8 @@ public class ConvoyDialog extends ZeroDialog {
             }
         });
 
-        if (owner instanceof MainFrame mainFrame) {
-            mainFrame.applyGameCursors(this);
+        if (getMainFrame() != null) {
+            getMainFrame().applyGameCursors(this);
         }
     }
 
@@ -42,7 +42,6 @@ public class ConvoyDialog extends ZeroDialog {
         convoyPanel.startAnimation();
         convoyPanel.refreshScene();
         pack();
-        setLocationRelativeTo(null);
         setVisible(true);
     }
 

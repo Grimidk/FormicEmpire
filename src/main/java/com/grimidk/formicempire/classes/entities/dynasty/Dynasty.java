@@ -88,6 +88,7 @@ public class Dynasty {
     private int lastIncomingPactRequestWorldDay;
     private transient boolean pactRequestPromptOpen;
     private final Set<Upgrade> unlockedUpgrades;
+    private volatile int upgradesVersion;
     private final Set<Skill> unlockedSkills;
     private final Set<Integer> announcedRankIds;
     private final transient List<Synergy> pendingSynergyAlerts = new ArrayList<>();
@@ -695,7 +696,14 @@ public class Dynasty {
     }
     
     public void recordDeath(String cause) {
-        this.globalDeathStatistics.merge(DeathCause.normalize(cause), 1, Integer::sum);
+        recordDeaths(cause, 1);
+    }
+
+    public void recordDeaths(String cause, int count) {
+        if (count <= 0) {
+            return;
+        }
+        this.globalDeathStatistics.merge(DeathCause.normalize(cause), count, Integer::sum);
     }
 
     public void addColony(Colony colony) {
@@ -830,23 +838,11 @@ public class Dynasty {
         }
         int count = 0;
         for (Colony colony : new ArrayList<>(colonies)) {
-            if (findHexForColony(world, colony) != null && ColonyLabourService.meetsNuptialRequirements(colony)) {
+            if (world.getHexOfColony(colony) != null && ColonyLabourService.meetsNuptialRequirements(colony)) {
                 count++;
             }
         }
         return count;
-    }
-
-    private Hex findHexForColony(World world, Colony colony) {
-        if (world == null || colony == null) {
-            return null;
-        }
-        for (Hex h : world.getHexes()) {
-            if (h.getColony() == colony) {
-                return h;
-            }
-        }
-        return null;
     }
 
     public void runMassNuptialFlight(World world) {
@@ -855,7 +851,7 @@ public class Dynasty {
         List<Colony> eligible = new ArrayList<>();
         List<Hex> eligibleHexes = new ArrayList<>();
         for (Colony colony : new ArrayList<>(colonies)) {
-            Hex hex = findHexForColony(world, colony);
+            Hex hex = world.getHexOfColony(colony);
             if (hex != null && ColonyLabourService.meetsNuptialRequirements(colony)) {
                 eligible.add(colony);
                 eligibleHexes.add(hex);
@@ -2232,6 +2228,7 @@ public class Dynasty {
         }
     }
     public boolean hasUpgrade(Upgrade upgrade) { return unlockedUpgrades.contains(upgrade); }
+    public int getUpgradesVersion() { return upgradesVersion; }
     public void unlockUpgrade(Upgrade upgrade) {
         if (upgrade == null || unlockedUpgrades.contains(upgrade)) {
             return;
@@ -2242,6 +2239,7 @@ public class Dynasty {
             glossary.discoverFromUpgrade(upgrade);
         }
         applySkillUnlocksForUpgrade(upgrade);
+        upgradesVersion++;
         DynastySynergyService.refreshUnlocked(this);
         if (affectsAntCombatStats(upgrade)) {
             for (Colony colony : colonies) {
@@ -2273,6 +2271,7 @@ public class Dynasty {
             return;
         }
         if (unlockedUpgrades.remove(upgrade)) {
+            upgradesVersion++;
             invalidateAffordableAlertCaches();
             DynastySynergyService.refreshUnlocked(this);
         }
@@ -2284,6 +2283,7 @@ public class Dynasty {
         }
         unlockedUpgrades.add(reward);
         applySkillUnlocksForUpgrade(reward);
+        upgradesVersion++;
         invalidateAffordableAlertCaches();
         enqueueSynergyAlert(synergy);
     }

@@ -29,6 +29,7 @@ public class Trade {
     private final Map<ResourceType, Double> returnLoad;
     private final Map<AntClass, Integer> transport;
     private final List<Ant> antsOnTrip;
+    private final Map<AntClass, Integer> cohortReservedAnts = new HashMap<>();
     private boolean isRecurrent;
     private boolean isBilateral;
     private TradeMethod method;
@@ -107,35 +108,69 @@ public class Trade {
             return false;
         }
 
-        if (antsOnTrip.isEmpty()) {
-            for (Map.Entry<AntClass, Integer> entry : transport.entrySet()) {
-                List<Ant> colonyAnts = originColony.getAntsByClass(entry.getKey());
-                long availableCount = colonyAnts.stream().filter(a -> !a.isOnTrade() && a.isAlive()).count();
-                if (availableCount < entry.getValue()) {
-                    if (originColony.isPlayerLoggingTarget()) {
-                        originColony.logEvent(ColonyLogPrefixes.TRADE + " "
-                            + String.format(LanguageStrings.get(LanguageStrings.LOG_TRADE_CANCELLED_FMT),
-                                entry.getKey().getName()));
-                    }
-                    isActive = false;
-                    return false;
-                }
-            }
-
-            for (Map.Entry<AntClass, Integer> entry : transport.entrySet()) {
-                List<Ant> colonyAnts = originColony.getAntsByClass(entry.getKey());
-                int needed = entry.getValue();
-                int found = 0;
-                for (Ant ant : colonyAnts) {
-                    if (found >= needed) break;
-                    if (!ant.isOnTrade() && ant.isAlive()) {
-                        ant.setOnTrade(true);
-                        antsOnTrip.add(ant);
-                        found++;
+        if (antsOnTrip.isEmpty() && cohortReservedAnts.isEmpty()) {
+            ColonyPopulationSummary summary = originColony.getPopulationSummary();
+            if (summary != null) {
+                for (Map.Entry<AntClass, Integer> entry : transport.entrySet()) {
+                    if (summary.getAvailableForTrade(entry.getKey()) < entry.getValue()) {
+                        if (originColony.isPlayerLoggingTarget()) {
+                            originColony.logEvent(ColonyLogPrefixes.TRADE + " "
+                                + String.format(LanguageStrings.get(LanguageStrings.LOG_TRADE_CANCELLED_FMT),
+                                    entry.getKey().getName()));
+                        }
+                        isActive = false;
+                        return false;
                     }
                 }
-                if (found > 0) {
+                for (Map.Entry<AntClass, Integer> entry : transport.entrySet()) {
+                    int needed = entry.getValue();
+                    if (needed > 0) {
+                        summary.reserveTrade(entry.getKey(), needed);
+                        cohortReservedAnts.put(entry.getKey(), needed);
+                    }
+                }
+                if (!cohortReservedAnts.isEmpty()) {
                     originColony.markRoleAssignmentDirty();
+                }
+            } else {
+                for (Map.Entry<AntClass, Integer> entry : transport.entrySet()) {
+                    List<Ant> colonyAnts = originColony.getAntsByClass(entry.getKey());
+                    int needed = entry.getValue();
+                    int availableCount = 0;
+                    for (Ant ant : colonyAnts) {
+                        if (ant != null && !ant.isOnTrade() && ant.isAlive()) {
+                            availableCount++;
+                            if (availableCount >= needed) {
+                                break;
+                            }
+                        }
+                    }
+                    if (availableCount < needed) {
+                        if (originColony.isPlayerLoggingTarget()) {
+                            originColony.logEvent(ColonyLogPrefixes.TRADE + " "
+                                + String.format(LanguageStrings.get(LanguageStrings.LOG_TRADE_CANCELLED_FMT),
+                                    entry.getKey().getName()));
+                        }
+                        isActive = false;
+                        return false;
+                    }
+                }
+
+                for (Map.Entry<AntClass, Integer> entry : transport.entrySet()) {
+                    List<Ant> colonyAnts = originColony.getAntsByClass(entry.getKey());
+                    int needed = entry.getValue();
+                    int found = 0;
+                    for (Ant ant : colonyAnts) {
+                        if (found >= needed) break;
+                        if (ant != null && !ant.isOnTrade() && ant.isAlive()) {
+                            ant.setOnTrade(true);
+                            antsOnTrip.add(ant);
+                            found++;
+                        }
+                    }
+                    if (found > 0) {
+                        originColony.markRoleAssignmentDirty();
+                    }
                 }
             }
         }
@@ -145,7 +180,9 @@ public class Trade {
             resService.consumeResource(originColony, entry.getKey(), entry.getValue());
         }
 
-        originColony.getConvoyTransitService().beginConvoyTransit(originColony, this);
+        if (!antsOnTrip.isEmpty()) {
+            originColony.getConvoyTransitService().beginConvoyTransit(originColony, this);
+        }
         
         this.isReturning = false;
         this.remainingHours = this.totalHours;
@@ -170,7 +207,7 @@ public class Trade {
                 isReturning = true;
                 remainingHours = totalHours;
                 Colony originColony = origin.getColony();
-                if (originColony != null) {
+                if (originColony != null && !antsOnTrip.isEmpty()) {
                     originColony.getConvoyTransitService().onReturnLegStarted(originColony, this);
                 }
             } else {
@@ -205,31 +242,36 @@ public class Trade {
     private void deliverLoad() {
         Colony dest = destination.getColony();
         Colony originColony = origin.getColony();
+        double securityFactor = computeSecurityFactor();
         if (dest == null) {
             if (originColony != null) {
-                Map<ResourceType, Double> securedLoad = calculateSecuredLoad(load);
-                returnOverflowToOrigin(originColony, securedLoad);
+                ColonyResourceService originRes = originColony.getResourceService();
+                for (Map.Entry<ResourceType, Double> entry : load.entrySet()) {
+                    originRes.addResource(originColony, entry.getKey(), entry.getValue() * securityFactor);
+                }
             }
             return;
         }
 
-        Map<ResourceType, Double> securedLoad = calculateSecuredLoad(load);
-        Map<ResourceType, Double> overflow = new HashMap<>();
+        Map<ResourceType, Double> overflow = null;
         ColonyResourceService destRes = dest.getResourceService();
-        for (Map.Entry<ResourceType, Double> entry : securedLoad.entrySet()) {
-            double intended = entry.getValue();
+        for (Map.Entry<ResourceType, Double> entry : load.entrySet()) {
+            double intended = entry.getValue() * securityFactor;
             if (intended <= 0) {
                 continue;
             }
             double added = destRes.addResource(dest, entry.getKey(), intended);
             double leftover = intended - added;
             if (leftover > 0) {
+                if (overflow == null) {
+                    overflow = new HashMap<>();
+                }
                 overflow.put(entry.getKey(), leftover);
             }
         }
 
         if (originColony != null && originColony.isPlayerLoggingTarget()) {
-            if (!overflow.isEmpty()) {
+            if (overflow != null && !overflow.isEmpty()) {
                 returnOverflowToOrigin(originColony, overflow);
                 originColony.logEvent(ColonyLogPrefixes.TRADE + " "
                         + LanguageStrings.format(LanguageStrings.LOG_TRADE_OVERFLOW_RETURN_FMT, dest.getName()));
@@ -242,7 +284,7 @@ public class Trade {
                     originColony.logEvent(msg);
                 }
             }
-        } else if (originColony != null && !overflow.isEmpty()) {
+        } else if (originColony != null && overflow != null && !overflow.isEmpty()) {
             returnOverflowToOrigin(originColony, overflow);
         }
     }
@@ -280,13 +322,14 @@ public class Trade {
     private void deliverReturnLoad() {
         Colony originColony = origin.getColony();
         if (originColony != null) {
-            Map<ResourceType, Double> securedLoad = calculateSecuredLoad(returnLoad);
-            for (Map.Entry<ResourceType, Double> entry : securedLoad.entrySet()) {
-                originColony.getResourceService().addResource(originColony, entry.getKey(), entry.getValue());
+            double securityFactor = computeSecurityFactor();
+            ColonyResourceService originRes = originColony.getResourceService();
+            for (Map.Entry<ResourceType, Double> entry : returnLoad.entrySet()) {
+                originRes.addResource(originColony, entry.getKey(), entry.getValue() * securityFactor);
             }
             if (originColony.isPlayerLoggingTarget()) {
                 String msg = ColonyLogPrefixes.TRADE + " "
-                        + LanguageStrings.format(LanguageStrings.LOG_TRADE_BILATERAL_RETURN_FMT, securedLoad.size());
+                        + LanguageStrings.format(LanguageStrings.LOG_TRADE_BILATERAL_RETURN_FMT, returnLoad.size());
                 if (isRecurrent) {
                     originColony.logHistoryOnly(msg);
                 } else {
@@ -308,22 +351,16 @@ public class Trade {
         return method.getDangerFactor() + Math.max(0, hexDistance - 1) * GameNumbers.TRADE_DISTANCE_RISK_PER_HEX;
     }
 
-    private Map<ResourceType, Double> calculateSecuredLoad(Map<ResourceType, Double> cargo) {
-        Colony originColony = origin.getColony();
-        Map<ResourceType, Double> securedLoad = new HashMap<>(cargo);
-        if (originColony == null) return securedLoad;
-
+    private double computeSecurityFactor() {
+        Colony originColony = origin != null ? origin.getColony() : null;
+        if (originColony == null) {
+            return 1.0;
+        }
         double totalSec = DynastyTradeAutomation.computeTotalTransportSecurity(originColony, transport);
         double dangerFactor = getEffectiveDangerFactor();
         double mitigationPercent = originColony.getStatsService()
                 .getConvoySecurityMitigationPercent(originColony, totalSec, dangerFactor);
-        
-        double securityFactor = mitigationPercent / 100.0;
-        
-        for (Map.Entry<ResourceType, Double> entry : securedLoad.entrySet()) {
-            entry.setValue(entry.getValue() * securityFactor);
-        }
-        return securedLoad;
+        return mitigationPercent / 100.0;
     }
 
     private void completeReturn() {
@@ -333,9 +370,21 @@ public class Trade {
     }
 
     private void releaseAnts() {
-        Colony originColony = origin.getColony();
-        if (originColony != null) {
+        Colony originColony = origin != null ? origin.getColony() : null;
+        if (originColony != null && !antsOnTrip.isEmpty()) {
             originColony.getConvoyTransitService().restoreConvoyAnts(originColony, this);
+        }
+        if (!cohortReservedAnts.isEmpty()) {
+            if (originColony != null) {
+                ColonyPopulationSummary summary = originColony.getPopulationSummary();
+                if (summary != null) {
+                    for (Map.Entry<AntClass, Integer> entry : cohortReservedAnts.entrySet()) {
+                        summary.releaseTrade(entry.getKey(), entry.getValue());
+                    }
+                }
+                originColony.markRoleAssignmentDirty();
+            }
+            cohortReservedAnts.clear();
         }
         if (!antsOnTrip.isEmpty() && originColony != null) {
             originColony.markRoleAssignmentDirty();
@@ -344,6 +393,57 @@ public class Trade {
             ant.setOnTrade(false);
         }
         antsOnTrip.clear();
+    }
+
+    public void bindCohortEscortsAfterMaterialization(Colony originColony) {
+        if (originColony == null || cohortReservedAnts.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<AntClass, Integer> entry : cohortReservedAnts.entrySet()) {
+            List<Ant> colonyAnts = originColony.getAntsByClass(entry.getKey());
+            int needed = entry.getValue();
+            int found = 0;
+            for (Ant ant : colonyAnts) {
+                if (found >= needed) {
+                    break;
+                }
+                if (ant != null && ant.isAlive() && !ant.isOnTrade()) {
+                    ant.setOnTrade(true);
+                    antsOnTrip.add(ant);
+                    found++;
+                }
+            }
+        }
+        cohortReservedAnts.clear();
+    }
+
+    public boolean convertMaterializedEscortsToCohort(Colony originColony) {
+        if (originColony == null || antsOnTrip.isEmpty()) {
+            return false;
+        }
+        Map<AntClass, Integer> counts = new HashMap<>(4);
+        for (Ant ant : antsOnTrip) {
+            if (ant != null) {
+                if (ant.isAlive()) {
+                    counts.merge(ant.getAntClass(), 1, Integer::sum);
+                }
+                ant.setOnTrade(false);
+            }
+        }
+        antsOnTrip.clear();
+        for (Map.Entry<AntClass, Integer> entry : counts.entrySet()) {
+            cohortReservedAnts.merge(entry.getKey(), entry.getValue(), Integer::sum);
+        }
+        return !counts.isEmpty();
+    }
+
+    public void applyCohortTradeReservationsToSummary(ColonyPopulationSummary summary) {
+        if (summary == null || cohortReservedAnts.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<AntClass, Integer> entry : cohortReservedAnts.entrySet()) {
+            summary.reserveTrade(entry.getKey(), entry.getValue());
+        }
     }
 
     public void cancel() {
@@ -378,10 +478,22 @@ public class Trade {
     }
 
     public boolean hasSufficientLiveEscorts() {
-        purgeDeadEscorts();
         if (transport.isEmpty()) {
             return true;
         }
+        if (!cohortReservedAnts.isEmpty()) {
+            Colony originColony = origin != null ? origin.getColony() : null;
+            if (originColony == null) {
+                return false;
+            }
+            for (Map.Entry<AntClass, Integer> entry : cohortReservedAnts.entrySet()) {
+                if (originColony.getCasteCount(entry.getKey()) < entry.getValue()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        purgeDeadEscorts();
         Map<AntClass, Integer> liveCounts = new HashMap<>();
         for (Ant ant : antsOnTrip) {
             if (ant != null && ant.isAlive()) {
@@ -393,11 +505,27 @@ public class Trade {
             if (originColony == null) {
                 return false;
             }
+            if (originColony.isPopulationSummarized()) {
+                ColonyPopulationSummary summary = originColony.getPopulationSummary();
+                for (Map.Entry<AntClass, Integer> entry : transport.entrySet()) {
+                    if (summary.getAvailableForTrade(entry.getKey()) < entry.getValue()) {
+                        return false;
+                    }
+                }
+                return true;
+            }
             for (Map.Entry<AntClass, Integer> entry : transport.entrySet()) {
-                long available = originColony.getAntsByClass(entry.getKey()).stream()
-                        .filter(a -> a.isAlive() && !a.isOnTrade())
-                        .count();
-                if (available < entry.getValue()) {
+                int needed = entry.getValue();
+                int available = 0;
+                for (Ant ant : originColony.getAntsByClass(entry.getKey())) {
+                    if (ant != null && ant.isAlive() && !ant.isOnTrade()) {
+                        available++;
+                        if (available >= needed) {
+                            break;
+                        }
+                    }
+                }
+                if (available < needed) {
                     return false;
                 }
             }

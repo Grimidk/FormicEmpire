@@ -1,8 +1,10 @@
 package com.grimidk.formicempire.classes.entities.services.world;
 
+import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.services.shared.HexWaterCrossing;
 import com.grimidk.formicempire.classes.entities.world.Hex;
@@ -14,6 +16,7 @@ import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.registries.DeathCause;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
@@ -1039,17 +1042,44 @@ public final class WarProgressService {
             remaining -= reduceHexDefenseOnlyRoleCounts(colony, remaining);
         }
         if (remaining > 0) {
-            remaining -= reduceAntList(colony.getSoldiers(), remaining,
-                    GameConstants.CLASS_SOLDIER.getMilitaryWeight());
-            remaining -= reduceAntList(colony.getMajors(), remaining,
-                    GameConstants.CLASS_MAJOR.getMilitaryWeight());
-            remaining -= reduceAntList(colony.getWorkers(), remaining,
-                    GameConstants.CLASS_WORKER.getMilitaryWeight());
+            ColonyPopulationSummary summary = colony.getPopulationSummary();
+            if (summary != null) {
+                remaining -= reduceSummarizedCaste(colony, summary, GameConstants.CLASS_SOLDIER, remaining,
+                        GameConstants.CLASS_SOLDIER.getMilitaryWeight());
+                remaining -= reduceSummarizedCaste(colony, summary, GameConstants.CLASS_MAJOR, remaining,
+                        GameConstants.CLASS_MAJOR.getMilitaryWeight());
+                remaining -= reduceSummarizedCaste(colony, summary, GameConstants.CLASS_WORKER, remaining,
+                        GameConstants.CLASS_WORKER.getMilitaryWeight());
+            } else {
+                remaining -= reduceAntList(colony.getSoldiers(), remaining,
+                        GameConstants.CLASS_SOLDIER.getMilitaryWeight());
+                remaining -= reduceAntList(colony.getMajors(), remaining,
+                        GameConstants.CLASS_MAJOR.getMilitaryWeight());
+                remaining -= reduceAntList(colony.getWorkers(), remaining,
+                        GameConstants.CLASS_WORKER.getMilitaryWeight());
+            }
         }
         if (remaining > 0) {
             eliminateColonyQueens(colony);
         }
         ColonyMilitaryService.refreshColonyMilitaryPower(colony);
+    }
+
+    private static int reduceSummarizedCaste(
+            Colony colony, ColonyPopulationSummary summary, AntClass type, int pointBudget, int weightPerAnt) {
+        if (pointBudget <= 0 || weightPerAnt <= 0) {
+            return 0;
+        }
+        int count = summary.getCount(type);
+        if (count <= 0) {
+            return 0;
+        }
+        int remove = Math.min(count, (pointBudget + weightPerAnt - 1) / weightPerAnt);
+        int killed = summary.removeFromClass(type, remove);
+        if (killed > 0) {
+            colony.recordSummarizedDeaths(killed, DeathCause.CONFLICT, false, false, true);
+        }
+        return killed * weightPerAnt;
     }
 
     private static int reduceHexDefenseOnlyRoleCounts(Colony colony, int pointBudget) {
@@ -1092,6 +1122,17 @@ public final class WarProgressService {
         }
         WarCombatSkillService.sacrificeShieldingDefenders(colony, Integer.MAX_VALUE);
         if (WarCombatSkillService.countShieldingDefenders(colony) > 0) {
+            return;
+        }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int count = summary.getCount(GameConstants.CLASS_QUEEN);
+            if (count > 0) {
+                int killed = summary.removeFromClass(GameConstants.CLASS_QUEEN, count);
+                if (killed > 0) {
+                    colony.recordSummarizedDeaths(killed, DeathCause.CONFLICT, true, false, false);
+                }
+            }
             return;
         }
         colony.getQueens().clear();
