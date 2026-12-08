@@ -47,6 +47,7 @@ public class InitPanel extends JPanel {
 
         menuColumn.setOpaque(false);
         westBalance.setOpaque(false);
+        menuHeader.setOnClick(frame::skipMenuBackgroundSimulation);
         sideRail = new MenuSideRailPanel(frame);
         add(westBalance, BorderLayout.WEST);
         add(menuColumn, BorderLayout.CENTER);

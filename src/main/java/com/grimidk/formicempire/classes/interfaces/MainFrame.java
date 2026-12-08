@@ -555,6 +555,12 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
         }
     }
 
+    public void skipMenuBackgroundSimulation() {
+        if (menuChaoticPanel != null) {
+            menuChaoticPanel.skipToNextScenario();
+        }
+    }
+
     public void showSettingsMenu(String returnTo) {
         menuReturnCard = returnTo;
         showCard(CARD_SETTINGS);

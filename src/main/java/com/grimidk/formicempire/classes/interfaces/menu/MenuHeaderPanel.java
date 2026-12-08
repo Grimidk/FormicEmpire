@@ -1,15 +1,19 @@
 package com.grimidk.formicempire.classes.interfaces.menu;
 
+import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiResourceLoader;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 
 public class MenuHeaderPanel extends JPanel {
 
     private static final String HEADER_IMAGE_PATH = "/meta/menu/GameHeader.png";
 
     private Image headerImage;
+    private Runnable onClick;
 
     public MenuHeaderPanel() {
         setOpaque(false);
@@ -18,6 +22,23 @@ public class MenuHeaderPanel extends JPanel {
         setMinimumSize(size);
         setMaximumSize(size);
         loadHeaderImage();
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (onClick != null && SwingUtilities.isLeftMouseButton(e) && contains(e.getPoint())) {
+                    onClick.run();
+                }
+            }
+        });
+    }
+
+    public void setOnClick(Runnable onClick) {
+        this.onClick = onClick;
+        if (onClick != null) {
+            AssetStyles.markClickable(this);
+        } else {
+            AssetStyles.clearClickable(this);
+        }
     }
 
     private void loadHeaderImage() {

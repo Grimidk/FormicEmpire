@@ -4,7 +4,7 @@ To Fix (By decreasing priority):
 	Game Breaking:
 		(none right now)
 	High:
-		redo and randomize simulations on main menu to showcase more battle types, mechanics, weater and disasters and critters and species
+		(none right now)
 	Mid:
 		(none right now)
 	Low:
@@ -46,26 +46,28 @@ Other assets:
 To Feature (to be done in priority order by blocks): 
 Needed for launch (v1.0) (Launch Version):
 	Priority:
-		(none right now)
-
-	Everything else :
-		critter system:
-			swarm vs swarm system
-			lithodotes lyneatus frog as pet critter inside the nest with assimilation that gives big defense boost and critter auxiliary in battles
-			launch creatures (single battle or swarm; needs battle system):
-				Bugs: Bombardier(B), Ant lion(I), CommonFly(H)
-				Arachnids: Spider(I), Tarantula(H)
-			(other bugs (soldier and exploding aphids, termites, bees, hornets, dragonfly, dung beetle, goliath beetle, cricket moles, locust swarms, scalopendra, giant cockroach))
-			(other arachnids (catapult ants, vinegaroons, horsehoecrabs))
-			Anphibians (Salamander, frog, toad)
-			Reptiles (Gecko, Snake, Tortiose)
-			Birds (Crow, Finch, Chicken)
-			Mammals (Rats, Possum, Anteater)
-			Zombie ant colonies (Cordiceps)
-			uncolonizable terrain with boss enemies (system; non-ant assimilation reward, unique bosses)
-			non-ant assimilation ( Winged workers (Bees), Spiked larvae, Chemical throwing (Bombardier), Chirping (Grass hopper), Diving, Mineralized exoskeletons and dense armor (diabolical ironclad beetles), Rock mining, Bioluminescence (Fireflies), Static electricity generation, Pollination (Flies) )
+		more proper start animation and roadmap and credits design
+		global stats such as total playtime, games started, games finished, games won, maps created etc
+		register Grim Games or Grimidk in steam as dev team amd re do personal icon 
 		rethink hatching to other types taking more time so its balanced to not just spam a type (and class methamorphosis diagram)
 		reserve ants to ant exauhstion and punishing 100% worker capacity
+		critter system:
+		swarm vs swarm system
+		lithodotes lyneatus frog as pet critter inside the nest with assimilation that gives big defense boost and critter auxiliary in battles
+		launch creatures (single battle or swarm; needs battle system):
+			Bugs: Bombardier(B), Ant lion(I), CommonFly(H)
+			Arachnids: Spider(I), Tarantula(H)
+		(other bugs (soldier and exploding aphids, termites, bees, hornets, dragonfly, dung beetle, goliath beetle, cricket moles, locust swarms, scalopendra, giant cockroach))
+		(other arachnids (catapult ants, vinegaroons, horsehoecrabs))
+		Anphibians (Salamander, frog, toad)
+		Reptiles (Gecko, Snake, Tortiose)
+		Birds (Crow, Finch, Chicken)
+		Mammals (Rats, Possum, Anteater)
+		Zombie ant colonies (Cordiceps)
+		uncolonizable terrain with boss enemies (system; non-ant assimilation reward, unique bosses)
+		non-ant assimilation ( Winged workers (Bees), Spiked larvae, Chemical throwing (Bombardier), Chirping (Grass hopper), Diving, Mineralized exoskeletons and dense armor (diabolical ironclad beetles), Rock mining, Bioluminescence (Fireflies), Static electricity generation, Pollination (Flies) )
+
+	Everything else :
 		revamp story and lore and maybe intro screen
 		more hive rooms, specially more twisty (research room after royal chamber, barrack room before royal chamber)
 		rework completely in-room sprites (overlay disabled in GameAreaPanel for now, can turn off in settings)
@@ -73,10 +75,7 @@ Needed for launch (v1.0) (Launch Version):
 			saved for later: sprites/buildings/rooms/*.png wired on GameUnlocks Building.getSprite()
 			saved for later: GameConstantsRoomSpritesTest + RoomDecorationRendererTest
 		promo video and images with proper quality
-		recheck langs for mistranlations MANUALLY 
-		more proper start animation and roadmap and credits design
-		global stats such as total playtime, games started, games finished, games won, maps created etc
-		register Grim Games or Grimidk in steam as dev team amd re do personal icon 
+		recheck langs for mistranlations MANUALLY
 		steam upload and demo version and make sure saves are not overwritten by updates
 			TODO code (optional for listing; needed for Steam-native features): Steamworks init + App ID; cloud saves; achievements/stats API; demo build flavor (separate App ID/depot)
 			TODO ops: partner page, depots/builds, caps/trailers, wishlist, pricing

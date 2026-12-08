@@ -87,6 +87,7 @@ public class SaveSelectPanel extends JPanel {
         c.fill = GridBagConstraints.NONE;
 
         c.gridy = 0;
+        menuHeader.setOnClick(frame::skipMenuBackgroundSimulation);
         add(menuHeader, c);
 
         GridBagConstraints sc = new GridBagConstraints();
