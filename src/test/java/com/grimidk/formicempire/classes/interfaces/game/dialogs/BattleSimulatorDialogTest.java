@@ -6,7 +6,13 @@ import com.grimidk.formicempire.classes.constants.critter.ant.AntModSlot;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
 import com.grimidk.formicempire.classes.constants.misc.GameSpeed;
 import com.grimidk.formicempire.classes.constants.unlocks.Upgrade;
+import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.TimeOfDay;
+import com.grimidk.formicempire.classes.constants.world.Weather;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
+import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
+import com.grimidk.formicempire.classes.entities.dynasty.Trade;
 import com.grimidk.formicempire.classes.entities.services.colony.HuntBattleState;
 import com.grimidk.formicempire.classes.entities.services.colony.HuntCreatureCombatService.TickOutcome;
 import com.grimidk.formicempire.classes.entities.services.shared.CritterSkillService;
@@ -14,7 +20,9 @@ import com.grimidk.formicempire.classes.entities.services.world.WarBattleScene;
 import com.grimidk.formicempire.classes.entities.services.world.WarBattleSceneBuilder;
 import com.grimidk.formicempire.classes.entities.services.world.WarBattleState;
 import com.grimidk.formicempire.classes.entities.services.world.WarCreatureCombatService;
+import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
+import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
@@ -27,20 +35,27 @@ import com.grimidk.formicempire.classes.interfaces.game.dialogs.BattleSimulatorD
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.BattleSimulatorDialog.RankPreset;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.BattleSimulatorDialog.SideConfig;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.BattleSimulatorDialog.SimulationConfig;
+import com.grimidk.formicempire.classes.interfaces.game.rendering.OverworldAtmosphereRenderer;
+import com.grimidk.formicempire.classes.interfaces.menu.MenuChaoticCatalog;
+import com.grimidk.formicempire.classes.interfaces.menu.MenuChaoticKind;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JButton;
 import javax.swing.SwingUtilities;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BattleSimulatorDialogTest {
@@ -500,6 +515,182 @@ class BattleSimulatorDialogTest {
                 assertTrue(dialog.getCritterWinChanceLabel().getText().contains("%"));
             } finally {
                 LanguageStrings.setLanguage("en");
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
+    void battleSimulatorAppliesManualAndRandomAtmospheresAndSubViewsRenderCleanly() throws Exception {
+        SideConfig atk = BattleSimulatorDialog.buildPresetConfig(
+                RankPreset.COUNTY, GameConstants.SPECIES_FIRE, GameConstants.BIOME_VOLCANIC);
+        SideConfig def = BattleSimulatorDialog.buildPresetConfig(
+                RankPreset.COUNTY, GameConstants.SPECIES_OMNI, GameConstants.BIOME_VOLCANIC);
+
+        SimulationConfig warConfig = new SimulationConfig(
+                BattleMode.HEX,
+                false,
+                atk,
+                def,
+                GameConstants.TIME_SOLAR_ECLIPSE,
+                GameConstants.WEATHER_PYROCLASTIC_FOG,
+                GameConstants.DISASTER_VOLCANO);
+        BuiltSimulation warSim = BattleSimulatorDialog.buildSimulation(warConfig);
+        Engine warEngine = new Engine();
+        warEngine.setWorld(warSim.world());
+        try {
+            Hex battleHex = WarBattleSceneBuilder.resolveBattleHex(warSim.world(), warSim.war());
+            assertNotNull(battleHex);
+            assertEquals(GameConstants.TIME_SOLAR_ECLIPSE, warSim.world().getTimeOfDay(battleHex));
+            assertEquals(GameConstants.WEATHER_PYROCLASTIC_FOG, battleHex.getLocalWeather());
+            assertEquals(GameConstants.DISASTER_VOLCANO, battleHex.getDisasterType());
+
+            WarBattleState battleState = WarCreatureCombatService.getState(warSim.war());
+            assertNotNull(battleState);
+            assertEquals(GameConstants.WEATHER_PYROCLASTIC_FOG, battleState.getWeather());
+            assertEquals(GameConstants.DISASTER_VOLCANO, battleState.getDisaster());
+
+            SwingUtilities.invokeAndWait(() -> {
+                WarBattleViewPanel panel = new WarBattleViewPanel(warSim.war(), warEngine);
+                try {
+                    panel.setSize(800, 500);
+                    panel.doLayout();
+                    BufferedImage img = new BufferedImage(800, 500, BufferedImage.TYPE_INT_RGB);
+                    Graphics2D g = img.createGraphics();
+                    assertDoesNotThrow(() -> panel.paint(g));
+                    g.dispose();
+                    assertTrue(OverworldAtmosphereRenderer.hasVisiblePixels(img));
+                } finally {
+                    panel.stopAnimation();
+                }
+            });
+        } finally {
+            WarCreatureCombatService.clear(warSim.war());
+        }
+
+        CritterSimulationConfig critterCfg = new CritterSimulationConfig(
+                GameConstants.BIOME_FOREST,
+                atk,
+                GameConstants.TYPE_COCKROACH,
+                GameConstants.TIME_NIGHT,
+                GameConstants.WEATHER_THUNDER,
+                GameConstants.DISASTER_WILDFIRE);
+        BuiltCritterSimulation critterSim = BattleSimulatorDialog.buildCritterSimulation(critterCfg);
+        Engine critterEngine = new Engine();
+        critterEngine.setWorld(critterSim.world());
+        try {
+            Hex huntHex = critterSim.world().getHexOfColony(critterSim.colony());
+            assertNotNull(huntHex);
+            assertEquals(GameConstants.TIME_NIGHT, critterSim.world().getTimeOfDay(huntHex));
+            assertEquals(GameConstants.WEATHER_THUNDER, huntHex.getLocalWeather());
+            assertEquals(GameConstants.DISASTER_WILDFIRE, huntHex.getDisasterType());
+
+            HuntBattleState state = critterSim.getBattleState();
+            assertNotNull(state);
+            assertEquals(GameConstants.WEATHER_THUNDER, state.getWeather());
+            assertEquals(GameConstants.DISASTER_WILDFIRE, state.getDisaster());
+
+            SwingUtilities.invokeAndWait(() -> {
+                HuntBattleViewPanel panel = new HuntBattleViewPanel(
+                        critterSim.colony(), critterEngine, critterSim.battleId(), critterSim.battleKind());
+                try {
+                    panel.setSize(800, 500);
+                    panel.doLayout();
+                    BufferedImage img = new BufferedImage(800, 500, BufferedImage.TYPE_INT_RGB);
+                    Graphics2D g = img.createGraphics();
+                    assertDoesNotThrow(() -> panel.paint(g));
+                    g.dispose();
+                    assertTrue(OverworldAtmosphereRenderer.hasVisiblePixels(img));
+                } finally {
+                    panel.stopAnimation();
+                }
+            });
+        } finally {
+            critterSim.clear();
+        }
+
+        World convoyWorld = new World();
+        Hex origin = new Hex();
+        origin.setBiome(GameConstants.BIOME_BEACH);
+        origin.setLocalWeather(GameConstants.WEATHER_RAIN);
+        origin.recordDisaster(GameConstants.DISASTER_EARTHQUAKE);
+        Hex dest = new Hex();
+        dest.setQ(1);
+        dest.setBiome(GameConstants.BIOME_PLAINS);
+        dest.setLocalWeather(GameConstants.WEATHER_THUNDER);
+        dest.recordDisaster(GameConstants.DISASTER_TORNADO);
+        Dynasty cDynasty = new Dynasty(1, "Convoy", true, GameConstants.SPECIES_OMNI);
+        Colony cOrigin = new Colony(1, "Origin", true);
+        Colony cDest = new Colony(2, "Dest", false);
+        cOrigin.setDynasty(cDynasty);
+        cDest.setDynasty(cDynasty);
+        origin.setColony(cOrigin);
+        dest.setColony(cDest);
+        convoyWorld.setWeather(GameConstants.WEATHER_RAIN);
+        Engine convoyEngine = new Engine();
+        convoyEngine.setWorld(convoyWorld);
+        for (var method : List.of(
+                GameConstants.METHOD_LAND,
+                GameConstants.METHOD_SEA,
+                GameConstants.METHOD_AIR,
+                GameConstants.METHOD_TUNNEL)) {
+            Trade trade = new Trade(
+                    origin, dest, Map.of(), Map.of(),
+                    Map.of(GameConstants.CLASS_WORKER, 10), false, false, method);
+            trade.restoreTripState(trade.getTotalHours(), Math.max(1, trade.getTotalHours() - 1), false);
+            SwingUtilities.invokeAndWait(() -> {
+                ConvoyViewPanel panel = new ConvoyViewPanel(trade, convoyEngine);
+                try {
+                    panel.setSize(700, 420);
+                    panel.doLayout();
+                    BufferedImage img = new BufferedImage(700, 420, BufferedImage.TYPE_INT_RGB);
+                    Graphics2D g = img.createGraphics();
+                    assertDoesNotThrow(() -> panel.paint(g));
+                    g.dispose();
+                    assertTrue(OverworldAtmosphereRenderer.hasVisiblePixels(img));
+                } finally {
+                    panel.stopAnimation();
+                }
+            });
+        }
+
+        SwingUtilities.invokeAndWait(() -> {
+            BattleSimulatorDialog dialog = new BattleSimulatorDialog(null, null);
+            try {
+                dialog.resetToDefaults();
+                SimulationConfig defWar = dialog.buildConfigFromUi();
+                assertEquals(GameConstants.TIME_DAY, defWar.timeOfDay());
+                assertEquals(GameConstants.WEATHER_CLEAR, defWar.weather());
+                assertNull(defWar.disaster());
+
+                dialog.resetCritterToDefaults();
+                CritterSimulationConfig defCritter = dialog.buildCritterConfigFromUi();
+                assertEquals(GameConstants.TIME_DAY, defCritter.timeOfDay());
+                assertEquals(GameConstants.WEATHER_CLEAR, defCritter.weather());
+                assertNull(defCritter.disaster());
+
+                for (int i = 0; i < 12; i++) {
+                    dialog.randomizeArmies();
+                    SimulationConfig randWar = dialog.buildConfigFromUi();
+                    assertNotNull(randWar.timeOfDay());
+                    assertTrue(MenuChaoticCatalog.isWeatherValidForScene(
+                            MenuChaoticKind.BATTLE, null,
+                            randWar.attacker().biome(), randWar.defender().biome(), randWar.weather()));
+                    assertTrue(MenuChaoticCatalog.isDisasterValidForScene(
+                            MenuChaoticKind.BATTLE, null,
+                            randWar.attacker().biome(), randWar.defender().biome(), randWar.disaster()));
+
+                    dialog.randomizeCritterBattle();
+                    CritterSimulationConfig randCritter = dialog.buildCritterConfigFromUi();
+                    assertNotNull(randCritter.timeOfDay());
+                    assertTrue(MenuChaoticCatalog.isWeatherValidForScene(
+                            MenuChaoticKind.HUNT, null,
+                            randCritter.biome(), null, randCritter.weather()));
+                    assertTrue(MenuChaoticCatalog.isDisasterValidForScene(
+                            MenuChaoticKind.HUNT, null,
+                            randCritter.biome(), null, randCritter.disaster()));
+                }
+            } finally {
                 dialog.dispose();
             }
         });

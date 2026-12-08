@@ -32,7 +32,7 @@ To Draw (PascalCase filenames; under src/main/resources):
 		L0–L5 and L3S for Royal, Egg, Mushroom, Plant, Water, Meat, Syrup, Rock, Resin
 		Passives: PassiveLab, PassiveAphid, PassiveNurse, PassiveFarm, PassiveGrave, PassiveComposter, PassiveWater, PassiveWeb
 	Map labels:
-		Redraw asset for map labels manually (path TBD)
+		Redraw asset for map labels manually (path TBD) and the colony siege stage change label (change to another indicator)
 
 To Compose (.mp3 in resources/audio)
 	Songs:

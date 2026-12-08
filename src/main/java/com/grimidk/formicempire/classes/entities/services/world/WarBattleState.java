@@ -1,6 +1,8 @@
 package com.grimidk.formicempire.classes.entities.services.world;
 
 import com.grimidk.formicempire.classes.constants.dynasty.BattleLine;
+import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.Weather;
 import com.grimidk.formicempire.classes.entities.services.shared.BattleNumericFeed;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 
@@ -13,6 +15,8 @@ public final class WarBattleState {
     private int tickIndex;
     private int worldDay;
     private boolean riverBattle;
+    private Weather weather;
+    private DisasterType disaster;
     private int nextPhaseIndex;
     private boolean currentPhaseAttacker = true;
     private BattleLine currentPhaseLine = GameConstants.BATTLE_LINE_INFANTRY;
@@ -69,6 +73,19 @@ public final class WarBattleState {
 
     public void setRiverBattle(boolean riverBattle) {
         this.riverBattle = riverBattle;
+    }
+
+    public Weather getWeather() {
+        return weather;
+    }
+
+    public DisasterType getDisaster() {
+        return disaster;
+    }
+
+    public void setAtmosphere(Weather weather, DisasterType disaster) {
+        this.weather = weather;
+        this.disaster = disaster;
     }
 
     public BattleNumericFeed getNumericFeed() {

@@ -22,6 +22,7 @@ import java.util.Set;
 
 public class InitPanel extends JPanel {
     private final MainFrame frame;
+    static final int INTRO_CLICK_GUARD_MS = 650;
     
     private final MenuHeaderPanel menuHeader = new MenuHeaderPanel();
     private final JPanel menuColumn = new JPanel(new GridBagLayout());
@@ -39,6 +40,8 @@ public class InitPanel extends JPanel {
     private JButton roadmap;
     private JButton credits;
     private JButton quit;
+    private boolean introClickGuardActive;
+    private Timer introClickGuardTimer;
 
     public InitPanel(MainFrame frame) {
         this.frame = frame;
@@ -47,7 +50,11 @@ public class InitPanel extends JPanel {
 
         menuColumn.setOpaque(false);
         westBalance.setOpaque(false);
-        menuHeader.setOnClick(frame::skipMenuBackgroundSimulation);
+        menuHeader.setOnClick(() -> {
+            if (!introClickGuardActive) {
+                frame.skipMenuBackgroundSimulation();
+            }
+        });
         sideRail = new MenuSideRailPanel(frame);
         add(westBalance, BorderLayout.WEST);
         add(menuColumn, BorderLayout.CENTER);
@@ -70,16 +77,83 @@ public class InitPanel extends JPanel {
                     return;
                 }
                 refreshMenuOptions();
-                JButton primaryButton = continueGame.isVisible() ? continueGame : play;
-                primaryButton.requestFocusInWindow();
+                if (!introClickGuardActive) {
+                    JButton primaryButton = continueGame.isVisible() ? continueGame : play;
+                    primaryButton.requestFocusInWindow();
+                }
             }
 
             @Override
-            public void ancestorRemoved(AncestorEvent event) {}
+            public void ancestorRemoved(AncestorEvent event) {
+                cancelIntroClickGuard();
+            }
 
             @Override
             public void ancestorMoved(AncestorEvent event) {}
         });
+    }
+
+    public void armIntroClickGuard() {
+        armIntroClickGuard(INTRO_CLICK_GUARD_MS);
+    }
+
+    void armIntroClickGuard(int durationMs) {
+        if (introClickGuardTimer != null) {
+            introClickGuardTimer.stop();
+            introClickGuardTimer = null;
+        }
+        introClickGuardActive = true;
+        setMenuButtonsEnabled(false);
+        int delay = Math.max(1, durationMs);
+        SwingUtilities.invokeLater(() -> {
+            if (!introClickGuardActive) {
+                return;
+            }
+            introClickGuardTimer = new Timer(delay, e -> releaseIntroClickGuard());
+            introClickGuardTimer.setRepeats(false);
+            introClickGuardTimer.start();
+        });
+    }
+
+    public void cancelIntroClickGuard() {
+        if (introClickGuardTimer != null) {
+            introClickGuardTimer.stop();
+            introClickGuardTimer = null;
+        }
+        introClickGuardActive = false;
+        setMenuButtonsEnabled(true);
+    }
+
+    boolean isIntroClickGuardActive() {
+        return introClickGuardActive;
+    }
+
+    private void releaseIntroClickGuard() {
+        if (introClickGuardTimer != null) {
+            introClickGuardTimer.stop();
+            introClickGuardTimer = null;
+        }
+        introClickGuardActive = false;
+        setMenuButtonsEnabled(true);
+        if (isShowing()) {
+            JButton primaryButton = continueGame.isVisible() ? continueGame : play;
+            primaryButton.requestFocusInWindow();
+        }
+    }
+
+    private void setMenuButtonsEnabled(boolean enabled) {
+        if (continueGame != null) {
+            continueGame.setEnabled(enabled);
+            loadGame.setEnabled(enabled);
+            play.setEnabled(enabled);
+            worldMaking.setEnabled(enabled);
+            battleSimulator.setEnabled(enabled);
+            audit.setEnabled(enabled);
+            roadmap.setEnabled(enabled);
+            credits.setEnabled(enabled);
+            quit.setEnabled(enabled);
+        }
+        sideRail.setButtonsEnabled(enabled);
     }
     
     private void initComponents() {

@@ -172,6 +172,9 @@ public final class WarCreatureCombatService {
                 break;
             }
         }
+        if (state.getDisaster() != null) {
+            applyDisasterHazard(state, ctx);
+        }
 
         if (!ctx.touchedColonies.isEmpty()) {
             Set<Dynasty> touchedDynasties = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -619,7 +622,43 @@ public final class WarCreatureCombatService {
         float targetEvasion = target != null && target.getAnt() != null
                 ? target.getAnt().getEvasionChance()
                 : 0f;
-        return GameNumbers.computeD6HitTarget(baseTarget, accBonus, lineAcc, riverPenalty, targetEvasion);
+        int weatherPenalty = GameNumbers.weatherD6AccuracyPenalty(
+                state != null ? state.getWeather() : null,
+                actor.getBattleLine());
+        return GameNumbers.computeD6HitTarget(baseTarget, accBonus, lineAcc, riverPenalty, targetEvasion, weatherPenalty);
+    }
+
+    private static void applyDisasterHazard(WarBattleState state, TickContext ctx) {
+        float fraction = GameNumbers.disasterBattleHazardHpFraction(state.getDisaster());
+        if (fraction <= 0f) {
+            return;
+        }
+        applyDisasterToSide(state, state.getAttacker(), fraction, ctx);
+        applyDisasterToSide(state, state.getDefender(), fraction, ctx);
+    }
+
+    private static void applyDisasterToSide(WarBattleState state, WarBattleSideState side, float fraction,
+            TickContext ctx) {
+        if (side == null) {
+            return;
+        }
+        for (BattleLine line : GameConstants.getBattleLines()) {
+            for (WarBattleParticipant p : new ArrayList<>(side.getActive(line))) {
+                if (p == null || !p.isAlive() || p.getAnt() == null) {
+                    continue;
+                }
+                float dmg = p.getBattleMaxHealth() * fraction;
+                if (state.isHexAssault() && p.getAnt().getAntClass() == GameConstants.CLASS_QUEEN) {
+                    float maxSafe = Math.max(0f, p.getBattleHealth() - 1f);
+                    dmg = Math.min(dmg, maxSafe);
+                }
+                if (dmg > 0f && p.applyBattleDamage(dmg) <= 0f) {
+                    if (!tryTriageParticipant(state, p, side, GameRandom.nextDouble())) {
+                        killParticipant(state, p, side, ctx.touchedColonies);
+                    }
+                }
+            }
+        }
     }
 
     private static void applyDamage(WarBattleState state, WarBattleParticipant attacker,
@@ -638,7 +677,8 @@ public final class WarCreatureCombatService {
         if (jumpingBoostsMelee(actingSide.getDynasty(), skill)) {
             damageMult *= GameNumbers.ASSIMILATED_JUMPING_MELEE_DAMAGE_MULT;
         }
-        float raw = damageMult * attackStat * laneDamageMultiplier(actingSide, attacker.getBattleLine(), ctx);
+        float weatherMult = GameNumbers.weatherDamageMultiplier(state.getWeather());
+        float raw = damageMult * attackStat * laneDamageMultiplier(actingSide, attacker.getBattleLine(), ctx) * weatherMult;
         float dealt = GameNumbers.damageAfterDefense(raw, defenseStat);
         String skillName = ctx.skillNameCache.computeIfAbsent(skill, Skill::getName);
         if (dealt <= 0f) {

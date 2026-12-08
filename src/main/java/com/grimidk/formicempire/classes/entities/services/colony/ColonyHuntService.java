@@ -217,6 +217,10 @@ public final class ColonyHuntService {
             return;
         }
         if (expedition.getPhase() == HuntExpedition.Phase.FIGHTING) {
+            HuntBattleState state = HuntCreatureCombatService.getState(colony, expedition.getTargetId());
+            World world = colony.getDynasty() != null ? colony.getDynasty().getOwningWorld() : null;
+            Hex hex = world != null ? world.getHexOfColony(colony) : null;
+            HuntCreatureCombatService.syncAtmosphere(state, world, hex);
             HuntCreatureCombatService.TickOutcome outcome =
                     HuntCreatureCombatService.tick(colony, expedition.getTargetId());
             if (outcome == HuntCreatureCombatService.TickOutcome.HUNTERS_WIN) {

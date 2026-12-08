@@ -1,6 +1,7 @@
 package com.grimidk.formicempire.classes.interfaces.menu;
 
 import com.grimidk.formicempire.classes.constants.critter.Species;
+import com.grimidk.formicempire.classes.constants.critter.ant.AntModProfile;
 import com.grimidk.formicempire.classes.constants.world.Biome;
 import com.grimidk.formicempire.classes.constants.world.DisasterType;
 import com.grimidk.formicempire.classes.constants.world.TimeOfDay;
@@ -13,8 +14,10 @@ import com.grimidk.formicempire.classes.infrasctructure.diagnostics.SimulationDi
 import com.grimidk.formicempire.classes.infrasctructure.diagnostics.SimulationDiagnostics.Counter;
 import com.grimidk.formicempire.classes.infrasctructure.diagnostics.SimulationDiagnostics.Scope;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.OverworldAtmosphereRenderer;
+import com.grimidk.formicempire.classes.interfaces.game.rendering.ProceduralAtmosphereSprites;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.RouteViewVisuals;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiResourceLoader;
@@ -64,6 +67,8 @@ public class MenuChaoticPanel extends JPanel {
     private int cachedBackgroundH;
     private int cachedBackgroundScenarioKey = -1;
     private Runnable framePaintListener;
+    private volatile boolean atmosphereWarmed;
+    private boolean prewarmStarted;
 
     public MenuChaoticPanel() {
         setOpaque(true);
@@ -102,6 +107,82 @@ public class MenuChaoticPanel extends JPanel {
         this.framePaintListener = framePaintListener;
     }
 
+    public void prewarmInBackground() {
+        if (prewarmStarted) {
+            return;
+        }
+        prewarmStarted = true;
+        MenuChaoticDefinition initialDef = activeWorld != null ? activeWorld.getDefinition() : null;
+        Thread worker = new Thread(() -> {
+            prewarmDefinitionSprites(initialDef);
+            ProceduralAtmosphereSprites.prewarm();
+            atmosphereWarmed = true;
+            if (active) {
+                SwingUtilities.invokeLater(this::repaint);
+            }
+        }, "menu-showcase-prewarm");
+        worker.setDaemon(true);
+        worker.setPriority(Thread.MIN_PRIORITY);
+        worker.start();
+    }
+
+    private static void prewarmDefinitionSprites(MenuChaoticDefinition def) {
+        if (def == null) {
+            return;
+        }
+        for (MenuChaoticAntEntry entry : def.antTemplate()) {
+            if (entry == null || entry.type() == null || entry.species() == null) {
+                continue;
+            }
+            AntModProfile profile = AntModProfile.fromCode(entry.profileCode());
+            boolean winged = RouteViewVisuals.isWinged(entry.type());
+            int maxWing = winged ? 2 : 1;
+            for (int leg = 1; leg <= GameNumbers.ANT_LEG_FRAME_COUNT; leg++) {
+                for (int jaw = 1; jaw <= 2; jaw++) {
+                    for (int wing = 1; wing <= maxWing; wing++) {
+                        for (int antenna = 1; antenna <= 2; antenna++) {
+                            GameConstants.getAntSprite(
+                                    entry.type(), entry.species(), profile, leg, jaw, wing, antenna, false);
+                        }
+                    }
+                }
+            }
+            if (winged) {
+                for (int jaw = 1; jaw <= 2; jaw++) {
+                    for (int wing = 1; wing <= 2; wing++) {
+                        for (int antenna = 1; antenna <= 2; antenna++) {
+                            GameConstants.getAntSprite(
+                                    entry.type(), entry.species(), profile,
+                                    GameNumbers.ANT_LEG_FRAME_FLYING, jaw, wing, antenna, false);
+                        }
+                    }
+                }
+            }
+        }
+        for (MenuChaoticCritterEntry critter : def.critterTemplate()) {
+            if (critter != null && critter.species() != null) {
+                prewarmCritterSpecies(critter.species());
+            }
+        }
+        if (def.bossCritter() != null) {
+            prewarmCritterSpecies(def.bossCritter());
+        }
+    }
+
+    private static void prewarmCritterSpecies(Species species) {
+        int maxLegs = Math.max(1, species.getLegFrameCount());
+        int maxAntennas = Math.max(1, species.getAntennaFrameCount());
+        for (int leg = 1; leg <= maxLegs; leg++) {
+            for (int antenna = 1; antenna <= maxAntennas; antenna++) {
+                GameConstants.getCritterSprite(species, leg, antenna);
+            }
+        }
+    }
+
+    boolean isAtmosphereWarmedForTest() {
+        return atmosphereWarmed;
+    }
+
     MenuChaoticWorld getActiveWorldForTest() {
         return activeWorld;
     }
@@ -110,6 +191,7 @@ public class MenuChaoticPanel extends JPanel {
         if (definition == null) {
             return;
         }
+        atmosphereWarmed = true;
         activeWorld = MenuChaoticWorld.fromDefinition(definition);
         scenarioElapsedMs = 0;
         configureAtmosphereForWorld(activeWorld);
@@ -307,8 +389,12 @@ public class MenuChaoticPanel extends JPanel {
                 g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
 
                 boolean outdoor = isOutdoorAtmosphereEnabled(world);
-                boolean rumbleEnabled = outdoor || world.getDisaster() == GameConstants.DISASTER_EARTHQUAKE;
-                Point rumble = rumbleEnabled ? OverworldAtmosphereRenderer.computeViewportRumbleOffset(atmosphereHex, false) : null;
+                boolean atmosphereReady = atmosphereWarmed;
+                boolean rumbleEnabled = atmosphereReady
+                        && (outdoor || world.getDisaster() == GameConstants.DISASTER_EARTHQUAKE);
+                Point rumble = rumbleEnabled
+                        ? OverworldAtmosphereRenderer.computeViewportRumbleOffset(atmosphereHex, false)
+                        : null;
                 int rx = rumble != null ? rumble.x : 0;
                 int ry = rumble != null ? rumble.y : 0;
 
@@ -319,7 +405,7 @@ public class MenuChaoticPanel extends JPanel {
 
                 try {
                     drawSceneBackground(g2d, fieldW, fieldH, world);
-                    if (outdoor) {
+                    if (outdoor && atmosphereReady) {
                         OverworldAtmosphereRenderer.renderGroundLayer(
                                 g2d, fieldW, fieldH, fieldW / 2, fieldH / 2, atmosphereWorld, atmosphereHex, false);
                     }
@@ -334,7 +420,7 @@ public class MenuChaoticPanel extends JPanel {
                         case NUPTIAL_FLIGHT -> paintNuptialFlight(g2d, world, fieldW, fieldH);
                     }
 
-                    if (outdoor) {
+                    if (outdoor && atmosphereReady) {
                         OverworldAtmosphereRenderer.renderOverlayLayer(
                                 g2d, fieldW, fieldH, fieldW / 2, fieldH / 2, atmosphereWorld, atmosphereHex, true, true, false);
                     }

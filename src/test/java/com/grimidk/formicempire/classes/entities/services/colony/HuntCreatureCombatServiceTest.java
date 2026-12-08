@@ -15,6 +15,8 @@ import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.hunt.KnownHuntTarget;
+import com.grimidk.formicempire.classes.entities.world.Hex;
+import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
@@ -176,5 +178,42 @@ class HuntCreatureCombatServiceTest {
             smallOutcome = HuntCreatureCombatService.tick(colony, target2.getId());
         }
         assertEquals(HuntCreatureCombatService.TickOutcome.BUG_WINS, smallOutcome);
+    }
+
+    @Test
+    void huntSyncsHexAtmosphereAndAppliesSymmetricDisasterHazard() {
+        List<Ant> party = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            Ant warrior = new Ant(colony, GameConstants.CLASS_SOLDIER);
+            warrior.setRole(GameConstants.ROLE_WARRIOR);
+            colony.getSoldiers().add(warrior);
+            party.add(warrior);
+        }
+        KnownHuntTarget huntTarget = new KnownHuntTarget(99, GameConstants.TYPE_TARANTULA.getId(), 100, 200, 0, 30);
+        HuntBattleState state = HuntCreatureCombatService.startBattle(colony, huntTarget, party);
+        assertNotNull(state);
+
+        World world = new World();
+        Hex hex = new Hex();
+        hex.setBiome(GameConstants.BIOME_VOLCANIC);
+        hex.setLocalWeather(GameConstants.WEATHER_PYROCLASTIC_FOG);
+        hex.recordDisaster(GameConstants.DISASTER_VOLCANO);
+
+        HuntCreatureCombatService.syncAtmosphere(state, world, hex);
+        assertEquals(GameConstants.WEATHER_PYROCLASTIC_FOG, state.getWeather());
+        assertEquals(GameConstants.DISASTER_VOLCANO, state.getDisaster());
+
+        hex.setDisasterAgeHours(GameNumbers.DISASTER_GAME_AREA_EFFECT_HOURS);
+        HuntCreatureCombatService.syncAtmosphere(state, world, hex);
+        assertEquals(null, state.getDisaster());
+
+        hex.recordDisaster(GameConstants.DISASTER_METEOR);
+        HuntCreatureCombatService.syncAtmosphere(state, world, hex);
+        float bugBefore = state.getBugHealth();
+        HuntBattleParticipant firstHunter = state.getHunters().get(0);
+        float hunterBefore = firstHunter.getBattleHealth();
+        HuntCreatureCombatService.tick(colony, huntTarget.getId());
+        assertTrue(state.getBugHealth() < bugBefore);
+        assertTrue(firstHunter.getBattleHealth() < hunterBefore);
     }
 }

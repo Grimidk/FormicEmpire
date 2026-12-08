@@ -14,6 +14,9 @@ import com.grimidk.formicempire.classes.constants.dynasty.Rank;
 import com.grimidk.formicempire.classes.constants.misc.GameSpeed;
 import com.grimidk.formicempire.classes.constants.unlocks.Upgrade;
 import com.grimidk.formicempire.classes.constants.world.Biome;
+import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.TimeOfDay;
+import com.grimidk.formicempire.classes.constants.world.Weather;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
@@ -38,6 +41,8 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.infrasctructure.registries.SoundEffects;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
+import com.grimidk.formicempire.classes.interfaces.menu.MenuChaoticCatalog;
+import com.grimidk.formicempire.classes.interfaces.menu.MenuChaoticKind;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.DiceRollResource;
 import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
@@ -149,13 +154,34 @@ public class BattleSimulatorDialog extends ZeroDialog {
             BattleMode mode,
             boolean riverCrossing,
             SideConfig attacker,
-            SideConfig defender) {
+            SideConfig defender,
+            TimeOfDay timeOfDay,
+            Weather weather,
+            DisasterType disaster) {
+        public SimulationConfig(
+                BattleMode mode,
+                boolean riverCrossing,
+                SideConfig attacker,
+                SideConfig defender) {
+            this(mode, riverCrossing, attacker, defender,
+                    GameConstants.TIME_DAY, GameConstants.WEATHER_CLEAR, null);
+        }
     }
 
     public record CritterSimulationConfig(
             Biome biome,
             SideConfig army,
-            Species critter) {
+            Species critter,
+            TimeOfDay timeOfDay,
+            Weather weather,
+            DisasterType disaster) {
+        public CritterSimulationConfig(
+                Biome biome,
+                SideConfig army,
+                Species critter) {
+            this(biome, army, critter,
+                    GameConstants.TIME_DAY, GameConstants.WEATHER_CLEAR, null);
+        }
     }
 
     public record BuiltSimulation(
@@ -232,6 +258,10 @@ public class BattleSimulatorDialog extends ZeroDialog {
         public TickOutcome tickHour() {
             if (isFinished()) {
                 return finalOutcome;
+            }
+            if (world != null && colony != null) {
+                HuntCreatureCombatService.syncAtmosphere(
+                        getBattleState(), world, world.getHexOfColony(colony));
             }
             TickOutcome outcome = battleKind == HuntBattleViewPanel.BattleKind.INVASION
                     ? HuntCreatureCombatService.tickInvasion(colony, battleId)
@@ -395,9 +425,19 @@ public class BattleSimulatorDialog extends ZeroDialog {
     private final JCheckBox riverCheckBox = new JCheckBox(LanguageStrings.get(LanguageStrings.BATTLE_SIM_RIVER));
     private final JComboBox<Biome> attackerBiomeCombo = new JComboBox<>(SIMULATOR_BIOMES);
     private final JComboBox<Biome> defenderBiomeCombo = new JComboBox<>(SIMULATOR_BIOMES);
+    private final JComboBox<TimeOfDay> warTimeCombo = new JComboBox<>(
+            GameConstants.getTimesOfDay().toArray(new TimeOfDay[0]));
+    private final JComboBox<Weather> warWeatherCombo = new JComboBox<>(
+            GameConstants.getWeathers().toArray(new Weather[0]));
+    private final JComboBox<DisasterType> warDisasterCombo = new JComboBox<>(buildSimDisasterItems());
     private final SideConfigPanel attackerPanel;
     private final SideConfigPanel defenderPanel;
     private final JComboBox<Biome> critterBiomeCombo = new JComboBox<>(SIMULATOR_BIOMES);
+    private final JComboBox<TimeOfDay> critterTimeCombo = new JComboBox<>(
+            GameConstants.getTimesOfDay().toArray(new TimeOfDay[0]));
+    private final JComboBox<Weather> critterWeatherCombo = new JComboBox<>(
+            GameConstants.getWeathers().toArray(new Weather[0]));
+    private final JComboBox<DisasterType> critterDisasterCombo = new JComboBox<>(buildSimDisasterItems());
     private final SideConfigPanel critterArmyPanel;
     private final CritterPickerPanel critterPickerPanel;
     private final JLabel warWinChanceLabel = new JLabel();
@@ -467,9 +507,15 @@ public class BattleSimulatorDialog extends ZeroDialog {
         riverCheckBox.addActionListener(e -> updateWarPreview());
         attackerBiomeCombo.addActionListener(e -> updateWarPreview());
         defenderBiomeCombo.addActionListener(e -> updateWarPreview());
+        warTimeCombo.addActionListener(e -> updateWarPreview());
+        warWeatherCombo.addActionListener(e -> updateWarPreview());
+        warDisasterCombo.addActionListener(e -> updateWarPreview());
         attackerPanel.setOnConfigChanged(this::updateWarPreview);
         defenderPanel.setOnConfigChanged(this::updateWarPreview);
         critterBiomeCombo.addActionListener(e -> updateCritterPreview());
+        critterTimeCombo.addActionListener(e -> updateCritterPreview());
+        critterWeatherCombo.addActionListener(e -> updateCritterPreview());
+        critterDisasterCombo.addActionListener(e -> updateCritterPreview());
         critterArmyPanel.setOnConfigChanged(this::updateCritterPreview);
         critterPickerPanel.setOnSelectionChanged(this::updateCritterPreview);
         syncButtonsForActiveTab();
@@ -568,8 +614,13 @@ public class BattleSimulatorDialog extends ZeroDialog {
         BattleMode[] modes = BattleMode.values();
         modeCombo.setSelectedItem(modes[GameRandom.nextInt(modes.length)]);
         riverCheckBox.setSelected(GameRandom.nextBoolean());
-        attackerBiomeCombo.setSelectedItem(SIMULATOR_BIOMES[GameRandom.nextInt(SIMULATOR_BIOMES.length)]);
-        defenderBiomeCombo.setSelectedItem(SIMULATOR_BIOMES[GameRandom.nextInt(SIMULATOR_BIOMES.length)]);
+        Biome atkBiome = SIMULATOR_BIOMES[GameRandom.nextInt(SIMULATOR_BIOMES.length)];
+        Biome defBiome = SIMULATOR_BIOMES[GameRandom.nextInt(SIMULATOR_BIOMES.length)];
+        attackerBiomeCombo.setSelectedItem(atkBiome);
+        defenderBiomeCombo.setSelectedItem(defBiome);
+        warTimeCombo.setSelectedItem(pickRandomSimTimeOfDay());
+        warWeatherCombo.setSelectedItem(pickRandomValidSimWeather(MenuChaoticKind.BATTLE, atkBiome, defBiome));
+        warDisasterCombo.setSelectedItem(pickRandomValidSimDisaster(MenuChaoticKind.BATTLE, atkBiome, defBiome));
         List<AntSpecies> allSpecies = GameConstants.getSpecies();
         attackerPanel.randomize(allSpecies);
         defenderPanel.randomize(allSpecies);
@@ -577,9 +628,17 @@ public class BattleSimulatorDialog extends ZeroDialog {
     }
 
     void randomizeCritterBattle() {
-        critterBiomeCombo.setSelectedItem(SIMULATOR_BIOMES[GameRandom.nextInt(SIMULATOR_BIOMES.length)]);
+        Biome biome = SIMULATOR_BIOMES[GameRandom.nextInt(SIMULATOR_BIOMES.length)];
+        critterBiomeCombo.setSelectedItem(biome);
         critterArmyPanel.randomize(GameConstants.getSpecies());
         critterPickerPanel.randomize();
+        Species critter = critterPickerPanel.getSelectedCritter();
+        MenuChaoticKind kind = critter != null && critter.hasBugRole(BugRole.INVASION)
+                ? MenuChaoticKind.INVASION
+                : MenuChaoticKind.HUNT;
+        critterTimeCombo.setSelectedItem(pickRandomSimTimeOfDay());
+        critterWeatherCombo.setSelectedItem(pickRandomValidSimWeather(kind, biome, null));
+        critterDisasterCombo.setSelectedItem(pickRandomValidSimDisaster(kind, biome, null));
         DiceRollResource.triggerRollAnimation(randomizeArmiesButton, 16);
     }
 
@@ -588,12 +647,18 @@ public class BattleSimulatorDialog extends ZeroDialog {
         riverCheckBox.setSelected(false);
         attackerBiomeCombo.setSelectedItem(GameConstants.BIOME_PLAINS);
         defenderBiomeCombo.setSelectedItem(GameConstants.BIOME_PLAINS);
+        warTimeCombo.setSelectedItem(GameConstants.TIME_DAY);
+        warWeatherCombo.setSelectedItem(GameConstants.WEATHER_CLEAR);
+        warDisasterCombo.setSelectedItem(null);
         attackerPanel.resetToDefaults();
         defenderPanel.resetToDefaults();
     }
 
     void resetCritterToDefaults() {
         critterBiomeCombo.setSelectedItem(GameConstants.BIOME_PLAINS);
+        critterTimeCombo.setSelectedItem(GameConstants.TIME_DAY);
+        critterWeatherCombo.setSelectedItem(GameConstants.WEATHER_CLEAR);
+        critterDisasterCombo.setSelectedItem(null);
         critterArmyPanel.resetToDefaults();
         critterPickerPanel.resetToDefaults();
     }
@@ -620,11 +685,15 @@ public class BattleSimulatorDialog extends ZeroDialog {
         root.setBackground(AssetStyles.UI_BG_PRIMARY);
         root.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
-        JPanel conditionsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 4));
+        JPanel conditionsPanel = new JPanel();
+        conditionsPanel.setLayout(new BoxLayout(conditionsPanel, BoxLayout.Y_AXIS));
         conditionsPanel.setBackground(AssetStyles.UI_BG_SECONDARY);
         conditionsPanel.setBorder(BorderFactory.createCompoundBorder(
                 AssetStyles.INTERNAL_BORDER,
-                BorderFactory.createEmptyBorder(6, 10, 6, 10)));
+                BorderFactory.createEmptyBorder(4, 10, 4, 10)));
+
+        JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+        row1.setOpaque(false);
 
         JLabel modeLabel = new JLabel(LanguageStrings.get(LanguageStrings.BATTLE_SIM_MODE) + ":");
         modeLabel.setFont(AssetStyles.FONT_BOLD);
@@ -646,18 +715,46 @@ public class BattleSimulatorDialog extends ZeroDialog {
         defBiomeLabel.setForeground(AssetStyles.FONT_COLOR);
         configureBiomeCombo(defenderBiomeCombo);
 
+        row1.add(modeLabel);
+        row1.add(modeCombo);
+        row1.add(riverCheckBox);
+        row1.add(atkBiomeLabel);
+        row1.add(attackerBiomeCombo);
+        row1.add(defBiomeLabel);
+        row1.add(defenderBiomeCombo);
+
+        JPanel row2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+        row2.setOpaque(false);
+
+        JLabel warTimeLabel = new JLabel(LanguageStrings.get(LanguageStrings.HELP_TIME_DAY) + ":");
+        warTimeLabel.setFont(AssetStyles.FONT_BOLD);
+        warTimeLabel.setForeground(AssetStyles.FONT_COLOR);
+        configureConstantCombo(warTimeCombo, GameConstants.TIME_DAY, null);
+
+        JLabel warWeatherLabel = new JLabel(LanguageStrings.get(LanguageStrings.CHEAT_WEATHER_LABEL));
+        warWeatherLabel.setFont(AssetStyles.FONT_BOLD);
+        warWeatherLabel.setForeground(AssetStyles.FONT_COLOR);
+        configureConstantCombo(warWeatherCombo, GameConstants.WEATHER_CLEAR, null);
+
+        JLabel warDisasterLabel = new JLabel(LanguageStrings.get(LanguageStrings.CHEAT_DISASTER_LABEL));
+        warDisasterLabel.setFont(AssetStyles.FONT_BOLD);
+        warDisasterLabel.setForeground(AssetStyles.FONT_COLOR);
+        configureConstantCombo(warDisasterCombo, null, LanguageStrings.get(LanguageStrings.CHEAT_DISASTER_NONE));
+
         warWinChanceLabel.setFont(AssetStyles.FONT_BOLD);
         warWinChanceLabel.setForeground(AssetStyles.FONT_COLOR_HIGHLIGHT);
 
-        conditionsPanel.add(modeLabel);
-        conditionsPanel.add(modeCombo);
-        conditionsPanel.add(riverCheckBox);
-        conditionsPanel.add(atkBiomeLabel);
-        conditionsPanel.add(attackerBiomeCombo);
-        conditionsPanel.add(defBiomeLabel);
-        conditionsPanel.add(defenderBiomeCombo);
-        conditionsPanel.add(Box.createHorizontalStrut(6));
-        conditionsPanel.add(warWinChanceLabel);
+        row2.add(warTimeLabel);
+        row2.add(warTimeCombo);
+        row2.add(warWeatherLabel);
+        row2.add(warWeatherCombo);
+        row2.add(warDisasterLabel);
+        row2.add(warDisasterCombo);
+        row2.add(Box.createHorizontalStrut(6));
+        row2.add(warWinChanceLabel);
+
+        conditionsPanel.add(row1);
+        conditionsPanel.add(row2);
 
         JPanel sidesPanel = new JPanel(new GridLayout(1, 2, 12, 0));
         sidesPanel.setOpaque(false);
@@ -674,11 +771,15 @@ public class BattleSimulatorDialog extends ZeroDialog {
         root.setBackground(AssetStyles.UI_BG_PRIMARY);
         root.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
-        JPanel conditionsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 6));
+        JPanel conditionsPanel = new JPanel();
+        conditionsPanel.setLayout(new BoxLayout(conditionsPanel, BoxLayout.Y_AXIS));
         conditionsPanel.setBackground(AssetStyles.UI_BG_SECONDARY);
         conditionsPanel.setBorder(BorderFactory.createCompoundBorder(
                 AssetStyles.INTERNAL_BORDER,
-                BorderFactory.createEmptyBorder(6, 10, 6, 10)));
+                BorderFactory.createEmptyBorder(4, 10, 4, 10)));
+
+        JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 2));
+        row1.setOpaque(false);
 
         JLabel biomeLabel = new JLabel(LanguageStrings.get(LanguageStrings.BATTLE_SIM_BIOME) + ":");
         biomeLabel.setFont(AssetStyles.FONT_BOLD);
@@ -690,12 +791,40 @@ public class BattleSimulatorDialog extends ZeroDialog {
         critterWinChanceLabel.setFont(AssetStyles.FONT_BOLD);
         critterWinChanceLabel.setForeground(AssetStyles.FONT_COLOR_HIGHLIGHT);
 
-        conditionsPanel.add(biomeLabel);
-        conditionsPanel.add(critterBiomeCombo);
-        conditionsPanel.add(Box.createHorizontalStrut(8));
-        conditionsPanel.add(critterPartyLimitLabel);
-        conditionsPanel.add(Box.createHorizontalStrut(8));
-        conditionsPanel.add(critterWinChanceLabel);
+        row1.add(biomeLabel);
+        row1.add(critterBiomeCombo);
+        row1.add(Box.createHorizontalStrut(8));
+        row1.add(critterPartyLimitLabel);
+        row1.add(Box.createHorizontalStrut(8));
+        row1.add(critterWinChanceLabel);
+
+        JPanel row2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 2));
+        row2.setOpaque(false);
+
+        JLabel critterTimeLabel = new JLabel(LanguageStrings.get(LanguageStrings.HELP_TIME_DAY) + ":");
+        critterTimeLabel.setFont(AssetStyles.FONT_BOLD);
+        critterTimeLabel.setForeground(AssetStyles.FONT_COLOR);
+        configureConstantCombo(critterTimeCombo, GameConstants.TIME_DAY, null);
+
+        JLabel critterWeatherLabel = new JLabel(LanguageStrings.get(LanguageStrings.CHEAT_WEATHER_LABEL));
+        critterWeatherLabel.setFont(AssetStyles.FONT_BOLD);
+        critterWeatherLabel.setForeground(AssetStyles.FONT_COLOR);
+        configureConstantCombo(critterWeatherCombo, GameConstants.WEATHER_CLEAR, null);
+
+        JLabel critterDisasterLabel = new JLabel(LanguageStrings.get(LanguageStrings.CHEAT_DISASTER_LABEL));
+        critterDisasterLabel.setFont(AssetStyles.FONT_BOLD);
+        critterDisasterLabel.setForeground(AssetStyles.FONT_COLOR);
+        configureConstantCombo(critterDisasterCombo, null, LanguageStrings.get(LanguageStrings.CHEAT_DISASTER_NONE));
+
+        row2.add(critterTimeLabel);
+        row2.add(critterTimeCombo);
+        row2.add(critterWeatherLabel);
+        row2.add(critterWeatherCombo);
+        row2.add(critterDisasterLabel);
+        row2.add(critterDisasterCombo);
+
+        conditionsPanel.add(row1);
+        conditionsPanel.add(row2);
 
         JPanel sidesPanel = new JPanel(new GridLayout(1, 2, 12, 0));
         sidesPanel.setOpaque(false);
@@ -779,6 +908,18 @@ public class BattleSimulatorDialog extends ZeroDialog {
 
         WarBattleDialog battleDialog = new WarBattleDialog(this, sim.war(), engine);
         Runnable simTickListener = () -> {
+            pinSimAtmosphere(
+                    sim.world(),
+                    sim.world().getHexOfColony(sim.defenderColony()),
+                    sim.world().getHexOfColony(sim.attackerColony()),
+                    config.timeOfDay(),
+                    config.weather(),
+                    config.disaster());
+            WarBattleState activeState = WarCreatureCombatService.getState(sim.war());
+            if (activeState != null) {
+                Weather effectiveW = config.weather() != null ? config.weather() : GameConstants.WEATHER_CLEAR;
+                activeState.setAtmosphere(effectiveW, config.disaster());
+            }
             if (config.mode() == BattleMode.BORDER
                     && sim.war().isActive()
                     && sim.war().getStagePhase() != GameConstants.WAR_STAGE_ACTIVE_CLASH) {
@@ -905,6 +1046,13 @@ public class BattleSimulatorDialog extends ZeroDialog {
                 sim.battleKind(),
                 Dialog.ModalityType.DOCUMENT_MODAL);
         Runnable hourTickListener = () -> {
+            pinSimAtmosphere(
+                    sim.world(),
+                    sim.world().getHexOfColony(sim.colony()),
+                    null,
+                    config.timeOfDay(),
+                    config.weather(),
+                    config.disaster());
             TickOutcome outcome = sim.tickHour();
             if (outcome != TickOutcome.CONTINUE) {
                 SwingUtilities.invokeLater(() -> {
@@ -1382,14 +1530,27 @@ public class BattleSimulatorDialog extends ZeroDialog {
         }
         SideConfig atk = attackerPanel.readSideConfig((Biome) attackerBiomeCombo.getSelectedItem());
         SideConfig def = defenderPanel.readSideConfig((Biome) defenderBiomeCombo.getSelectedItem());
-        return new SimulationConfig(mode, riverCheckBox.isSelected(), atk, def);
+        return new SimulationConfig(
+                mode,
+                riverCheckBox.isSelected(),
+                atk,
+                def,
+                (TimeOfDay) warTimeCombo.getSelectedItem(),
+                (Weather) warWeatherCombo.getSelectedItem(),
+                (DisasterType) warDisasterCombo.getSelectedItem());
     }
 
     CritterSimulationConfig buildCritterConfigFromUi() {
         Biome biome = (Biome) critterBiomeCombo.getSelectedItem();
         SideConfig army = critterArmyPanel.readSideConfig(biome);
         Species critter = critterPickerPanel.getSelectedCritter();
-        return new CritterSimulationConfig(biome, army, critter);
+        return new CritterSimulationConfig(
+                biome,
+                army,
+                critter,
+                (TimeOfDay) critterTimeCombo.getSelectedItem(),
+                (Weather) critterWeatherCombo.getSelectedItem(),
+                (DisasterType) critterDisasterCombo.getSelectedItem());
     }
 
     public static BuiltCritterSimulation buildCritterSimulation(CritterSimulationConfig config) {
@@ -1452,7 +1613,17 @@ public class BattleSimulatorDialog extends ZeroDialog {
         }
 
         simWorld.changeActiveHex(hex);
-        return new BuiltCritterSimulation(simWorld, armyDynasty, armyColony, critter, battleId, kind);
+        applySimAtmosphere(
+                simWorld,
+                hex,
+                null,
+                config != null ? config.timeOfDay() : null,
+                config != null ? config.weather() : null,
+                config != null ? config.disaster() : null);
+        BuiltCritterSimulation built = new BuiltCritterSimulation(
+                simWorld, armyDynasty, armyColony, critter, battleId, kind);
+        HuntCreatureCombatService.syncAtmosphere(built.getBattleState(), simWorld, hex);
+        return built;
     }
 
     private static void collectLivingAnts(List<Ant> source, List<Ant> dest) {
@@ -1561,6 +1732,20 @@ public class BattleSimulatorDialog extends ZeroDialog {
         }
 
         simWorld.changeActiveHex(defenderHex);
+        applySimAtmosphere(
+                simWorld,
+                defenderHex,
+                attackerHex,
+                config.timeOfDay(),
+                config.weather(),
+                config.disaster());
+        if (war != null) {
+            WarBattleState currentState = WarCreatureCombatService.getState(war);
+            if (currentState != null) {
+                Weather effectiveWeather = config.weather() != null ? config.weather() : GameConstants.WEATHER_CLEAR;
+                currentState.setAtmosphere(effectiveWeather, config.disaster());
+            }
+        }
         return new BuiltSimulation(simWorld, attackerDynasty, defenderDynasty, attackerColony, defenderColony, war);
     }
 
@@ -1569,6 +1754,157 @@ public class BattleSimulatorDialog extends ZeroDialog {
         hex.setElevation(1);
         hex.setContinentId(1);
         hex.setIsland(false);
+    }
+
+    private static void applySimAtmosphere(
+            World simWorld,
+            Hex primaryHex,
+            Hex secondaryHex,
+            TimeOfDay timeOfDay,
+            Weather weather,
+            DisasterType disaster) {
+        if (simWorld == null || primaryHex == null) {
+            return;
+        }
+        TimeOfDay tod = timeOfDay != null ? timeOfDay : GameConstants.TIME_DAY;
+        int localHour = resolveLocalHourForTimeOfDay(tod);
+        simWorld.setHour(Math.floorMod(localHour - primaryHex.getTimeOffset(), 24));
+        simWorld.setTimeOfDay(tod);
+
+        Weather effectiveWeather = weather != null ? weather : GameConstants.WEATHER_CLEAR;
+        simWorld.setWeather(effectiveWeather);
+        primaryHex.setLocalWeather(effectiveWeather);
+        if (secondaryHex != null) {
+            secondaryHex.setLocalWeather(effectiveWeather);
+        }
+
+        if (disaster != null) {
+            primaryHex.recordDisaster(disaster);
+        } else {
+            primaryHex.clearDisaster();
+        }
+    }
+
+    private static void pinSimAtmosphere(
+            World simWorld,
+            Hex primaryHex,
+            Hex secondaryHex,
+            TimeOfDay timeOfDay,
+            Weather weather,
+            DisasterType disaster) {
+        if (simWorld == null || primaryHex == null) {
+            return;
+        }
+        TimeOfDay tod = timeOfDay != null ? timeOfDay : GameConstants.TIME_DAY;
+        if (simWorld.getTimeOfDay(primaryHex) != tod) {
+            int localHour = resolveLocalHourForTimeOfDay(tod);
+            simWorld.setHour(Math.floorMod(localHour - primaryHex.getTimeOffset(), 24));
+            simWorld.setTimeOfDay(tod);
+        }
+
+        Weather effectiveWeather = weather != null ? weather : GameConstants.WEATHER_CLEAR;
+        if (simWorld.getWeather() != effectiveWeather) {
+            simWorld.setWeather(effectiveWeather);
+        }
+        if (primaryHex.getLocalWeather() != effectiveWeather) {
+            primaryHex.setLocalWeather(effectiveWeather);
+        }
+        if (secondaryHex != null && secondaryHex.getLocalWeather() != effectiveWeather) {
+            secondaryHex.setLocalWeather(effectiveWeather);
+        }
+
+        if (disaster != null) {
+            if (primaryHex.getDisasterType() != disaster
+                    || primaryHex.getDisasterAgeHours() >= GameNumbers.DISASTER_GAME_AREA_EFFECT_HOURS - 2) {
+                primaryHex.recordDisaster(disaster);
+            }
+        } else if (primaryHex.getDisasterType() != null) {
+            primaryHex.clearDisaster();
+        }
+    }
+
+    private static int resolveLocalHourForTimeOfDay(TimeOfDay tod) {
+        if (tod == GameConstants.TIME_DAWN) {
+            return 6;
+        }
+        if (tod == GameConstants.TIME_DUSK) {
+            return 19;
+        }
+        if (tod == GameConstants.TIME_NIGHT) {
+            return 23;
+        }
+        return 12;
+    }
+
+    private static DisasterType[] buildSimDisasterItems() {
+        List<DisasterType> list = GameConstants.getDisasterTypes();
+        DisasterType[] arr = new DisasterType[list.size() + 1];
+        arr[0] = null;
+        for (int i = 0; i < list.size(); i++) {
+            arr[i + 1] = list.get(i);
+        }
+        return arr;
+    }
+
+    private static <T extends Constant> void configureConstantCombo(
+            JComboBox<T> combo,
+            T defaultSelection,
+            String nullText) {
+        AssetStyles.styleComboBox(combo);
+        combo.setSelectedItem(defaultSelection);
+        combo.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                    boolean isSelected, boolean cellHasFocus) {
+                JLabel label = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof Constant item) {
+                    label.setText(item.getName());
+                    label.setIcon(item.getIcon());
+                    label.setIconTextGap(6);
+                } else {
+                    label.setText(nullText != null ? nullText : "");
+                    label.setIcon(null);
+                }
+                return label;
+            }
+        });
+    }
+
+    private static TimeOfDay pickRandomSimTimeOfDay() {
+        List<TimeOfDay> times = GameConstants.getTimesOfDay();
+        if (times.isEmpty()) {
+            return GameConstants.TIME_DAY;
+        }
+        return times.get(GameRandom.nextInt(times.size()));
+    }
+
+    private static Weather pickRandomValidSimWeather(MenuChaoticKind kind, Biome primary, Biome secondary) {
+        List<Weather> valid = new ArrayList<>();
+        for (Weather w : GameConstants.getWeathers()) {
+            if (w != null && MenuChaoticCatalog.isWeatherValidForScene(kind, null, primary, secondary, w)) {
+                valid.add(w);
+            }
+        }
+        if (valid.isEmpty()) {
+            return GameConstants.WEATHER_CLEAR;
+        }
+        return valid.get(GameRandom.nextInt(valid.size()));
+    }
+
+    private static DisasterType pickRandomValidSimDisaster(MenuChaoticKind kind, Biome primary, Biome secondary) {
+        if (GameRandom.nextInt(100) >= 40) {
+            return null;
+        }
+        List<DisasterType> valid = new ArrayList<>();
+        for (DisasterType d : GameConstants.getDisasterTypes()) {
+            if (d != null && MenuChaoticCatalog.isDisasterValidForScene(kind, null, primary, secondary, d)) {
+                valid.add(d);
+            }
+        }
+        if (valid.isEmpty()) {
+            return null;
+        }
+        return valid.get(GameRandom.nextInt(valid.size()));
     }
 
     private static void attachSimColony(Dynasty dynasty, Colony colony, Hex hex) {

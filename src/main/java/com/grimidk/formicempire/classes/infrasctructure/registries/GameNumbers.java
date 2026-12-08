@@ -2,8 +2,11 @@ package com.grimidk.formicempire.classes.infrasctructure.registries;
 
 import com.grimidk.formicempire.classes.constants.critter.BugRole;
 import com.grimidk.formicempire.classes.constants.critter.Species;
+import com.grimidk.formicempire.classes.constants.dynasty.BattleLine;
 import com.grimidk.formicempire.classes.constants.dynasty.colony.ColonyLoyaltyModifier;
 import com.grimidk.formicempire.classes.constants.dynasty.DiplomaticReputationModifier;
+import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.Weather;
 
 public final class GameNumbers {
     private GameNumbers() {}
@@ -703,6 +706,16 @@ public final class GameNumbers {
             float lineAccuracyMult,
             boolean riverPenalty,
             float evasionPercent) {
+        return computeD6HitTarget(baseTarget, accuracyBonus, lineAccuracyMult, riverPenalty, evasionPercent, 0);
+    }
+
+    public static int computeD6HitTarget(
+            int baseTarget,
+            float accuracyBonus,
+            float lineAccuracyMult,
+            boolean riverPenalty,
+            float evasionPercent,
+            int extraTargetPenalty) {
         int target = Math.max(1, Math.min(6, baseTarget));
         if (accuracyBonus > 0.01f) {
             target -= 1;
@@ -715,6 +728,9 @@ public final class GameNumbers {
         }
         if (evasionPercent >= 10f) {
             target += 1;
+        }
+        if (extraTargetPenalty > 0) {
+            target += extraTargetPenalty;
         }
         return Math.max(1, Math.min(6, target));
     }
@@ -914,4 +930,64 @@ public final class GameNumbers {
     public static final int DISASTER_METEOR_MINERALS = 5000;
     public static final int DISASTER_VOLCANO_MINERALS = 2500;
     public static final int DISASTER_EARTHQUAKE_MAX_DOWNGRADES = 2;
+    public static final float BATTLE_WEATHER_COLD_HEAT_DAMAGE_MULT = 0.90f;
+    public static final float BATTLE_WEATHER_STORM_DAMAGE_MULT = 0.95f;
+    public static final float BATTLE_WEATHER_ACID_DAMAGE_MULT = 1.05f;
+    public static final float BATTLE_WEATHER_BLOOD_DAMAGE_MULT = 1.08f;
+    public static final float BATTLE_DISASTER_STANDARD_HP_FRACTION = 0.03f;
+    public static final float BATTLE_DISASTER_SEVERE_HP_FRACTION = 0.05f;
+
+    public static int weatherD6AccuracyPenalty(Weather weather, BattleLine line) {
+        if (weather == null) {
+            return 0;
+        }
+        if (weather == GameConstants.WEATHER_FOG
+                || weather == GameConstants.WEATHER_PYROCLASTIC_FOG
+                || weather == GameConstants.WEATHER_SAND_STORM
+                || weather == GameConstants.WEATHER_HEAVY_RAIN
+                || weather == GameConstants.WEATHER_HEAVY_SNOW
+                || weather == GameConstants.WEATHER_THUNDER) {
+            return 1;
+        }
+        if (weather == GameConstants.WEATHER_WIND
+                && (line == GameConstants.BATTLE_LINE_AIR_SUPPORT || line == GameConstants.BATTLE_LINE_ARTILLERY)) {
+            return 1;
+        }
+        return 0;
+    }
+
+    public static float weatherDamageMultiplier(Weather weather) {
+        if (weather == null) {
+            return 1.0f;
+        }
+        if (weather == GameConstants.WEATHER_SNOW
+                || weather == GameConstants.WEATHER_HEAVY_SNOW
+                || weather == GameConstants.WEATHER_HEAT) {
+            return BATTLE_WEATHER_COLD_HEAT_DAMAGE_MULT;
+        }
+        if (weather == GameConstants.WEATHER_RAIN
+                || weather == GameConstants.WEATHER_HEAVY_RAIN
+                || weather == GameConstants.WEATHER_THUNDER
+                || weather == GameConstants.WEATHER_SAND_STORM
+                || weather == GameConstants.WEATHER_PYROCLASTIC_FOG) {
+            return BATTLE_WEATHER_STORM_DAMAGE_MULT;
+        }
+        if (weather == GameConstants.WEATHER_ACID_RAIN) {
+            return BATTLE_WEATHER_ACID_DAMAGE_MULT;
+        }
+        if (weather == GameConstants.WEATHER_BLOOD) {
+            return BATTLE_WEATHER_BLOOD_DAMAGE_MULT;
+        }
+        return 1.0f;
+    }
+
+    public static float disasterBattleHazardHpFraction(DisasterType disaster) {
+        if (disaster == null) {
+            return 0f;
+        }
+        if (disaster == GameConstants.DISASTER_VOLCANO || disaster == GameConstants.DISASTER_METEOR) {
+            return BATTLE_DISASTER_SEVERE_HP_FRACTION;
+        }
+        return BATTLE_DISASTER_STANDARD_HP_FRACTION;
+    }
 }

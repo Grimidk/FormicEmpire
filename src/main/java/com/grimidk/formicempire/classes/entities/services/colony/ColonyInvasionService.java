@@ -17,6 +17,7 @@ import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.invasion.InvasionAlert;
 import com.grimidk.formicempire.classes.entities.invasion.InvasionDefense;
+import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.Savefile;
 import com.grimidk.formicempire.classes.infrasctructure.World;
@@ -199,6 +200,10 @@ public final class ColonyInvasionService {
             cancelDefense(colony, defense.getAlertId());
             return;
         }
+        HuntBattleState state = HuntCreatureCombatService.getInvasionState(colony, defense.getAlertId());
+        World world = colony.getDynasty() != null ? colony.getDynasty().getOwningWorld() : null;
+        Hex hex = world != null ? world.getHexOfColony(colony) : null;
+        HuntCreatureCombatService.syncAtmosphere(state, world, hex);
         HuntCreatureCombatService.TickOutcome outcome =
                 HuntCreatureCombatService.tickInvasion(colony, defense.getAlertId());
         if (outcome == HuntCreatureCombatService.TickOutcome.HUNTERS_WIN) {

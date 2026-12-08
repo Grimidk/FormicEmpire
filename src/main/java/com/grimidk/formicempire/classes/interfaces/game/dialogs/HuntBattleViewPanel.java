@@ -12,10 +12,12 @@ import com.grimidk.formicempire.classes.entities.services.colony.HuntBattleParti
 import com.grimidk.formicempire.classes.entities.services.colony.HuntBattleState;
 import com.grimidk.formicempire.classes.entities.services.colony.HuntCreatureCombatService;
 import com.grimidk.formicempire.classes.entities.services.shared.BattleNumericFeed;
+import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
+import com.grimidk.formicempire.classes.interfaces.game.rendering.OverworldAtmosphereRenderer;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.RouteViewVisuals;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiResourceLoader;
@@ -240,19 +242,46 @@ public class HuntBattleViewPanel extends JPanel {
         int fieldH = Math.max(120, getHeight() - fieldY);
         int fieldW = getWidth();
         Biome biome = resolveBiome();
-        drawFullBiomeField(g2d, 0, fieldY, fieldW, fieldH, biome);
+        World world = engine != null ? engine.getWorld() : null;
+        Hex hex = resolveHex();
+        boolean isPaused = engine != null && engine.isPaused();
+        Graphics2D fieldG = (Graphics2D) g2d.create(0, fieldY, fieldW, fieldH);
+        try {
+            fieldG.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            fieldG.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            Point rumble = (world != null && hex != null)
+                    ? OverworldAtmosphereRenderer.computeViewportRumbleOffset(hex, isPaused)
+                    : null;
+            int rx = rumble != null ? rumble.x : 0;
+            int ry = rumble != null ? rumble.y : 0;
+            if (rx != 0 || ry != 0) {
+                drawFullBiomeField(fieldG, 0, 0, fieldW, fieldH, biome);
+                fieldG.translate(rx, ry);
+            }
+            drawFullBiomeField(fieldG, 0, 0, fieldW, fieldH, biome);
+            if (world != null) {
+                OverworldAtmosphereRenderer.renderGroundLayer(
+                        fieldG, fieldW, fieldH, fieldW / 2, fieldH / 2, world, hex, isPaused);
+            }
 
-        int centerX = fieldW / 2;
-        int centerY = fieldY + fieldH / 2;
-        BandGeometry band = computeBandGeometry(fieldW, fieldH, state);
-        if (!critterFacingInitialized) {
-            updateCritterFocus(0f, fieldW, fieldH);
+            int centerX = fieldW / 2;
+            int centerY = fieldH / 2;
+            BandGeometry band = computeBandGeometry(fieldW, fieldH, state);
+            if (!critterFacingInitialized) {
+                updateCritterFocus(0f, fieldW, fieldH);
+            }
+
+            drawFallenHunters(fieldG, centerX, centerY, band);
+            drawGroundHunters(fieldG, state.livingHunters(), centerX, centerY, band);
+            drawCenterCritter(fieldG, centerX, centerY);
+            drawAirSupportHunters(fieldG, state.livingHunters(), centerX, centerY, band);
+            if (world != null) {
+                OverworldAtmosphereRenderer.renderOverlayLayer(
+                        fieldG, fieldW, fieldH, fieldW / 2, fieldH / 2, world, hex, true, true, isPaused);
+            }
+        } finally {
+            fieldG.dispose();
         }
-
-        drawFallenHunters(g2d, centerX, centerY, band);
-        drawGroundHunters(g2d, state.livingHunters(), centerX, centerY, band);
-        drawCenterCritter(g2d, centerX, centerY);
-        drawAirSupportHunters(g2d, state.livingHunters(), centerX, centerY, band);
         g2d.dispose();
     }
 
@@ -687,12 +716,16 @@ public class HuntBattleViewPanel extends JPanel {
         g2d.setTransform(old);
     }
 
-    private Biome resolveBiome() {
+    private Hex resolveHex() {
         World world = engine != null ? engine.getWorld() : null;
         if (world == null || colony == null) {
-            return GameConstants.BIOME_PLAINS;
+            return null;
         }
-        com.grimidk.formicempire.classes.entities.world.Hex hex = world.getHexOfColony(colony);
+        return world.getHexOfColony(colony);
+    }
+
+    private Biome resolveBiome() {
+        Hex hex = resolveHex();
         return hex != null && hex.getBiome() != null ? hex.getBiome() : GameConstants.BIOME_PLAINS;
     }
 

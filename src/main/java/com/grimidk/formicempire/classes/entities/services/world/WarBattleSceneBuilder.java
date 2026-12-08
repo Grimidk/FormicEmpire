@@ -428,6 +428,22 @@ public final class WarBattleSceneBuilder {
         return false;
     }
 
+    public static Hex resolveBattleHex(World world, War war) {
+        if (world == null) {
+            return null;
+        }
+        if (war != null) {
+            Colony contested = findColonyById(world, war.getContestedColonyId());
+            if (contested != null) {
+                Hex hex = world.getHexOfColony(contested);
+                if (hex != null) {
+                    return hex;
+                }
+            }
+        }
+        return world.getActiveHex();
+    }
+
     private static Colony findColonyById(World world, int colonyId) {
         if (world == null || colonyId <= 0 || world.getHexes() == null) {
             return null;

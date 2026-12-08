@@ -236,6 +236,7 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
         cards.add(gamePanel, CARD_GAME);
 
         menuChaoticPanel = new MenuChaoticPanel();
+        menuChaoticPanel.prewarmInBackground();
         fpsOverlayPanel = new FpsOverlayPanel(frameRateTracker);
         spotlightOverlay = new TutorialSpotlightOverlay();
         dialogOverlayHost = new DialogOverlayHost(this);
@@ -1061,7 +1062,11 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
                 helpPanel.ensureTabsContentCurrent();
             } catch (Exception ignore) {}
         }
+        boolean leavingIntro = CARD_INTRO.equals(this.currentCard);
         this.currentCard = card;
+        if (leavingIntro && CARD_INIT.equals(card) && initPanel != null) {
+            initPanel.armIntroClickGuard();
+        }
         boolean showCards = mainMenuLoaded || CARD_GAME.equals(card);
         cards.setVisible(!hasActiveOverlayDialog() && showCards);
         boolean showcaseActive = !hasActiveOverlayDialog() && mainMenuLoaded

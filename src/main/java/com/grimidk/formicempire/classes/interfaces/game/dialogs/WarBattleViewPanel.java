@@ -6,6 +6,8 @@ import com.grimidk.formicempire.classes.constants.critter.ant.AntSpecies;
 import com.grimidk.formicempire.classes.constants.dynasty.BattleLine;
 import com.grimidk.formicempire.classes.constants.dynasty.WarStagePhase;
 import com.grimidk.formicempire.classes.constants.world.Biome;
+import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.Weather;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.dynasty.War;
 import com.grimidk.formicempire.classes.entities.services.colony.AntModService;
@@ -15,11 +17,14 @@ import com.grimidk.formicempire.classes.entities.services.world.WarBattleSceneBu
 import com.grimidk.formicempire.classes.entities.services.world.WarBattleState;
 import com.grimidk.formicempire.classes.entities.services.world.WarCreatureCombatService;
 import com.grimidk.formicempire.classes.entities.services.world.WarService;
+import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
+import com.grimidk.formicempire.classes.interfaces.game.rendering.OverworldAtmosphereRenderer;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.RouteViewVisuals;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiResourceLoader;
@@ -60,6 +65,10 @@ public class WarBattleViewPanel extends JPanel {
     private final JLabel infantryPhaseIcon = new JLabel();
     private final JLabel artilleryPhaseIcon = new JLabel();
     private final JLabel airSupportPhaseIcon = new JLabel();
+    private final JLabel weatherStatusIcon = new JLabel();
+    private final JLabel disasterStatusIcon = new JLabel();
+    private int lastWeatherIconId = -1;
+    private int lastDisasterIconId = -1;
     private int lastObservedBattleTick = -1;
     private final JPanel diceTrayPanel = new JPanel() {
         @Override
@@ -153,6 +162,12 @@ public class WarBattleViewPanel extends JPanel {
         phaseIndicatorPanel.add(artilleryPhaseIcon);
         phaseIndicatorPanel.add(createPhaseArrowLabel());
         phaseIndicatorPanel.add(airSupportPhaseIcon);
+        weatherStatusIcon.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 2));
+        weatherStatusIcon.setVisible(false);
+        disasterStatusIcon.setBorder(BorderFactory.createEmptyBorder(3, 2, 3, 4));
+        disasterStatusIcon.setVisible(false);
+        phaseIndicatorPanel.add(weatherStatusIcon);
+        phaseIndicatorPanel.add(disasterStatusIcon);
 
         diceTrayPanel.setOpaque(false);
         diceTrayPanel.setPreferredSize(new Dimension(320, BattleNumericOverlay.COLLAPSED_HEIGHT));
@@ -277,6 +292,7 @@ public class WarBattleViewPanel extends JPanel {
         stagePhaseLabel.setToolTipText(stagePhase != null ? stagePhase.getName() : null);
 
         WarBattleState battleState = WarCreatureCombatService.getState(war);
+        updateAtmosphereStatusIcons(battleState);
         if (battleState == null) {
             phaseIndicatorPanel.setVisible(scene != null && scene.isAvailable());
             return;
@@ -291,6 +307,53 @@ public class WarBattleViewPanel extends JPanel {
         applyPhaseIconHighlight(artilleryPhaseIcon, activeLine == GameConstants.BATTLE_LINE_ARTILLERY, turnColor);
         applyPhaseIconHighlight(airSupportPhaseIcon, activeLine == GameConstants.BATTLE_LINE_AIR_SUPPORT, turnColor);
         phaseIndicatorPanel.setVisible(true);
+    }
+
+    private void updateAtmosphereStatusIcons(WarBattleState battleState) {
+        World world = engine != null ? engine.getWorld() : null;
+        Hex battleHex = WarBattleSceneBuilder.resolveBattleHex(world, war);
+        Weather weather = battleState != null && battleState.getWeather() != null
+                ? battleState.getWeather()
+                : ((battleHex != null && battleHex.getLocalWeather() != null)
+                        ? battleHex.getLocalWeather()
+                        : (world != null ? world.getWeather() : null));
+        DisasterType disaster = battleState != null && battleState.getDisaster() != null
+                ? battleState.getDisaster()
+                : ((battleHex != null
+                        && battleHex.getDisasterType() != null
+                        && battleHex.getDisasterAgeHours() < GameNumbers.DISASTER_GAME_AREA_EFFECT_HOURS)
+                        ? battleHex.getDisasterType()
+                        : null);
+
+        int wId = (weather != null && weather != GameConstants.WEATHER_CLEAR) ? weather.getId() : -1;
+        if (wId != lastWeatherIconId) {
+            lastWeatherIconId = wId;
+            ImageIcon wIcon = wId > 0 ? weather.getIcon() : null;
+            if (wIcon != null && wIcon.getImage() != null) {
+                weatherStatusIcon.setIcon(new ImageIcon(wIcon.getImage().getScaledInstance(16, 16, Image.SCALE_SMOOTH)));
+                weatherStatusIcon.setToolTipText(weather.getName());
+                weatherStatusIcon.setVisible(true);
+            } else {
+                weatherStatusIcon.setIcon(null);
+                weatherStatusIcon.setToolTipText(null);
+                weatherStatusIcon.setVisible(false);
+            }
+        }
+
+        int dId = disaster != null ? disaster.getId() : -1;
+        if (dId != lastDisasterIconId) {
+            lastDisasterIconId = dId;
+            ImageIcon dIcon = dId > 0 ? disaster.getIcon() : null;
+            if (dIcon != null && dIcon.getImage() != null) {
+                disasterStatusIcon.setIcon(new ImageIcon(dIcon.getImage().getScaledInstance(16, 16, Image.SCALE_SMOOTH)));
+                disasterStatusIcon.setToolTipText(disaster.getName());
+                disasterStatusIcon.setVisible(true);
+            } else {
+                disasterStatusIcon.setIcon(null);
+                disasterStatusIcon.setToolTipText(null);
+                disasterStatusIcon.setVisible(false);
+            }
+        }
     }
 
     private static void applyPhaseIconHighlight(JLabel label, boolean active, Color turnColor) {
@@ -460,7 +523,46 @@ public class WarBattleViewPanel extends JPanel {
             return;
         }
 
-        int contactLineX = fieldX + Math.round(fieldW * contactLineRatio);
+        World world = engine != null ? engine.getWorld() : null;
+        Hex battleHex = WarBattleSceneBuilder.resolveBattleHex(world, war);
+        boolean isPaused = engine != null && engine.isPaused();
+        Graphics2D fieldG = (Graphics2D) g2d.create(fieldX, fieldY, fieldW, fieldH);
+        try {
+            fieldG.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            fieldG.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            Point rumble = (world != null && battleHex != null)
+                    ? OverworldAtmosphereRenderer.computeViewportRumbleOffset(battleHex, isPaused)
+                    : null;
+            int rx = rumble != null ? rumble.x : 0;
+            int ry = rumble != null ? rumble.y : 0;
+            if (rx != 0 || ry != 0) {
+                drawWarFieldBackground(fieldG, 0, 0, fieldW, fieldH, scene);
+                fieldG.translate(rx, ry);
+            }
+            drawWarFieldBackground(fieldG, 0, 0, fieldW, fieldH, scene);
+            if (world != null) {
+                OverworldAtmosphereRenderer.renderGroundLayer(
+                        fieldG, fieldW, fieldH, fieldW / 2, fieldH / 2, world, battleHex, isPaused);
+            }
+
+            int contactLineX = Math.round(fieldW * contactLineRatio);
+            Rectangle field = new Rectangle(0, 0, fieldW, fieldH);
+            drawAntColumn(fieldG, attackerAnts, field, contactLineX, true);
+            drawAntColumn(fieldG, defenderAnts, field, contactLineX, false);
+            if (world != null) {
+                OverworldAtmosphereRenderer.renderOverlayLayer(
+                        fieldG, fieldW, fieldH, fieldW / 2, fieldH / 2, world, battleHex, true, true, isPaused);
+            }
+        } finally {
+            fieldG.dispose();
+        }
+        drawStageTransitionBanner(g2d, fieldX, fieldY, fieldW);
+
+        g2d.dispose();
+    }
+
+    private void drawWarFieldBackground(Graphics2D g2d, int fieldX, int fieldY, int fieldW, int fieldH,
+            WarBattleScene scene) {
         if (scene.isDefenseOnlyBiome()) {
             drawFullBiomeField(g2d, fieldX, fieldY, fieldW, fieldH, scene.getDefenderBiome());
         } else {
@@ -471,13 +573,6 @@ public class WarBattleViewPanel extends JPanel {
         if (scene.isRiverCrossing()) {
             drawCenterRiver(g2d, fieldX, fieldY, fieldW, fieldH);
         }
-
-        Rectangle field = new Rectangle(fieldX, fieldY, fieldW, fieldH);
-        drawAntColumn(g2d, attackerAnts, field, contactLineX, true);
-        drawAntColumn(g2d, defenderAnts, field, contactLineX, false);
-        drawStageTransitionBanner(g2d, fieldX, fieldY, fieldW);
-
-        g2d.dispose();
     }
 
     private void drawStageTransitionBanner(Graphics2D g2d, int fieldX, int fieldY, int fieldW) {

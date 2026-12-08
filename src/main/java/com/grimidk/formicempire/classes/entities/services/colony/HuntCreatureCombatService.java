@@ -9,11 +9,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.grimidk.formicempire.classes.constants.critter.BugRole;
 import com.grimidk.formicempire.classes.constants.critter.Skill;
 import com.grimidk.formicempire.classes.constants.critter.Species;
+import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.Weather;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.hunt.KnownHuntTarget;
 import com.grimidk.formicempire.classes.entities.invasion.InvasionAlert;
 import com.grimidk.formicempire.classes.entities.services.shared.CritterSkillService;
+import com.grimidk.formicempire.classes.entities.world.Hex;
+import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.registries.DeathCause;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
@@ -185,6 +189,21 @@ public final class HuntCreatureCombatService {
         COLONY_BATTLES.clear();
     }
 
+    public static void syncAtmosphere(HuntBattleState state, World world, Hex hex) {
+        if (state == null) {
+            return;
+        }
+        Weather weather = (hex != null && hex.getLocalWeather() != null)
+                ? hex.getLocalWeather()
+                : (world != null ? world.getWeather() : null);
+        DisasterType disaster = (hex != null
+                && hex.getDisasterType() != null
+                && hex.getDisasterAgeHours() < GameNumbers.DISASTER_GAME_AREA_EFFECT_HOURS)
+                ? hex.getDisasterType()
+                : null;
+        state.setAtmosphere(weather, disaster);
+    }
+
     public static TickOutcome tick(Colony colony, int contextId) {
         HuntBattleState state = getState(colony, contextId);
         if (state == null) {
@@ -193,6 +212,9 @@ public final class HuntCreatureCombatService {
         state.advanceTick();
         resolveHunterPhase(state);
         resolveBugPhase(state);
+        if (state.getDisaster() != null && state.isBugAlive() && !state.livingHunters().isEmpty()) {
+            applyDisasterHazard(state);
+        }
         if (!state.isBugAlive()) {
             return TickOutcome.HUNTERS_WIN;
         }
@@ -222,7 +244,7 @@ public final class HuntCreatureCombatService {
                 if (skill == null || !skill.isAttack()) {
                     skill = GameConstants.SKILL_BASIC_BITE;
                 }
-                int d6Target = computeHunterD6Target(skill, ant);
+                int d6Target = computeHunterD6Target(state, skill, hunter);
                 int d6Roll = GameRandom.nextInt(6) + 1;
                 if (d6Roll < d6Target) {
                     state.getNumericFeed().recordD6Roll(
@@ -231,7 +253,8 @@ public final class HuntCreatureCombatService {
                     continue;
                 }
                 float damageMult = CritterSkillService.resolveDamageMult(skill, ant.getModProfile());
-                float raw = damageMult * ant.getAttack();
+                float weatherMult = GameNumbers.weatherDamageMultiplier(state.getWeather());
+                float raw = damageMult * ant.getAttack() * weatherMult;
                 float dealt = GameNumbers.damageAfterDefense(raw, state.getBugDefense());
                 state.applyBugDamage(dealt);
                 state.getNumericFeed().recordD6Roll(
@@ -260,8 +283,8 @@ public final class HuntCreatureCombatService {
                 if (!target.isAlive()) {
                     continue;
                 }
-                int unEvadedTarget = computeBugD6Target(skill, null);
-                int d6Target = computeBugD6Target(skill, target);
+                int unEvadedTarget = computeBugD6Target(state, skill, null);
+                int d6Target = computeBugD6Target(state, skill, target);
                 int d6Roll = GameRandom.nextInt(6) + 1;
                 if (d6Roll < d6Target) {
                     boolean dodged = d6Roll >= unEvadedTarget;
@@ -271,7 +294,8 @@ public final class HuntCreatureCombatService {
                     continue;
                 }
                 float damageMult = skill.getDamageMult();
-                float raw = damageMult * state.getBugAttack();
+                float weatherMult = GameNumbers.weatherDamageMultiplier(state.getWeather());
+                float raw = damageMult * state.getBugAttack() * weatherMult;
                 Ant ant = target.getAnt();
                 float dealt = GameNumbers.damageAfterDefense(raw, ant.getDefense());
                 boolean killed = target.applyBattleDamage(dealt) <= 0f;
@@ -353,18 +377,44 @@ public final class HuntCreatureCombatService {
         return attacks.get(GameRandom.nextInt(attacks.size()));
     }
 
-    private static int computeHunterD6Target(Skill skill, Ant ant) {
+    private static int computeHunterD6Target(HuntBattleState state, Skill skill, HuntBattleParticipant hunter) {
+        Ant ant = hunter.getAnt();
         int baseTarget = skill != null ? skill.getD6Target() : 1;
         float accBonus = AntModService.combinedAccuracyBonus(ant.getModProfile());
-        return GameNumbers.computeD6HitTarget(baseTarget, accBonus, 1f, false, 0f);
+        int weatherPenalty = GameNumbers.weatherD6AccuracyPenalty(state.getWeather(), hunter.getBattleLine());
+        return GameNumbers.computeD6HitTarget(baseTarget, accBonus, 1f, false, 0f, weatherPenalty);
     }
 
-    private static int computeBugD6Target(Skill skill, HuntBattleParticipant target) {
+    private static int computeBugD6Target(HuntBattleState state, Skill skill, HuntBattleParticipant target) {
         int baseTarget = skill != null ? skill.getD6Target() : 1;
         float targetEvasion = target != null && target.getAnt() != null
                 ? target.getAnt().getEvasionChance()
                 : 0f;
-        return GameNumbers.computeD6HitTarget(baseTarget, 0f, 1f, false, targetEvasion);
+        int weatherPenalty = GameNumbers.weatherD6AccuracyPenalty(
+                state.getWeather(), GameConstants.BATTLE_LINE_INFANTRY);
+        return GameNumbers.computeD6HitTarget(baseTarget, 0f, 1f, false, targetEvasion, weatherPenalty);
+    }
+
+    private static void applyDisasterHazard(HuntBattleState state) {
+        float fraction = GameNumbers.disasterBattleHazardHpFraction(state.getDisaster());
+        if (fraction <= 0f) {
+            return;
+        }
+        float bugDmg = state.getBugMaxHealth() * fraction;
+        if (bugDmg > 0f) {
+            state.applyBugDamage(bugDmg);
+        }
+        for (HuntBattleParticipant hunter : state.livingHunters()) {
+            if (hunter == null || !hunter.isAlive()) {
+                continue;
+            }
+            float antDmg = hunter.getBattleMaxHealth() * fraction;
+            if (antDmg > 0f && hunter.applyBattleDamage(antDmg) <= 0f) {
+                if (!tryTriageHunter(state, hunter, GameRandom.nextDouble())) {
+                    killHunter(state, hunter);
+                }
+            }
+        }
     }
 
     private static void killHunter(HuntBattleState state, HuntBattleParticipant victim) {

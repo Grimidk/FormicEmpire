@@ -6,6 +6,8 @@ import java.util.List;
 
 import com.grimidk.formicempire.classes.constants.critter.Species;
 import com.grimidk.formicempire.classes.constants.dynasty.BattleLine;
+import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.Weather;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.services.shared.BattleNumericFeed;
@@ -26,6 +28,8 @@ public final class HuntBattleState {
     private final float bugAttack;
     private final float bugDefense;
     private final int bugAttackSpeed;
+    private Weather weather;
+    private DisasterType disaster;
     private int tickIndex;
     private int focusTargetIndex;
 
@@ -185,6 +189,19 @@ public final class HuntBattleState {
 
     public int getBugAttackSpeed() {
         return bugAttackSpeed;
+    }
+
+    public Weather getWeather() {
+        return weather;
+    }
+
+    public DisasterType getDisaster() {
+        return disaster;
+    }
+
+    public void setAtmosphere(Weather weather, DisasterType disaster) {
+        this.weather = weather;
+        this.disaster = disaster;
     }
 
     public int getTickIndex() {

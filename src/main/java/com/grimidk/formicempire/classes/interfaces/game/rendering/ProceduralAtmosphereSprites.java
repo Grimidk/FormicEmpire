@@ -191,6 +191,9 @@ public final class ProceduralAtmosphereSprites {
         return Math.floorMod(hashInt(seed ^ SESSION_SEED), 5) - 2;
     }
 
+    public static void prewarm() {
+    }
+
     public static int newDisasterSeed() {
         return nextRandomSeed();
     }

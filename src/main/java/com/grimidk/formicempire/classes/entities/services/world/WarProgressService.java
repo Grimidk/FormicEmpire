@@ -2,6 +2,8 @@ package com.grimidk.formicempire.classes.entities.services.world;
 
 import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
+import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.Weather;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
@@ -401,12 +403,29 @@ public final class WarProgressService {
         return counterOdds >= GameNumbers.WAR_AI_HEX_BAIT_MIN_COUNTER_ODDS;
     }
 
+    private static void syncBattleAtmosphere(World world, War war, WarBattleState state) {
+        if (world == null || state == null) {
+            return;
+        }
+        Hex battleHex = WarBattleSceneBuilder.resolveBattleHex(world, war);
+        Weather weather = (battleHex != null && battleHex.getLocalWeather() != null)
+                ? battleHex.getLocalWeather()
+                : world.getWeather();
+        DisasterType disaster = (battleHex != null
+                && battleHex.getDisasterType() != null
+                && battleHex.getDisasterAgeHours() < GameNumbers.DISASTER_GAME_AREA_EFFECT_HOURS)
+                ? battleHex.getDisasterType()
+                : null;
+        state.setAtmosphere(weather, disaster);
+    }
+
     private static void resolveActiveClashHour(World world, War war, Dynasty stageAttacker, Dynasty stageDefender) {
         if (!WarCreatureCombatService.hasLivingCombatants(war)) {
             WarCreatureCombatService.clear(war);
             var state = WarCreatureCombatService.startBorderBattle(war, stageAttacker, stageDefender, world.getDay());
             applyRiverBattleFlag(world, war, state);
         }
+        syncBattleAtmosphere(world, war, WarCreatureCombatService.getState(war));
         WarCreatureCombatService.TickOutcome outcome = WarCreatureCombatService.tick(war, world.getDay());
         ColonyMilitaryService.refreshDynastyMilitaryPower(stageAttacker);
         ColonyMilitaryService.refreshDynastyMilitaryPower(stageDefender);
@@ -454,6 +473,7 @@ public final class WarProgressService {
         WarCreatureCombatService.clear(war);
         var state = WarCreatureCombatService.startHexBattle(war, activeWinner, reserveTarget, world.getDay());
         applyRiverBattleFlag(world, war, state);
+        syncBattleAtmosphere(world, war, state);
         if (state != null && state.getAttacker().livingActiveSize() <= 0) {
             WarCreatureCombatService.clear(war);
             enterRedeploying(world, war,
@@ -469,6 +489,7 @@ public final class WarProgressService {
             var state = WarCreatureCombatService.startHexBattle(war, stageAttacker, contested, world.getDay());
             applyRiverBattleFlag(world, war, state);
         }
+        syncBattleAtmosphere(world, war, WarCreatureCombatService.getState(war));
         WarCreatureCombatService.TickOutcome outcome = WarCreatureCombatService.tick(war, world.getDay());
         ColonyMilitaryService.refreshColonyMilitaryPower(contested);
         ColonyMilitaryService.refreshDynastyMilitaryPower(stageAttacker);

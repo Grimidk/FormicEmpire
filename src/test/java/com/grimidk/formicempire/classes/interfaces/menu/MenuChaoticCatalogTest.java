@@ -354,4 +354,33 @@ class MenuChaoticCatalogTest {
         assertNotNull(next);
         assertNotSame(initial, next);
     }
+
+    @Test
+    void prewarmInBackgroundWarmsAtmosphereAndRendersCleanlyBeforeAndAfter() throws Exception {
+        MenuChaoticPanel panel = new MenuChaoticPanel();
+        panel.setSize(640, 360);
+        panel.setActive(true);
+        try {
+            BufferedImage beforeImg = new BufferedImage(640, 360, BufferedImage.TYPE_INT_RGB);
+            Graphics2D gBefore = beforeImg.createGraphics();
+            assertDoesNotThrow(() -> panel.paint(gBefore));
+            gBefore.dispose();
+            assertTrue(OverworldAtmosphereRenderer.hasVisiblePixels(beforeImg));
+
+            panel.prewarmInBackground();
+            long deadline = System.currentTimeMillis() + 10_000L;
+            while (!panel.isAtmosphereWarmedForTest() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20L);
+            }
+            assertTrue(panel.isAtmosphereWarmedForTest());
+
+            BufferedImage afterImg = new BufferedImage(640, 360, BufferedImage.TYPE_INT_RGB);
+            Graphics2D gAfter = afterImg.createGraphics();
+            assertDoesNotThrow(() -> panel.paint(gAfter));
+            gAfter.dispose();
+            assertTrue(OverworldAtmosphereRenderer.hasVisiblePixels(afterImg));
+        } finally {
+            panel.setActive(false);
+        }
+    }
 }
