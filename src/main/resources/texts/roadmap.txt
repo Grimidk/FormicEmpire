@@ -4,16 +4,15 @@ To Fix (By decreasing priority):
 	Game Breaking:
 		(none right now)
 	High:
-		(none right now)
+		redo and randomize simulations on main menu to showcase more battle types, mechanics, weater and disasters and critters and species
 	Mid:
-		make sure scripts run in all machines without addiontal downloads
+		(none right now)
 	Low:
 		(none right now)
 	Important not Urgent:
-		look into rust refactor
 		look into procedurally animated legs
-		sphere world by using 12 pentagons
-		user algoritmic fire animations
+		sphere world by using 12 pentagons 
+		LWJGL for gpu rendering
 	Can't reproduce:
 		(none right now)
 
@@ -32,43 +31,6 @@ To Draw (PascalCase filenames; under src/main/resources):
 	Room sprites (sprites/buildings/rooms/ — 48x48 blank placeholders):
 		L0–L5 and L3S for Royal, Egg, Mushroom, Plant, Water, Meat, Syrup, Rock, Resin
 		Passives: PassiveLab, PassiveAphid, PassiveNurse, PassiveFarm, PassiveGrave, PassiveComposter, PassiveWater, PassiveWeb
-	Disaster environment sprites (sprites/environment/ — 1:1 native pixel art placeholders; transparent background; top-down colony view):
-		Earthquake (128x64):
-			DisasterEarthquake.png — Primary jagged ground fissure / fault-line crack decal stamped on soil with depth shadow.
-			DisasterEarthquake2.png — Secondary branching ground crack decal variant for visual variation around the colony yard.
-		Tsunami (128x128):
-			DisasterTsunami.png — Frame 1 of incoming sea-water surge / wave crest with white churning foam. Sweeps horizontally across the overworld.
-			DisasterTsunami2.png — Frame 2 of crashing wave surge (alternating foam spray and water churn).
-		Tornado (128x128):
-			DisasterTornado.png, DisasterTornado2.png, DisasterTornado3.png, DisasterTornado4.png — 4-frame rotating funnel vortex with swirling dust and debris at base. Roams along a smooth path across the playfield.
-		Meteor (128x128):
-			DisasterMeteor.png — Static charred impact crater with scorched earth rim and glowing rock fragments.
-			DisasterMeteorSmoke1.png, DisasterMeteorSmoke2.png — 2-frame plume of billowy dark smoke, heat distortion, and rising sparks layered directly on top of the crater.
-		Volcano (128x128):
-			DisasterVolcano.png — Static magma fissure / caldera vent with cooled black crust and molten glow.
-			DisasterVolcanoEruption1.png, DisasterVolcanoEruption2.png — 2-frame eruption plume with spewing molten lava, dark volcanic ash, and embers layered over the fissure.
-		Wildfire (64x64):
-			DisasterWildfire.png, DisasterWildfire2.png, DisasterWildfire3.png, DisasterWildfire4.png — 4-frame looping ground flame animation with flickering orange/yellow fire tongues and smoke wisps. Stamped at scattered spots across the burning biome.
-		Ice Collapse (128x128):
-			DisasterIceCollapse.png, DisasterIceCollapse2.png — Fractured, shattered ice-shelf chasm decals showing deep dark water beneath broken ice slabs.
-		Ocean Freeze (128x128):
-			DisasterOceanFreeze.png, DisasterOceanFreeze2.png — Creeping jagged frost crystal sheets and ice crust spreading over the surface.
-	Weather environment sprites — Overworld colony view (sprites/environment/ — transparent background; top-down colony view; currently rendered procedurally until hand-drawn sprites are added):
-		Cloud & Fog Banks (256x128):
-			OverworldCloud.png — Redraw manually (soft drifting shadow cloud for clear/rain/snow skies).
-			OverworldFog.png — Soft translucent pale-grey drifting mist bank for Fog.
-			OverworldPyroFog.png — Dense dark smoky volcanic ash cloud bank for Pyroclastic Fog.
-		Particle & Atmospheric Overlays:
-			OverworldWeatherRain1.png, OverworldWeatherRain2.png (128x128) — 2-frame seamless slanted blue raindrops (used denser/faster for Heavy Rain and Thunder).
-			OverworldWeatherLightning1.png, OverworldWeatherLightning2.png (128x128) — 2-frame forked yellow-white lightning strike flashes for Thunder.
-			OverworldWeatherAcidRain1.png, OverworldWeatherAcidRain2.png (128x128) — 2-frame toxic yellow-green acid raindrops.
-			OverworldWeatherBloodRain1.png, OverworldWeatherBloodRain2.png (128x128) — 2-frame crimson raindrops for Blood Rain.
-			OverworldWeatherFrog1.png, OverworldWeatherFrog2.png (16x16) — 2-frame small tumbling green pixel frog sprite spawned over light rain for Frog Rain.
-			OverworldWeatherSnow1.png, OverworldWeatherSnow2.png (128x128) — 2-frame seamless falling pixel snowflakes (used denser for Heavy Snow).
-			OverworldWeatherSand1.png, OverworldWeatherSand2.png (128x128) — 2-frame fast horizontal blowing ochre sand streaks and dust grit for Sand Storm.
-			OverworldWeatherWind1.png, OverworldWeatherWind2.png (128x128) — 2-frame sweeping curved translucent air-gust streaks for Heavy Wind.
-			OverworldWeatherEmber1.png, OverworldWeatherEmber2.png (64x64) — 2-frame rising glowing orange sparks and grey ash flecks layered over OverworldPyroFog.png.
-			OverworldWeatherHeat1.png, OverworldWeatherHeat2.png (128x128) — 2-frame rising wavy golden heat-haze distortion ripples for Heat Wave.
 	Map labels:
 		Redraw asset for map labels manually (path TBD)
 
@@ -137,7 +99,6 @@ Post launch (v1.1) (Improvements Update):
 	more stats (kills, historic productions, graphs?)
 	further dynasty editing like color species and starting upgrades and species assimilation, and nest type like tree, burrow or mound
 	console and commands for debugging (to include in core)
-	debug disaster and weather picker
 	native universal modding support (to include in core)
 	custom key bind settings for all keys (to include in core)
 	ant menus (detailed per ant)

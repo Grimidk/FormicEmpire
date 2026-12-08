@@ -53,7 +53,6 @@ public class Engine extends Thread {
     private int lastPlayedSlotId = 0;
     
     private boolean daylightColorOverlayEnabled = true;
-    private boolean weatherColorOverlayEnabled = true;
     private boolean arachnophobiaMode = false;
     
     private int masterVolume = GameNumbers.VOLUME_DEFAULT_PERCENT;
@@ -91,6 +90,7 @@ public class Engine extends Thread {
     private boolean cheatRandomDisaster = false;
     private boolean cheatRandomWar = false;
     private boolean cheatRandomWeather = false;
+    private boolean cheatHexEnvironmentPicker = false;
     private boolean animateWorldGen = true;
     private WorldGenStepListener worldGenStepListener;
     private int defaultRoleWorker = GameConstants.ROLE_FORAGER.getId();
@@ -567,14 +567,6 @@ public class Engine extends Thread {
         this.daylightColorOverlayEnabled = daylightColorOverlayEnabled;
     }
 
-    public boolean isWeatherColorOverlayEnabled() {
-        return weatherColorOverlayEnabled;
-    }
-
-    public void setWeatherColorOverlayEnabled(boolean weatherColorOverlayEnabled) {
-        this.weatherColorOverlayEnabled = weatherColorOverlayEnabled;
-    }
-
     public boolean isArachnophobiaMode() {
         return arachnophobiaMode;
     }
@@ -831,6 +823,14 @@ public class Engine extends Thread {
 
     public void setCheatRandomWeather(boolean cheatRandomWeather) {
         this.cheatRandomWeather = cheatRandomWeather;
+    }
+
+    public boolean isCheatHexEnvironmentPicker() {
+        return cheatHexEnvironmentPicker;
+    }
+
+    public void setCheatHexEnvironmentPicker(boolean cheatHexEnvironmentPicker) {
+        this.cheatHexEnvironmentPicker = cheatHexEnvironmentPicker;
     }
 
     public boolean isAnimateWorldGen() {

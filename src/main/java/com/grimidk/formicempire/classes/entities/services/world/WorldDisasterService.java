@@ -278,7 +278,7 @@ public class WorldDisasterService {
         if (target == null) {
             List<Hex> woodland = new ArrayList<>();
             for (Hex h : world.getHexes()) {
-                if (h != null && (h.getBiome() == GameConstants.BIOME_FOREST || h.getBiome() == GameConstants.BIOME_JUNGLE)) {
+                if (h != null && h.getDisasterType() == null && (h.getBiome() == GameConstants.BIOME_FOREST || h.getBiome() == GameConstants.BIOME_JUNGLE)) {
                     woodland.add(h);
                 }
             }
@@ -312,7 +312,7 @@ public class WorldDisasterService {
         if (target == null) {
             List<Hex> shelf = new ArrayList<>();
             for (Hex h : world.getHexes()) {
-                if (h != null && h.getBiome() == GameConstants.BIOME_ICE_FIELD && bordersOcean(h)) {
+                if (h != null && h.getDisasterType() == null && h.getBiome() == GameConstants.BIOME_ICE_FIELD && bordersOcean(h)) {
                     shelf.add(h);
                 }
             }
@@ -371,7 +371,7 @@ public class WorldDisasterService {
         if (target == null) {
             List<Hex> oceanEdge = new ArrayList<>();
             for (Hex h : world.getHexes()) {
-                if (h != null && HexWaterCrossing.isOceanHex(h) && bordersIceField(h)) {
+                if (h != null && h.getDisasterType() == null && HexWaterCrossing.isOceanHex(h) && bordersIceField(h)) {
                     oceanEdge.add(h);
                 }
             }
@@ -581,11 +581,11 @@ public class WorldDisasterService {
             return pairs;
         }
         for (Hex h : world.getHexes()) {
-            if (h == null || h.getPlateId() <= 0) {
+            if (h == null || h.getPlateId() <= 0 || h.getDisasterType() != null) {
                 continue;
             }
             for (Hex n : h.getAdjacentNeighbors()) {
-                if (n != null && n.getPlateId() > 0 && n.getPlateId() != h.getPlateId()) {
+                if (n != null && n.getPlateId() > 0 && n.getPlateId() != h.getPlateId() && n.getDisasterType() == null) {
                     if (h.getQ() < n.getQ() || (h.getQ() == n.getQ() && h.getR() < n.getR())) {
                         pairs.add(new Hex[] {h, n});
                     }
@@ -636,7 +636,7 @@ public class WorldDisasterService {
     private static Hex pickRandomCoastalLandHex(World world) {
         List<Hex> coastal = new ArrayList<>();
         for (Hex h : world.getHexes()) {
-            if (h != null && HexWaterCrossing.isLandHex(h) && (h.isCoastal() || bordersOcean(h))) {
+            if (h != null && h.getDisasterType() == null && HexWaterCrossing.isLandHex(h) && (h.isCoastal() || bordersOcean(h))) {
                 coastal.add(h);
             }
         }
@@ -649,7 +649,7 @@ public class WorldDisasterService {
     private static Hex pickRandomInlandFlatHex(World world) {
         List<Hex> inlandFlat = new ArrayList<>();
         for (Hex h : world.getHexes()) {
-            if (h != null && HexWaterCrossing.isLandHex(h) && !h.isCoastal()
+            if (h != null && h.getDisasterType() == null && HexWaterCrossing.isLandHex(h) && !h.isCoastal()
                     && (h.getBiome() == GameConstants.BIOME_PLAINS
                             || h.getBiome() == GameConstants.BIOME_PRAIRIE
                             || h.getBiome() == GameConstants.BIOME_SAVANNA)) {
@@ -665,7 +665,7 @@ public class WorldDisasterService {
     private static Hex pickRandomLandHex(World world) {
         List<Hex> land = new ArrayList<>();
         for (Hex h : world.getHexes()) {
-            if (h != null && HexWaterCrossing.isLandHex(h)) {
+            if (h != null && h.getDisasterType() == null && HexWaterCrossing.isLandHex(h)) {
                 land.add(h);
             }
         }
@@ -678,7 +678,7 @@ public class WorldDisasterService {
     private static Hex pickRandomHexByBiome(World world, com.grimidk.formicempire.classes.constants.world.Biome biome) {
         List<Hex> matches = new ArrayList<>();
         for (Hex h : world.getHexes()) {
-            if (h != null && h.getBiome() == biome) {
+            if (h != null && h.getDisasterType() == null && h.getBiome() == biome) {
                 matches.add(h);
             }
         }

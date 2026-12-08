@@ -143,6 +143,19 @@ public class GamePanel extends ZeroGamePanel {
         colonyPanel = new ColonyPanel();
         colonyPanel.setEngine(frame.getEngine());
         worldPanel = new WorldPanel();
+        worldPanel.setEngine(frame.getEngine());
+        worldPanel.setEnvironmentChangeListener(() -> {
+            if (miniMapPanel != null) {
+                miniMapPanel.invalidateMapCache();
+                miniMapPanel.repaint();
+            }
+            if (gameAreaPanel != null) {
+                gameAreaPanel.repaint();
+            }
+            if (mapDialog != null && mapDialog.isShowing()) {
+                mapDialog.refreshFogState();
+            }
+        });
         alertPanel = new AlertPanel();
         alertPanel.setAlertClickListener(this::handleAlertClick);
         alertPanel.setAlertActionListener(this::handleAlertAction);
@@ -2199,6 +2212,9 @@ public class GamePanel extends ZeroGamePanel {
         lastControlPanelRefreshHourKey = Integer.MIN_VALUE;
         if (miniMapPanel != null) {
             miniMapPanel.invalidateMapCache();
+        }
+        if (worldPanel != null) {
+            worldPanel.refreshCheatPickerVisibility();
         }
         if (mapDialog != null) {
             mapDialog.refreshFogState();

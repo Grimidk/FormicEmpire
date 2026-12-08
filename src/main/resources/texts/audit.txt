@@ -200,7 +200,7 @@ Sandbox:
 [X] AI dynasties — research/build priority, personality war/trade bias
 [X] War — military power, hex vs border rules, redeploy/heal, Shielding, battle lines, honeypot/doorhead role gates, stat multipliers
 [ ] Troop-Carrier reserve promotions; concurrent-war ant splitting; daily reserve promotion caps
-[X] Natural disasters (earthquake fault rooms/tunnels, tsunami, tornado, meteor, volcano, wildfire, glacial collapse/freeze); idle-ant immunity; global eclipses; disaster history & alerts
+[X] Natural disasters (earthquake fault rooms/tunnels, tsunami, tornado swarm, meteor storm, volcano, wildfire, glacial collapse/freeze); idle-ant immunity; global eclipses; disaster history & alerts
 
 ================================================================================
 24. EDGE CASES & LIFECYCLE

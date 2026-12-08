@@ -308,9 +308,13 @@ public class Hex {
     public void recordDisaster(DisasterType type) {
         this.disasterType = type;
         this.disasterAgeHours = 0;
-        if (type != null) {
-            DISASTER_EPOCH.incrementAndGet();
-        }
+        DISASTER_EPOCH.incrementAndGet();
+    }
+
+    public void clearDisaster() {
+        this.disasterType = null;
+        this.disasterAgeHours = 0;
+        DISASTER_EPOCH.incrementAndGet();
     }
 
     public void tickDisasterHour() {

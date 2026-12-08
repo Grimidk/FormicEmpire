@@ -34,6 +34,7 @@ import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 
 public final class HexMapOverlays {
@@ -624,7 +625,8 @@ public final class HexMapOverlays {
         Rectangle clip = g2d.getClipBounds();
 
         mesh.forEachFaceInClip(clip, face -> {
-            if (face == null || face.hex == null || face.hex.getDisasterType() == null) {
+            if (face == null || face.hex == null || face.hex.getDisasterType() == null
+                    || face.hex.getDisasterAgeHours() >= GameNumbers.DISASTER_GAME_AREA_EFFECT_HOURS) {
                 return;
             }
             if (isHexDiscovered != null && !isHexDiscovered.test(face.hex)) {

@@ -906,8 +906,8 @@ public final class GameNumbers {
 
     public static final int DISASTER_DAILY_CHANCE_DENOMINATOR = 360;
     public static final int ECLIPSE_DAILY_CHANCE_DENOMINATOR = 500;
-    public static final int DISASTER_HEX_ICON_DURATION_HOURS = 720;
     public static final int DISASTER_GAME_AREA_EFFECT_HOURS = 72;
+    public static final int DISASTER_HEX_ICON_DURATION_HOURS = DISASTER_GAME_AREA_EFFECT_HOURS;
     public static final double DISASTER_ANT_CASUALTY_MIN_FRACTION = 0.25;
     public static final double DISASTER_ANT_CASUALTY_MAX_FRACTION = 0.50;
     public static final double DISASTER_PET_LOSS_FRACTION = 0.40;

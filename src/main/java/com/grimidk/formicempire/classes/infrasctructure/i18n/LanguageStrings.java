@@ -1710,7 +1710,6 @@ public final class LanguageStrings {
     public static final String WORLDGEN_STEP_SKIP = "WORLDGEN_STEP_SKIP";
     
     public static final String SETTINGS_DAYLIGHT_COLOR_OVERLAY = "SETTINGS_DAYLIGHT_COLOR_OVERLAY";
-    public static final String SETTINGS_WEATHER_COLOR_OVERLAY = "SETTINGS_WEATHER_COLOR_OVERLAY";
     public static final String SETTINGS_ARACHNOPHOBIA = "SETTINGS_ARACHNOPHOBIA";
     
     public static final String SETTINGS_PAUSE_FOCUS = "SETTINGS_PAUSE_FOCUS";
@@ -1763,7 +1762,6 @@ public final class LanguageStrings {
     public static final String SETTINGS_FULLSCREEN_TT = "SETTINGS_FULLSCREEN_TT";
     public static final String SETTINGS_BORDERLESS_TT = "SETTINGS_BORDERLESS_TT";
     public static final String SETTINGS_DAYLIGHT_COLOR_OVERLAY_TT = "SETTINGS_DAYLIGHT_COLOR_OVERLAY_TT";
-    public static final String SETTINGS_WEATHER_COLOR_OVERLAY_TT = "SETTINGS_WEATHER_COLOR_OVERLAY_TT";
     public static final String SETTINGS_DARK_MODE_TT = "SETTINGS_DARK_MODE_TT";
     public static final String SETTINGS_FRAME_RATE_TT = "SETTINGS_FRAME_RATE_TT";
     public static final String SETTINGS_MASTER_VOL_TT = "SETTINGS_MASTER_VOL_TT";
@@ -3758,4 +3756,10 @@ public final class LanguageStrings {
     public static final String SAVE_WORLD_ACCEPT = "SAVE_WORLD_ACCEPT";
     public static final String SETTINGS_AUTO_SAVE_GENERATED_MAPS = "SETTINGS_AUTO_SAVE_GENERATED_MAPS";
     public static final String SETTINGS_AUTO_SAVE_GENERATED_MAPS_TT = "SETTINGS_AUTO_SAVE_GENERATED_MAPS_TT";
+    public static final String SETTINGS_CHEAT_HEX_ENV_PICKER = "SETTINGS_CHEAT_HEX_ENV_PICKER";
+    public static final String SETTINGS_CHEAT_HEX_ENV_PICKER_TT = "SETTINGS_CHEAT_HEX_ENV_PICKER_TT";
+    public static final String PANEL_CHEAT_HEX_ENV = "PANEL_CHEAT_HEX_ENV";
+    public static final String CHEAT_WEATHER_LABEL = "CHEAT_WEATHER_LABEL";
+    public static final String CHEAT_DISASTER_LABEL = "CHEAT_DISASTER_LABEL";
+    public static final String CHEAT_DISASTER_NONE = "CHEAT_DISASTER_NONE";
 }

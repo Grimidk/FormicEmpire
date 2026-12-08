@@ -7461,6 +7461,9 @@ public class World {
         }
         
         WorldWeatherService.applyCoherentWeatherPatches(this);
+        if (this.activeHex != null && this.activeHex.getLocalWeather() != null) {
+            this.weather = this.activeHex.getLocalWeather();
+        }
     }
 
     public int randomizeAllWeather() {
@@ -7554,7 +7557,6 @@ public class World {
             }
 
             updateEnvironmentalConditions();
-            WorldWeatherService.tickWeatherDrift(this);
             disasterService.processHourly(this);
 
             if (isEngineStopping()) {

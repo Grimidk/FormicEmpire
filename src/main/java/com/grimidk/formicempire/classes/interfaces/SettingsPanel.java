@@ -76,6 +76,7 @@ public class SettingsPanel extends JPanel {
     private JCheckBox cheatRandomDisasterCheck;
     private JCheckBox cheatRandomWarCheck;
     private JCheckBox cheatRandomWeatherCheck;
+    private JCheckBox cheatHexEnvPickerCheck;
     private JCheckBox cheatRevealGlossaryCheck;
     private JCheckBox animateWorldGenCheck;
     private JCheckBox allowNonOmniAssimilationCheck;
@@ -85,7 +86,6 @@ public class SettingsPanel extends JPanel {
     private JCheckBox fullScreenCheck;
     private JCheckBox borderlessCheck;
     private JCheckBox daylightColorOverlayCheck;
-    private JCheckBox weatherColorOverlayCheck;
     private JCheckBox darkModeCheck;
     private JComboBox<FrameRateOption> frameRateCombo;
 
@@ -95,8 +95,8 @@ public class SettingsPanel extends JPanel {
     private JSlider sfxVolSlider;
     
     private JLabel langLabel, autoLabel, arachLabel, pauseFocusLabel, confirmQuitLabel, escapeKeyGameActionsLabel, tooltipsLabel, disablePopupsLabel, skipTutorialsLabel, overworldAutoRecenterLabel, fuzzParasiteAntsLabel, autoSaveGeneratedMapsLabel;
-    private JLabel sandboxNoteLabel, turboLabel, showAuditMenuLabel, showFpsCounterLabel, freeAbilitiesLabel, infiniteResearchLabel, instantBuildingsLabel, assimilateAllLabel, allowNonOmniAssimilationLabel, mapEditorEnabledLabel, easyConqueringLabel, instantIntegrationLabel, cheatFogOfWarLabel, cheatRandomDisasterLabel, cheatRandomWarLabel, cheatRandomWeatherLabel, cheatRevealGlossaryLabel, animateWorldGenLabel;
-    private JLabel sizeLabel, fsLabel, borderlessLabel, daylightColorOverlayLabel, weatherColorOverlayLabel, darkModeLabel, frameRateLabel;
+    private JLabel sandboxNoteLabel, turboLabel, showAuditMenuLabel, showFpsCounterLabel, freeAbilitiesLabel, infiniteResearchLabel, instantBuildingsLabel, assimilateAllLabel, allowNonOmniAssimilationLabel, mapEditorEnabledLabel, easyConqueringLabel, instantIntegrationLabel, cheatFogOfWarLabel, cheatRandomDisasterLabel, cheatRandomWarLabel, cheatRandomWeatherLabel, cheatHexEnvPickerLabel, cheatRevealGlossaryLabel, animateWorldGenLabel;
+    private JLabel sizeLabel, fsLabel, borderlessLabel, daylightColorOverlayLabel, darkModeLabel, frameRateLabel;
     private JLabel masterLabel, musicLabel, sfxLabel;
     private JLabel defaultRoleWorkerLabel, defaultRoleSoldierLabel, defaultRoleMajorLabel, defaultRolePrincessLabel, defaultRoleQueenLabel;
     private JComboBox<AntRole> defaultRoleWorkerCombo, defaultRoleSoldierCombo, defaultRoleMajorCombo, defaultRolePrincessCombo, defaultRoleQueenCombo;
@@ -682,6 +682,18 @@ public class SettingsPanel extends JPanel {
 
         c.gridy = 12;
         c.gridx = 0;
+        cheatHexEnvPickerLabel = new JLabel();
+        cheatHexEnvPickerLabel.setFont(AssetStyles.FONT_NORMAL);
+        cheatHexEnvPickerLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(cheatHexEnvPickerLabel, c);
+
+        cheatHexEnvPickerCheck = new JCheckBox();
+        styleCheckBox(cheatHexEnvPickerCheck);
+        c.gridx = 1;
+        panel.add(cheatHexEnvPickerCheck, c);
+
+        c.gridy = 13;
+        c.gridx = 0;
         c.gridwidth = 2;
         c.anchor = GridBagConstraints.EAST;
         c.insets = new Insets(16, 15, 5, 15);
@@ -898,6 +910,7 @@ public class SettingsPanel extends JPanel {
         cheatRandomDisasterCheck.setSelected(false);
         cheatRandomWarCheck.setSelected(false);
         cheatRandomWeatherCheck.setSelected(false);
+        cheatHexEnvPickerCheck.setSelected(false);
         cheatRevealGlossaryCheck.setSelected(false);
     }
 
@@ -923,7 +936,6 @@ public class SettingsPanel extends JPanel {
         fullScreenCheck.setSelected(true);
         borderlessCheck.setSelected(true);
         daylightColorOverlayCheck.setSelected(true);
-        weatherColorOverlayCheck.setSelected(true);
         darkModeCheck.setSelected(true);
         selectFrameRateByValue(60);
     }
@@ -1055,16 +1067,6 @@ public class SettingsPanel extends JPanel {
         c.gridx = 1; panel.add(daylightColorOverlayCheck, c);
 
         c.gridy = 4; c.gridx = 0;
-        weatherColorOverlayLabel = new JLabel();
-        weatherColorOverlayLabel.setFont(AssetStyles.FONT_NORMAL);
-        weatherColorOverlayLabel.setForeground(AssetStyles.FONT_COLOR);
-        panel.add(weatherColorOverlayLabel, c);
-
-        weatherColorOverlayCheck = new JCheckBox();
-        styleCheckBox(weatherColorOverlayCheck);
-        c.gridx = 1; panel.add(weatherColorOverlayCheck, c);
-
-        c.gridy = 5; c.gridx = 0;
         c.gridwidth = 1;
         c.anchor = GridBagConstraints.WEST;
         c.insets = new Insets(10, 15, 10, 15);
@@ -1077,7 +1079,7 @@ public class SettingsPanel extends JPanel {
         styleCheckBox(darkModeCheck);
         c.gridx = 1; panel.add(darkModeCheck, c);
 
-        c.gridy = 6; c.gridx = 0;
+        c.gridy = 5; c.gridx = 0;
         frameRateLabel = new JLabel();
         frameRateLabel.setFont(AssetStyles.FONT_NORMAL);
         frameRateLabel.setForeground(AssetStyles.FONT_COLOR);
@@ -1087,7 +1089,7 @@ public class SettingsPanel extends JPanel {
         styleComboBox(frameRateCombo);
         c.gridx = 1; panel.add(frameRateCombo, c);
 
-        c.gridy = 7;
+        c.gridy = 6;
         c.gridx = 0;
         c.gridwidth = 2;
         c.anchor = GridBagConstraints.EAST;
@@ -1218,6 +1220,7 @@ public class SettingsPanel extends JPanel {
         cheatRandomDisasterLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_RANDOM_DISASTER));
         cheatRandomWarLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_RANDOM_WAR));
         cheatRandomWeatherLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_RANDOM_WEATHER));
+        cheatHexEnvPickerLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_HEX_ENV_PICKER));
         cheatRevealGlossaryLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_REVEAL_GLOSSARY));
         animateWorldGenLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_ANIMATE_WORLD_GEN));
         allowNonOmniAssimilationLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_ALLOW_NON_OMNI_ASSIMILATION));
@@ -1226,7 +1229,6 @@ public class SettingsPanel extends JPanel {
         fsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_FULLSCREEN));
         borderlessLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_BORDERLESS));
         daylightColorOverlayLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_DAYLIGHT_COLOR_OVERLAY));
-        weatherColorOverlayLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_WEATHER_COLOR_OVERLAY));
         darkModeLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_DARK_MODE));
         frameRateLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_FRAME_RATE));
         
@@ -1316,6 +1318,7 @@ public class SettingsPanel extends JPanel {
         setSettingTooltip(cheatRandomDisasterLabel, cheatRandomDisasterCheck, LanguageStrings.SETTINGS_CHEAT_RANDOM_DISASTER_TT);
         setSettingTooltip(cheatRandomWarLabel, cheatRandomWarCheck, LanguageStrings.SETTINGS_CHEAT_RANDOM_WAR_TT);
         setSettingTooltip(cheatRandomWeatherLabel, cheatRandomWeatherCheck, LanguageStrings.SETTINGS_CHEAT_RANDOM_WEATHER_TT);
+        setSettingTooltip(cheatHexEnvPickerLabel, cheatHexEnvPickerCheck, LanguageStrings.SETTINGS_CHEAT_HEX_ENV_PICKER_TT);
         setSettingTooltip(cheatRevealGlossaryLabel, cheatRevealGlossaryCheck, LanguageStrings.SETTINGS_CHEAT_REVEAL_GLOSSARY_TT);
         setSettingTooltip(animateWorldGenLabel, animateWorldGenCheck, LanguageStrings.SETTINGS_ANIMATE_WORLD_GEN_TT);
         setSettingTooltip(allowNonOmniAssimilationLabel, allowNonOmniAssimilationCheck, LanguageStrings.SETTINGS_ALLOW_NON_OMNI_ASSIMILATION_TT);
@@ -1323,7 +1326,6 @@ public class SettingsPanel extends JPanel {
         setSettingTooltip(fsLabel, fullScreenCheck, LanguageStrings.SETTINGS_FULLSCREEN_TT);
         setSettingTooltip(borderlessLabel, borderlessCheck, LanguageStrings.SETTINGS_BORDERLESS_TT);
         setSettingTooltip(daylightColorOverlayLabel, daylightColorOverlayCheck, LanguageStrings.SETTINGS_DAYLIGHT_COLOR_OVERLAY_TT);
-        setSettingTooltip(weatherColorOverlayLabel, weatherColorOverlayCheck, LanguageStrings.SETTINGS_WEATHER_COLOR_OVERLAY_TT);
         setSettingTooltip(darkModeLabel, darkModeCheck, LanguageStrings.SETTINGS_DARK_MODE_TT);
         setSettingTooltip(frameRateLabel, frameRateCombo, LanguageStrings.SETTINGS_FRAME_RATE_TT);
         setSettingTooltip(masterLabel, masterVolSlider, LanguageStrings.SETTINGS_MASTER_VOL_TT);
@@ -1383,6 +1385,7 @@ public class SettingsPanel extends JPanel {
         cheatRandomDisasterCheck.setSelected(engine.isCheatRandomDisaster());
         cheatRandomWarCheck.setSelected(engine.isCheatRandomWar());
         cheatRandomWeatherCheck.setSelected(engine.isCheatRandomWeather());
+        cheatHexEnvPickerCheck.setSelected(engine.isCheatHexEnvironmentPicker());
         cheatRevealGlossaryCheck.setSelected(engine.isCheatRevealGlossary());
         animateWorldGenCheck.setSelected(engine.isAnimateWorldGen());
         allowNonOmniAssimilationCheck.setSelected(engine.isAllowNonOmniAssimilation());
@@ -1391,7 +1394,6 @@ public class SettingsPanel extends JPanel {
         fullScreenCheck.setSelected(engine.isFullScreen());
         borderlessCheck.setSelected(engine.isBorderless());
         daylightColorOverlayCheck.setSelected(engine.isDaylightColorOverlayEnabled());
-        weatherColorOverlayCheck.setSelected(engine.isWeatherColorOverlayEnabled());
         darkModeCheck.setSelected(engine.isDarkMode());
         selectFrameRateByValue(engine.getFrameRateCap());
 
@@ -1570,6 +1572,7 @@ public class SettingsPanel extends JPanel {
         engine.setCheatRandomDisaster(cheatRandomDisasterCheck.isSelected());
         engine.setCheatRandomWar(cheatRandomWarCheck.isSelected());
         engine.setCheatRandomWeather(cheatRandomWeatherCheck.isSelected());
+        engine.setCheatHexEnvironmentPicker(cheatHexEnvPickerCheck.isSelected());
         engine.setCheatRevealGlossary(cheatRevealGlossaryCheck.isSelected());
         engine.setAnimateWorldGen(animateWorldGenCheck.isSelected());
         engine.setAllowNonOmniAssimilation(allowNonOmniAssimilationCheck.isSelected());
@@ -1585,7 +1588,6 @@ public class SettingsPanel extends JPanel {
         engine.setFullScreen(fullScreenCheck.isSelected());
         engine.setBorderless(borderlessCheck.isSelected());
         engine.setDaylightColorOverlayEnabled(daylightColorOverlayCheck.isSelected());
-        engine.setWeatherColorOverlayEnabled(weatherColorOverlayCheck.isSelected());
         engine.setDarkMode(darkModeCheck.isSelected());
         FrameRateOption selectedFrameRate = (FrameRateOption) frameRateCombo.getSelectedItem();
         if (selectedFrameRate != null) {

@@ -1009,7 +1009,6 @@ public class SaveManager {
             writeJsonLine(w, "borderless", engine.isBorderless(), false);
             writeJsonLine(w, "autosaveFrequency", engine.getAutosaveFrequency(), false);
             writeJsonLine(w, "daylightColorOverlayEnabled", engine.isDaylightColorOverlayEnabled(), false);
-            writeJsonLine(w, "weatherColorOverlayEnabled", engine.isWeatherColorOverlayEnabled(), false);
             writeJsonLine(w, "arachnophobiaMode", engine.isArachnophobiaMode(), false);
             writeJsonLine(w, "masterVolume", engine.getMasterVolume(), false);
             writeJsonLine(w, "musicVolume", engine.getMusicVolume(), false);
@@ -1043,6 +1042,7 @@ public class SaveManager {
             writeJsonLine(w, "cheatRandomDisaster", engine.isCheatRandomDisaster(), false);
             writeJsonLine(w, "cheatRandomWar", engine.isCheatRandomWar(), false);
             writeJsonLine(w, "cheatRandomWeather", engine.isCheatRandomWeather(), false);
+            writeJsonLine(w, "cheatHexEnvironmentPicker", engine.isCheatHexEnvironmentPicker(), false);
             writeJsonLine(w, "animateWorldGen", engine.isAnimateWorldGen(), false);
             writeJsonLine(w, "defaultRoleWorker", engine.getDefaultRoleWorker(), false);
             writeJsonLine(w, "defaultRoleSoldier", engine.getDefaultRoleSoldier(), false);
@@ -1165,11 +1165,6 @@ public class SaveManager {
             } else if (m.containsKey("visualFiltersEnabled")) {
                 engine.setDaylightColorOverlayEnabled(legacyVisualFilters);
             }
-            if (m.containsKey("weatherColorOverlayEnabled")) {
-                engine.setWeatherColorOverlayEnabled(Boolean.parseBoolean(m.get("weatherColorOverlayEnabled")));
-            } else if (m.containsKey("visualFiltersEnabled")) {
-                engine.setWeatherColorOverlayEnabled(legacyVisualFilters);
-            }
             engine.setArachnophobiaMode(Boolean.parseBoolean(m.getOrDefault("arachnophobiaMode", String.valueOf(engine.isArachnophobiaMode()))));
             engine.setMasterVolume(Integer.parseInt(m.getOrDefault("masterVolume", String.valueOf(engine.getMasterVolume()))));
             engine.setMusicVolume(Integer.parseInt(m.getOrDefault("musicVolume", String.valueOf(engine.getMusicVolume()))));
@@ -1209,6 +1204,7 @@ public class SaveManager {
             engine.setCheatRandomDisaster(Boolean.parseBoolean(m.getOrDefault("cheatRandomDisaster", "false")));
             engine.setCheatRandomWar(Boolean.parseBoolean(m.getOrDefault("cheatRandomWar", "false")));
             engine.setCheatRandomWeather(Boolean.parseBoolean(m.getOrDefault("cheatRandomWeather", "false")));
+            engine.setCheatHexEnvironmentPicker(Boolean.parseBoolean(m.getOrDefault("cheatHexEnvironmentPicker", "false")));
             engine.setAnimateWorldGen(Boolean.parseBoolean(m.getOrDefault("animateWorldGen", "true")));
             engine.setDefaultRoleWorker(Engine.sanitizeDefaultRoleId(
                     GameConstants.CLASS_WORKER,
