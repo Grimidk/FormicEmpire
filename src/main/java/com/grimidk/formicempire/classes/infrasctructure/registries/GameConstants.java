@@ -600,6 +600,10 @@ public final class GameConstants {
         "#736253", loadIcon("icons/biomes/Barren.png"), loadIcon("backgrounds/biomes/BarrenTile.png"),
         BiomeRarity.RARE, ClimateZone.ANY, false, HydrologyLevel.ARID, false, 2, 6);
     static { biomes.add(BIOME_BARREN); }
+    public static final Biome BIOME_SAVANNA = new Biome(25, LanguageStrings.BIOME_SAVANNA, 34, 1, 0.85f, 1.6f, 0.2f, 0.15f, 0.05f, 2,
+        "#C9A94B", loadIcon("icons/biomes/Savanna.png"), loadIcon("backgrounds/biomes/SavannaTile.png"),
+        BiomeRarity.COMMON, ClimateZone.TROPICAL, false, HydrologyLevel.DRY, true, 4, 6);
+    static { biomes.add(BIOME_SAVANNA); }
 
     // --- Resources ---
     public static final ResourceType RESOURCE_PLANT = new ResourceType(1, LanguageStrings.RESOURCE_PLANT, true, false,
@@ -1795,7 +1799,7 @@ public final class GameConstants {
         defaultSpeciesUpgrades(GameUnlocks.ASSIMILATED_HONEYPOT, DIET_FUNGIVOROUS),
         Set.of(LanguageStrings.DYNASTY_THEME_HONEYPOT, LanguageStrings.DYNASTY_THEME_HONEY, LanguageStrings.DYNASTY_THEME_BEE),
         palette("a46422", "a46422", "a46422", "32100a", "751717", "a46422", "f7e26b", "eb8931", "eb8931"),
-        BIOME_DESERT,
+        BIOME_SAVANNA,
         DIET_FUNGIVOROUS,
         loadIcon("icons/species/Honeypot.png"));
     static { species.add(SPECIES_HONEYPOT); }
@@ -1886,7 +1890,7 @@ public final class GameConstants {
         defaultSpeciesUpgrades(GameUnlocks.ASSIMILATED_FASTBITE, DIET_CARNIVOROUS),
         Set.of(LanguageStrings.DYNASTY_THEME_DRACULA, LanguageStrings.DYNASTY_THEME_VAMPIRE, LanguageStrings.DYNASTY_THEME_BLOOD),
         palette("751717", "a46422", "a46422", "b2dcef", "31a2f2", "d24f14", "b2dcef", "31a2f2", "eb8931"),
-        BIOME_FOREST,
+        BIOME_JUNGLE,
         DIET_CARNIVOROUS,
         loadIcon("icons/species/Dracula.png"));
     static { species.add(SPECIES_DRACULA); }
@@ -1953,6 +1957,51 @@ public final class GameConstants {
         DIET_CARNIVOROUS,
         loadIcon("icons/species/Green.png"));
     static { species.add(SPECIES_GREEN); }
+
+    public static final AntSpecies SPECIES_MATABELE = new AntSpecies(25, LanguageStrings.SPECIES_MATABELE, LanguageStrings.SPECIES_MATABELE_SCIENTIFIC, "matabele/", GameUnlocks.ASSIMILATION_MEDIC,
+        defaultSpeciesUpgrades(GameUnlocks.ASSIMILATED_MEDIC, DIET_CARNIVOROUS),
+        Set.of(LanguageStrings.DYNASTY_THEME_MATABELE, LanguageStrings.DYNASTY_THEME_MEDIC, LanguageStrings.DYNASTY_THEME_SAVANNA),
+        palette("1b2632", "1b2632", "1b2632", "ffffff", "be2633", "be2633", "ffffff", "1b2632", "eb8931"),
+        BIOME_SAVANNA,
+        DIET_CARNIVOROUS,
+        loadIcon("icons/species/Matabele.png"));
+    static { species.add(SPECIES_MATABELE); }
+
+    public static final AntSpecies SPECIES_ACACIA = new AntSpecies(26, LanguageStrings.SPECIES_ACACIA, LanguageStrings.SPECIES_ACACIA_SCIENTIFIC, "acacia/", GameUnlocks.ASSIMILATION_SYMBIOSIS,
+        defaultSpeciesUpgrades(GameUnlocks.ASSIMILATED_SYMBIOSIS, DIET_FUNGIVOROUS),
+        Set.of(LanguageStrings.DYNASTY_THEME_ACACIA, LanguageStrings.DYNASTY_THEME_THORN, LanguageStrings.DYNASTY_THEME_NECTAR),
+        palette("44891a", "44891a", "44891a", "f7e26b", "eb8931", "a46422", "f7e26b", "44891a", "eb8931"),
+        BIOME_SAVANNA,
+        DIET_FUNGIVOROUS,
+        loadIcon("icons/species/Acacia.png"));
+    static { species.add(SPECIES_ACACIA); }
+
+    public static final AntSpecies SPECIES_SIBERIAN = new AntSpecies(27, LanguageStrings.SPECIES_SIBERIAN, LanguageStrings.SPECIES_SIBERIAN_SCIENTIFIC, "siberian/", GameUnlocks.ASSIMILATION_COLDRESIST,
+        defaultSpeciesUpgrades(GameUnlocks.ASSIMILATED_COLDRESIST, DIET_FUNGIVOROUS),
+        Set.of(LanguageStrings.DYNASTY_THEME_SIBERIAN, LanguageStrings.DYNASTY_THEME_FROST, LanguageStrings.DYNASTY_THEME_TUNDRA),
+        palette("b2dcef", "b2dcef", "b2dcef", "005784", "1b2632", "1b2632", "b2dcef", "005784", "eb8931"),
+        BIOME_TUNDRA,
+        DIET_FUNGIVOROUS,
+        loadIcon("icons/species/Siberian.png"));
+    static { species.add(SPECIES_SIBERIAN); }
+
+    public static final AntSpecies SPECIES_HARVESTER = new AntSpecies(28, LanguageStrings.SPECIES_HARVESTER, LanguageStrings.SPECIES_HARVESTER_SCIENTIFIC, "harvester/", GameUnlocks.ASSIMILATION_GRANARY,
+        defaultSpeciesUpgrades(GameUnlocks.ASSIMILATED_GRANARY, DIET_FUNGIVOROUS),
+        Set.of(LanguageStrings.DYNASTY_THEME_HARVESTER, LanguageStrings.DYNASTY_THEME_GRAIN, LanguageStrings.DYNASTY_THEME_GRANARY),
+        palette("be2633", "0e141a", "0e141a", "f7e26b", "eb8931", "a46422", "f7e26b", "be2633", "eb8931"),
+        BIOME_MOUNTAIN,
+        DIET_FUNGIVOROUS,
+        loadIcon("icons/species/Harvester.png"));
+    static { species.add(SPECIES_HARVESTER); }
+
+    public static final AntSpecies SPECIES_ARGENTINE = new AntSpecies(29, LanguageStrings.SPECIES_ARGENTINE, LanguageStrings.SPECIES_ARGENTINE_SCIENTIFIC, "argentine/", GameUnlocks.ASSIMILATION_SUPERCOLONY,
+        defaultSpeciesUpgrades(GameUnlocks.ASSIMILATED_SUPERCOLONY, DIET_FUNGIVOROUS),
+        Set.of(LanguageStrings.DYNASTY_THEME_ARGENTINE, LanguageStrings.DYNASTY_THEME_SUPERCOLONY, LanguageStrings.DYNASTY_THEME_PAMPA),
+        palette("31a2f2", "31a2f2", "31a2f2", "ffffff", "f7e26b", "005784", "ffffff", "f7e26b", "eb8931"),
+        BIOME_PLAINS,
+        DIET_FUNGIVOROUS,
+        loadIcon("icons/species/Argentine.png"));
+    static { species.add(SPECIES_ARGENTINE); }
 
     // --- Trade Methods ---
     public static final TradeMethod METHOD_LAND = new TradeMethod(1, LanguageStrings.METHOD_LAND, 1.0f, 1.0f, 0.35f,
@@ -2578,6 +2627,16 @@ public final class GameConstants {
         return Collections.unmodifiableList(matched);
     }
 
+    public static List<Species> getCombatCritterSpecies() {
+        List<Species> matched = new ArrayList<>();
+        for (Species species : critterSpecies) {
+            if (species.hasBugRole(BugRole.HUNT) || species.hasBugRole(BugRole.INVASION)) {
+                matched.add(species);
+            }
+        }
+        return Collections.unmodifiableList(matched);
+    }
+
     public static boolean isHuntBiome(Biome biome) {
         if (biome == null) {
             return false;
@@ -2592,7 +2651,8 @@ public final class GameConstants {
                 || biome == BIOME_CLIFFS
                 || biome == BIOME_WETLANDS
                 || biome == BIOME_MANGROVE
-                || biome == BIOME_PRAIRIE;
+                || biome == BIOME_PRAIRIE
+                || biome == BIOME_SAVANNA;
     }
 
     public static List<Species> getHuntSpeciesForBiome(Biome biome) {
@@ -2623,4 +2683,29 @@ public final class GameConstants {
     }
 
     public static List<ImageIcon> getMisc() { return Collections.unmodifiableList(misc); }
+
+    public record WorldSizePreset(int height, String labelKey) {
+        public int width() {
+            return GameNumbers.worldWidthForHeight(height);
+        }
+
+        public String getLabel() {
+            return LanguageStrings.get(labelKey);
+        }
+    }
+
+    private static final List<WorldSizePreset> WORLD_SIZE_PRESETS = List.of(
+            new WorldSizePreset(GameNumbers.WORLD_HEIGHT_TINY, LanguageStrings.WORLD_BUILDER_PRESET_TINY),
+            new WorldSizePreset(GameNumbers.WORLD_HEIGHT_SMALL, LanguageStrings.WORLD_BUILDER_PRESET_SMALL),
+            new WorldSizePreset(GameNumbers.WORLD_HEIGHT_MEDIUM, LanguageStrings.WORLD_BUILDER_PRESET_MEDIUM),
+            new WorldSizePreset(GameNumbers.WORLD_HEIGHT_LARGE, LanguageStrings.WORLD_BUILDER_PRESET_LARGE),
+            new WorldSizePreset(GameNumbers.WORLD_HEIGHT_HUGE, LanguageStrings.WORLD_BUILDER_PRESET_HUGE));
+
+    public static List<WorldSizePreset> getWorldSizePresets() {
+        return WORLD_SIZE_PRESETS;
+    }
+
+    public static WorldSizePreset getDefaultWorldSizePreset() {
+        return WORLD_SIZE_PRESETS.get(3);
+    }
 }

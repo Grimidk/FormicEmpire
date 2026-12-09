@@ -14,11 +14,17 @@ if [ ! -f "$JRE_DIR/bin/java.exe" ]; then
     exit 1
 fi
 
-if ! file "$JRE_DIR/bin/java.exe" | grep -qE "x86-64|x64"; then
-    echo "Error: $JRE_DIR/bin/java.exe is not Windows 64-bit (x64)."
-    exit 1
+if command -v file >/dev/null 2>&1; then
+    if ! file "$JRE_DIR/bin/java.exe" | grep -qE "x86-64|x64"; then
+        echo "Error: $JRE_DIR/bin/java.exe is not Windows 64-bit (x64)."
+        exit 1
+    fi
 fi
 
-JAVA_VERSION="$(grep '^JAVA_VERSION=' "$JRE_DIR/release" | cut -d= -f2 | tr -d '"')"
-OS_ARCH="$(grep '^OS_ARCH=' "$JRE_DIR/release" | cut -d= -f2 | tr -d '"')"
+JAVA_VERSION="unknown"
+OS_ARCH="x64"
+if [ -f "$JRE_DIR/release" ]; then
+    JAVA_VERSION="$(grep '^JAVA_VERSION=' "$JRE_DIR/release" | cut -d= -f2 | tr -d '"' || echo "unknown")"
+    OS_ARCH="$(grep '^OS_ARCH=' "$JRE_DIR/release" | cut -d= -f2 | tr -d '"' || echo "x64")"
+fi
 echo "[setup_jre] OK: Java $JAVA_VERSION ($OS_ARCH) at $JRE_DIR/"

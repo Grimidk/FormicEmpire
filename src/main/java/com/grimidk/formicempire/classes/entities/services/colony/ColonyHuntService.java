@@ -26,6 +26,7 @@ import com.grimidk.formicempire.classes.infrasctructure.Savefile;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
@@ -112,7 +113,7 @@ public final class ColonyHuntService {
             species = GameConstants.TYPE_COCKROACH;
         }
         float travelHours = computeTravelHours(colony, target, party);
-        float winChance = estimateWinChance(species, party);
+        float winChance = estimateWinChance(species, party, colony);
         GameNumbers.HuntRewards rewards = GameNumbers.huntRewardsFor(species);
         return new HuntDispatchPreview(
                 party.size(), travelHours, winChance,
@@ -120,28 +121,11 @@ public final class ColonyHuntService {
     }
 
     public static float estimateWinChance(Species species, List<Ant> party) {
-        if (species == null || party == null || party.isEmpty()) {
-            return 0f;
-        }
-        float hunterPower = 0f;
-        for (Ant ant : party) {
-            if (ant == null || !ant.isAlive()) {
-                continue;
-            }
-            hunterPower += Math.max(1f, ant.getAttack())
-                    * Math.max(1f, ant.getAttackSpeed())
-                    * Math.max(1f, ant.getHealth());
-        }
-        if (hunterPower <= 0f) {
-            return 0f;
-        }
-        float bugPower = HuntCreatureCombatService.resolveBugMaxHealth(species)
-                * HuntCreatureCombatService.resolveBugAttack(species)
-                * Math.max(1, HuntCreatureCombatService.resolveBugAttackSpeed(species));
-        if (bugPower <= 0f) {
-            return 1f;
-        }
-        return GameNumbers.warBattleWinChance(hunterPower / bugPower);
+        return estimateWinChance(species, party, null);
+    }
+
+    public static float estimateWinChance(Species species, List<Ant> party, Colony colony) {
+        return HuntCreatureCombatService.estimateWinChance(species, party, colony);
     }
 
     public static void runScoutBugDiscovery(Colony colony, Biome biome, Hex currentHex, int worldDay) {
@@ -233,6 +217,10 @@ public final class ColonyHuntService {
             return;
         }
         if (expedition.getPhase() == HuntExpedition.Phase.FIGHTING) {
+            HuntBattleState state = HuntCreatureCombatService.getState(colony, expedition.getTargetId());
+            World world = colony.getDynasty() != null ? colony.getDynasty().getOwningWorld() : null;
+            Hex hex = world != null ? world.getHexOfColony(colony) : null;
+            HuntCreatureCombatService.syncAtmosphere(state, world, hex);
             HuntCreatureCombatService.TickOutcome outcome =
                     HuntCreatureCombatService.tick(colony, expedition.getTargetId());
             if (outcome == HuntCreatureCombatService.TickOutcome.HUNTERS_WIN) {
@@ -365,6 +353,12 @@ public final class ColonyHuntService {
                 worldDay,
                 worldDay + GameNumbers.HUNT_BUG_ESCAPE_DAYS);
         colony.getKnownHuntTargets().add(target);
+        if (colony.isPlayerLoggingTarget() && colony.getDynasty() != null
+                && colony.getDynasty().getOwningWorld() != null
+                && colony.getDynasty().getOwningWorld().getEngine() != null) {
+            colony.getDynasty().getOwningWorld().getEngine().getGlossaryDiscoveryService().discover(
+                    GlossaryDiscoveryService.Category.CRITTER_SPECIES, species.getId());
+        }
         colony.logEvent(ColonyLogPrefixes.HUNT + " "
                 + LanguageStrings.format(LanguageStrings.LOG_HUNT_SCOUT_FOUND_FMT, species.getName()));
     }
@@ -403,6 +397,12 @@ public final class ColonyHuntService {
         String bugName = species != null ? species.getName() : LanguageStrings.get(LanguageStrings.BUG_COCKROACH);
         colony.logEvent(ColonyLogPrefixes.HUNT_SUCCESS + " "
                 + LanguageStrings.format(LanguageStrings.LOG_HUNT_VICTORY_FMT, bugName));
+        if (colony.isPlayer() && colony.getDynasty() != null) {
+            World world = colony.getDynasty().getOwningWorld();
+            if (world != null && world.tracksGlobalStats()) {
+                world.getEngine().getGlobalStatsService().recordHuntWon();
+            }
+        }
     }
 
     private static void resolveHuntLoss(Colony colony, HuntExpedition expedition) {

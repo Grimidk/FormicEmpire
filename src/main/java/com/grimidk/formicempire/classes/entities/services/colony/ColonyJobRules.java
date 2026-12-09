@@ -1,5 +1,7 @@
 package com.grimidk.formicempire.classes.entities.services.colony;
 
+import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
+import com.grimidk.formicempire.classes.constants.critter.ant.AntModProfile;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
 import com.grimidk.formicempire.classes.constants.unlocks.Assimilation;
 import com.grimidk.formicempire.classes.constants.world.Biome;
@@ -7,6 +9,7 @@ import com.grimidk.formicempire.classes.constants.world.Season;
 import com.grimidk.formicempire.classes.constants.world.Temperature;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
@@ -22,7 +25,12 @@ import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 
 import java.awt.Point;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public final class ColonyJobRules {
 
@@ -44,7 +52,7 @@ public final class ColonyJobRules {
     public static void runDailyLiteEssential(Colony colony, Temperature currentTemp) {
         colony.rankUp();
         applyDailyNursing(colony);
-        applyDailyEating(colony);
+        applyDailyEating(colony, currentTemp);
         colony.getPopulationService().runHatching(colony);
         colony.getPopulationService().runAging(colony);
         applyDailyComposting(colony);
@@ -81,18 +89,25 @@ public final class ColonyJobRules {
         ColonySourceService sources = colony.getSourceService();
         ColonyResourceService resources = colony.getResourceService();
 
-        int plantGain = probabilisticRound(stats.getPlantProductionHourly(colony) * parasiticMiteWorkEfficiency(colony));
-        int waterGain = probabilisticRound(stats.getWaterProductionHourly(colony) * parasiticMiteWorkEfficiency(colony));
-        int meatGain = probabilisticRound(stats.getProteinProductionHourly(colony) * parasiticMiteWorkEfficiency(colony));
-        int rockGain = probabilisticRound(stats.getMineralProductionHourly(colony) * parasiticMiteWorkEfficiency(colony));
+        double miteEff = parasiticMiteWorkEfficiency(colony);
+        int foragerCount = colony.getAssignedRoleCount(GameConstants.ROLE_FORAGER);
+        float collectingRate = stats.getCollectingRate(colony);
+        float[] foragerSplit = stats.getForagerSplit(colony);
+        double plantHourly = foragerCount * foragerSplit[0] * collectingRate;
+        double passiveWaterHourly = stats.getPassiveWaterHourly(colony);
+        double waterHourly = (foragerCount * foragerSplit[1] * collectingRate) + passiveWaterHourly;
+
+        int plantGain = probabilisticRound(plantHourly * miteEff);
+        int waterGain = probabilisticRound(waterHourly * miteEff);
+        int meatGain = probabilisticRound(stats.getProteinProductionHourly(colony) * miteEff);
+        int rockGain = probabilisticRound(stats.getMineralProductionHourly(colony) * miteEff);
 
         if (sources.getTotalQuantityAvailable(GameConstants.RESOURCE_PLANT) <= 0) {
             plantGain = 0;
         }
         if (sources.getTotalQuantityAvailable(GameConstants.RESOURCE_WATER) <= 0) {
-            if (colony.hasBuilding(GameUnlocks.PASSIVE_WATER)) {
-                double dailyPct = colony.hasUpgrade(GameUnlocks.STAT_PASSIVE_1) ? 0.20 : 0.10;
-                waterGain = probabilisticRound(((stats.getWaterCapacity(colony) * dailyPct) / 24.0) * parasiticMiteWorkEfficiency(colony));
+            if (passiveWaterHourly > 0.0) {
+                waterGain = probabilisticRound(passiveWaterHourly * miteEff);
             } else {
                 waterGain = 0;
             }
@@ -110,14 +125,13 @@ public final class ColonyJobRules {
         resources.addResource(colony, GameConstants.RESOURCE_MEAT, meatGain);
         resources.addResource(colony, GameConstants.RESOURCE_ROCK, rockGain);
 
-        if (colony.hasBuilding(GameUnlocks.PASSIVE_PROTEIN)) {
-            double maxProtein = stats.getProteinCapacity(colony);
-            double webGain = (maxProtein * GameNumbers.WEB_BUILDING_PROTEIN_DAILY_FRACTION) / 24.0;
+        double webGain = stats.getPassiveProteinHourly(colony);
+        if (webGain > 0.0) {
             resources.addResource(colony, GameConstants.RESOURCE_MEAT, webGain);
         }
 
         if (colony.hasUpgrade(GameUnlocks.STAT_SCOUTING_2)) {
-            int fungiGain = probabilisticRound(stats.getFungiProductionHourly(colony) * parasiticMiteWorkEfficiency(colony));
+            int fungiGain = probabilisticRound(stats.getFungiProductionHourly(colony) * miteEff);
             if (sources.getTotalQuantityAvailable(GameConstants.RESOURCE_FUNGI) <= 0) {
                 fungiGain = 0;
             }
@@ -127,13 +141,18 @@ public final class ColonyJobRules {
         }
 
         if (colony.hasUpgrade(GameUnlocks.STAT_SCOUTING_3) && colony.hasUpgrade(GameUnlocks.ABILITY_RESIN)) {
-            int resinSourceGain = probabilisticRound(stats.getResinProductionHourly(colony) * parasiticMiteWorkEfficiency(colony));
+            int resinSourceGain = probabilisticRound(stats.getResinProductionHourly(colony) * miteEff);
             if (sources.getTotalQuantityAvailable(GameConstants.RESOURCE_RESIN) <= 0) {
                 resinSourceGain = 0;
             }
             if (resinSourceGain > 0 && resources.hasCapacity(colony, GameConstants.RESOURCE_RESIN)) {
                 resources.addResource(colony, GameConstants.RESOURCE_RESIN, resinSourceGain);
             }
+        }
+
+        if (plantGain > 0 && colony.hasUpgrade(GameUnlocks.ASSIMILATED_SYMBIOSIS)) {
+            resources.addResource(colony, GameConstants.RESOURCE_SYRUP,
+                    plantGain * GameNumbers.ASSIMILATED_SYMBIOSIS_NECTAR_RATIO);
         }
 
         if (plantGain > 0
@@ -149,7 +168,7 @@ public final class ColonyJobRules {
             int farmerCount = stats.getEffectiveFarmerCount(colony);
             float convertRate = stats.getConversionRate(colony);
 
-            int maxConvert = probabilisticRound(farmerCount * convertRate * 60 * parasiticMiteWorkEfficiency(colony));
+            int maxConvert = probabilisticRound(farmerCount * convertRate * 60 * miteEff);
 
             if (maxConvert > 0) {
                 int actualConverted = 0;
@@ -213,12 +232,21 @@ public final class ColonyJobRules {
         int toLay = probabilisticRound(layerCount * colony.getStatsService().getLayingRate(colony));
         toLay = Math.min(toLay, spaceAvailable);
 
-        List<Ant> eggs = colony.getEggs();
-        for (int i = 0; i < toLay; i++) {
-            Ant newEgg = new Ant(colony, GameConstants.CLASS_EGG);
-            newEgg.setDimension(WorldSpaces.UNDERWORLD);
-            newEgg.setPosition(new Point(0, 0));
-            eggs.add(newEgg);
+        if (toLay > 0) {
+            ColonyPopulationSummary summary = colony.getPopulationSummary();
+            if (summary != null) {
+                summary.addAnts(GameConstants.CLASS_EGG, toLay, 0, AntModProfile.STANDARD_CODE);
+                return;
+            }
+            List<Ant> eggs = colony.getEggs();
+            List<Ant> newEggs = new ArrayList<>(toLay);
+            for (int i = 0; i < toLay; i++) {
+                Ant newEgg = new Ant(colony, GameConstants.CLASS_EGG);
+                newEgg.setDimension(WorldSpaces.UNDERWORLD);
+                newEgg.setPosition(new Point(0, 0));
+                newEggs.add(newEgg);
+            }
+            eggs.addAll(newEggs);
         }
     }
 
@@ -234,6 +262,32 @@ public final class ColonyJobRules {
 
         float nursingRate = colony.getStatsService().getNursingRate(colony);
         int capacity = (int) (nurseCount * nursingRate);
+
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int totalBrood = summary.getCount(GameConstants.CLASS_EGG)
+                    + summary.getCount(GameConstants.CLASS_LARVA)
+                    + summary.getCount(GameConstants.CLASS_PUPA);
+            if (totalBrood > capacity) {
+                int toCull = totalBrood - capacity;
+                int totalKilled = 0;
+                int killedEggs = summary.removeYoungest(GameConstants.CLASS_EGG, toCull);
+                toCull -= killedEggs;
+                totalKilled += killedEggs;
+                if (toCull > 0) {
+                    int killedLarvae = summary.removeYoungest(GameConstants.CLASS_LARVA, toCull);
+                    toCull -= killedLarvae;
+                    totalKilled += killedLarvae;
+                }
+                if (toCull > 0) {
+                    totalKilled += summary.removeYoungest(GameConstants.CLASS_PUPA, toCull);
+                }
+                if (totalKilled > 0) {
+                    colony.recordSummarizedDeaths(totalKilled, DeathCause.LACK_OF_CARE, false, false, false);
+                }
+            }
+            return;
+        }
 
         int totalBrood = colony.getEggs().size() + colony.getLarvae().size() + colony.getPupae().size();
 
@@ -255,11 +309,19 @@ public final class ColonyJobRules {
     }
 
     public static void applyDailyEating(Colony colony) {
+        applyDailyEating(colony, null);
+    }
+
+    public static void applyDailyEating(Colony colony, Temperature currentTemp) {
         ColonyStatsService stats = colony.getStatsService();
         ColonyResourceService resources = colony.getResourceService();
+        boolean cryobiosis = ColonyStatsService.isInCryobiosis(colony, currentTemp);
 
-        int totalConsumption = stats.getTotalConsumption(colony);
+        int totalConsumption = colony.getTotalConsumption();
         totalConsumption += colony.getParasiteAnts();
+        if (cryobiosis) {
+            totalConsumption = (int) Math.floor(totalConsumption * GameNumbers.ASSIMILATED_COLDRESIST_CRYOBIOSIS_CONSUMPTION_MULT);
+        }
 
         double foodDeficit = totalConsumption;
         if (colony.canEatFungi()) {
@@ -272,17 +334,21 @@ public final class ColonyJobRules {
             double consumedMeat = resources.consumeResource(colony, GameConstants.RESOURCE_MEAT, meatNeeded);
             foodDeficit = Math.max(0.0, foodDeficit - (consumedMeat * meatEff));
         }
+        foodDeficit = ColonyPopulationService.consumeAntBread(colony, resources, foodDeficit);
 
         if (foodDeficit > 0) {
             double consumedSyrup = resources.consumeResource(colony, GameConstants.RESOURCE_SYRUP, foodDeficit);
             foodDeficit -= consumedSyrup;
 
-            if (foodDeficit > 0) {
+            if (foodDeficit > 0 && !cryobiosis) {
                 applyStarvation(colony, (int) foodDeficit, DeathCause.STARVATION);
             }
         }
 
         int waterDemand = stats.getWaterConsumption(colony);
+        if (cryobiosis) {
+            waterDemand = (int) Math.floor(waterDemand * GameNumbers.ASSIMILATED_COLDRESIST_CRYOBIOSIS_CONSUMPTION_MULT);
+        }
         double consumedWater = resources.consumeResource(colony, GameConstants.RESOURCE_WATER, waterDemand);
         double waterDeficit = waterDemand - consumedWater;
 
@@ -290,7 +356,7 @@ public final class ColonyJobRules {
             double consumedSyrup = resources.consumeResource(colony, GameConstants.RESOURCE_SYRUP, waterDeficit);
             waterDeficit -= consumedSyrup;
 
-            if (waterDeficit > 0) {
+            if (waterDeficit > 0 && !cryobiosis) {
                 applyStarvation(colony, (int) (waterDeficit / 2), DeathCause.DEHYDRATION);
             }
         }
@@ -301,19 +367,35 @@ public final class ColonyJobRules {
             return;
         }
 
-        List<Ant> deadAnts = colony.getDeadAnts();
         int graverCount = liteRoleCount(colony, GameConstants.ROLE_GRAVER);
         int potentialCompost = (int) colony.getStatsService().getGravingRate(colony) * graverCount;
 
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int deadCount = summary.getDeadCount();
+            if (potentialCompost == 0 || deadCount <= 0) {
+                return;
+            }
+            int actualToCompost = summary.removeDead(Math.min(potentialCompost, deadCount));
+            if (actualToCompost > 0) {
+                int foodGain = actualToCompost * 4;
+                if (!colony.canEatFungi() && colony.canEatMeat()) {
+                    colony.getResourceService().addResource(colony, GameConstants.RESOURCE_MEAT, foodGain);
+                } else {
+                    colony.getResourceService().addResource(colony, GameConstants.RESOURCE_FUNGI, foodGain);
+                }
+            }
+            return;
+        }
+
+        List<Ant> deadAnts = colony.getDeadAnts();
         if (potentialCompost == 0 || deadAnts.isEmpty()) {
             return;
         }
 
         int actualToCompost = Math.min(potentialCompost, deadAnts.size());
 
-        for (int i = 0; i < actualToCompost; i++) {
-            deadAnts.remove(deadAnts.size() - 1);
-        }
+        deadAnts.subList(deadAnts.size() - actualToCompost, deadAnts.size()).clear();
 
         int foodGain = actualToCompost * 4;
         if (!colony.canEatFungi() && colony.canEatMeat()) {
@@ -346,15 +428,16 @@ public final class ColonyJobRules {
             return;
         }
 
-        List<Ant> deadAnts = colony.getDeadAnts();
-        int removed = 0;
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            summary.removeDead(cleanCapacity);
+            return;
+        }
 
-        for (int i = deadAnts.size() - 1; i >= 0; i--) {
-            if (removed >= cleanCapacity) {
-                break;
-            }
-            deadAnts.remove(i);
-            removed++;
+        List<Ant> deadAnts = colony.getDeadAnts();
+        int toRemove = Math.min(cleanCapacity, deadAnts.size());
+        if (toRemove > 0) {
+            deadAnts.subList(deadAnts.size() - toRemove, deadAnts.size()).clear();
         }
     }
 
@@ -481,32 +564,140 @@ public final class ColonyJobRules {
             return;
         }
 
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            applySummarizedStarvation(colony, summary, deaths, cause);
+            return;
+        }
+
         List<Ant> candidates = new ArrayList<>();
         for (List<Ant> group : colony.getAntGroups().values()) {
             candidates.addAll(group);
         }
 
         List<Ant> victims = ColonyResourceDeathSelection.selectVictims(candidates, deaths, null);
-        for (Ant victim : victims) {
-            List<Ant> typeList = colony.getAntsByClass(victim.getAntClass());
-            if (typeList != null) {
-                typeList.remove(victim);
-            }
-            colony.recordAntDeath(victim, cause);
+        if (victims.isEmpty()) {
+            return;
         }
+        Map<AntClass, Set<Ant>> victimSetsByClass = new HashMap<>();
+        for (Ant victim : victims) {
+            AntClass type = victim.getAntClass();
+            victimSetsByClass
+                    .computeIfAbsent(type, ignored -> Collections.newSetFromMap(new IdentityHashMap<>()))
+                    .add(victim);
+        }
+        for (Map.Entry<AntClass, Set<Ant>> entry : victimSetsByClass.entrySet()) {
+            List<Ant> typeList = colony.getAntsByClass(entry.getKey());
+            if (typeList != null) {
+                typeList.removeIf(entry.getValue()::contains);
+            }
+        }
+        colony.recordAntDeathsBatch(victims, cause);
     }
 
     private static int cullBrood(Colony colony, List<Ant> broodList, int amount) {
-        int removed = 0;
-        for (int i = broodList.size() - 1; i >= 0; i--) {
-            if (removed >= amount) {
-                break;
-            }
-            Ant victim = broodList.remove(i);
-            colony.recordAntDeath(victim, DeathCause.LACK_OF_CARE);
-            removed++;
+        int toRemove = Math.min(amount, broodList.size());
+        if (toRemove <= 0) {
+            return 0;
         }
-        return removed;
+        int start = broodList.size() - toRemove;
+        List<Ant> removed = new ArrayList<>(toRemove);
+        for (int i = broodList.size() - 1; i >= start; i--) {
+            removed.add(broodList.get(i));
+        }
+        broodList.subList(start, broodList.size()).clear();
+        colony.recordAntDeathsBatch(removed, DeathCause.LACK_OF_CARE);
+        return removed.size();
+    }
+
+    private static void applySummarizedStarvation(
+            Colony colony, ColonyPopulationSummary summary, int deaths, String cause) {
+        AntClass[] nonQueenClasses = {
+            GameConstants.CLASS_EGG,
+            GameConstants.CLASS_LARVA,
+            GameConstants.CLASS_PUPA,
+            GameConstants.CLASS_WORKER,
+            GameConstants.CLASS_SOLDIER,
+            GameConstants.CLASS_MAJOR,
+            GameConstants.CLASS_DRONE,
+            GameConstants.CLASS_PRINCESS
+        };
+        int[] counts = new int[nonQueenClasses.length];
+        int nonQueenTotal = 0;
+        for (int i = 0; i < nonQueenClasses.length; i++) {
+            counts[i] = summary.getCount(nonQueenClasses[i]);
+            nonQueenTotal += counts[i];
+        }
+        int queenCount = summary.getCount(GameConstants.CLASS_QUEEN);
+        int maxKillable = nonQueenTotal + queenCount;
+        if (maxKillable <= 0) {
+            return;
+        }
+        int toKill = Math.min(deaths, maxKillable);
+        int fromNonQueens = Math.min(toKill, nonQueenTotal);
+        int totalKilled = 0;
+        boolean princessDied = false;
+        if (fromNonQueens > 0 && nonQueenTotal > 0) {
+            int[] killPerClass = new int[nonQueenClasses.length];
+            double[] frac = new double[nonQueenClasses.length];
+            int assigned = 0;
+            for (int i = 0; i < nonQueenClasses.length; i++) {
+                if (counts[i] <= 0) {
+                    continue;
+                }
+                double exact = fromNonQueens * (double) counts[i] / nonQueenTotal;
+                int floor = Math.min(counts[i], (int) exact);
+                killPerClass[i] = floor;
+                frac[i] = exact - floor;
+                assigned += floor;
+            }
+            int remainder = fromNonQueens - assigned;
+            while (remainder > 0) {
+                int best = -1;
+                double bestFrac = -1.0;
+                for (int i = 0; i < nonQueenClasses.length; i++) {
+                    if (killPerClass[i] < counts[i] && frac[i] > bestFrac) {
+                        bestFrac = frac[i];
+                        best = i;
+                    }
+                }
+                if (best < 0) {
+                    for (int i = 0; i < nonQueenClasses.length; i++) {
+                        if (killPerClass[i] < counts[i]) {
+                            best = i;
+                            break;
+                        }
+                    }
+                }
+                if (best < 0) {
+                    break;
+                }
+                killPerClass[best]++;
+                frac[best] = -1.0;
+                remainder--;
+            }
+            for (int i = 0; i < nonQueenClasses.length; i++) {
+                if (killPerClass[i] > 0) {
+                    int killed = summary.removeFromClass(nonQueenClasses[i], killPerClass[i]);
+                    totalKilled += killed;
+                    if (killed > 0 && nonQueenClasses[i] == GameConstants.CLASS_PRINCESS) {
+                        princessDied = true;
+                    }
+                }
+            }
+        }
+        int remaining = toKill - totalKilled;
+        boolean queenDied = false;
+        if (remaining > 0 && queenCount > 0) {
+            int killedQueens = summary.removeFromClass(GameConstants.CLASS_QUEEN, remaining);
+            if (killedQueens > 0) {
+                totalKilled += killedQueens;
+                queenDied = true;
+            }
+        }
+        if (totalKilled > 0) {
+            colony.recordSummarizedDeaths(totalKilled, cause, queenDied, princessDied, true);
+        }
     }
 
     private static double parasiticMiteWorkEfficiency(Colony colony) {

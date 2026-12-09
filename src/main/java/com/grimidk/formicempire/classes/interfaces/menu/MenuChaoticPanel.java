@@ -1,13 +1,24 @@
 package com.grimidk.formicempire.classes.interfaces.menu;
 
+import com.grimidk.formicempire.classes.constants.critter.Species;
+import com.grimidk.formicempire.classes.constants.critter.ant.AntModProfile;
 import com.grimidk.formicempire.classes.constants.world.Biome;
+import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.TimeOfDay;
+import com.grimidk.formicempire.classes.constants.world.Weather;
 import com.grimidk.formicempire.classes.entities.services.colony.ConvoyScene;
 import com.grimidk.formicempire.classes.entities.services.world.WarBattleScene;
-import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
-import com.grimidk.formicempire.classes.interfaces.game.rendering.RouteViewVisuals;
+import com.grimidk.formicempire.classes.entities.world.Hex;
+import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.diagnostics.SimulationDiagnostics;
 import com.grimidk.formicempire.classes.infrasctructure.diagnostics.SimulationDiagnostics.Counter;
 import com.grimidk.formicempire.classes.infrasctructure.diagnostics.SimulationDiagnostics.Scope;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
+import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
+import com.grimidk.formicempire.classes.interfaces.game.rendering.OverworldAtmosphereRenderer;
+import com.grimidk.formicempire.classes.interfaces.game.rendering.ProceduralAtmosphereSprites;
+import com.grimidk.formicempire.classes.interfaces.game.rendering.RouteViewVisuals;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiResourceLoader;
 
@@ -29,15 +40,22 @@ public class MenuChaoticPanel extends JPanel {
     private static final float AIR_SUPPORT_FLY_CYCLE_SEC = 14.0f;
     private static final float AIR_SUPPORT_FLY_PORTION = 0.36f;
     private static final float CONVOY_SCROLL_SPEED_PX = 120f;
-    private static final int MENU_DIM_ALPHA = 96;
+    private static final int MENU_DIM_ALPHA = 84;
+    private static final int MENU_DIM_DARK_ALPHA = 48;
     private static final Color MENU_DIM = new Color(0, 0, 0, MENU_DIM_ALPHA);
+    private static final Color MENU_DIM_DARK = new Color(0, 0, 0, MENU_DIM_DARK_ALPHA);
     private static final float FRAME_ANIM_HZ = 6f;
 
-    private final List<MenuChaoticWorld> worlds;
-    private final List<Integer> playOrder = new ArrayList<>();
+    private final Random liveRandom = new Random(System.nanoTime() ^ GameRandom.nextInt(Integer.MAX_VALUE));
+    private final List<MenuChaoticKind> kindBag = new ArrayList<>();
     private final Map<Integer, Image> biomeTileCache = new HashMap<>();
+    private final World atmosphereWorld = new World();
+    private final Hex atmosphereHex = new Hex();
+    private MenuChaoticWorld activeWorld;
     private Image antHillImage;
-    private int playOrderIndex;
+    private Image riverImage;
+    private Image basicYardImage;
+    private Image webYardImage;
     private int scenarioElapsedMs;
     private float animationSeconds;
     private Timer animationTimer;
@@ -49,18 +67,15 @@ public class MenuChaoticPanel extends JPanel {
     private int cachedBackgroundH;
     private int cachedBackgroundScenarioKey = -1;
     private Runnable framePaintListener;
+    private volatile boolean atmosphereWarmed;
+    private boolean prewarmStarted;
 
     public MenuChaoticPanel() {
         setOpaque(true);
         setBackground(AssetStyles.COLOR_ABSOLUTE_BLACK);
-        worlds = new ArrayList<>();
-        for (MenuChaoticDefinition definition : MenuChaoticCatalog.getScenarios()) {
-            worlds.add(MenuChaoticWorld.fromDefinition(definition));
-        }
-        reshufflePlayOrder(new Random(0xC4A0_7C1C));
-        prepareCurrentScenario(new Random(0xC04D_1211L));
         loadBiomeTiles();
-        loadAntHillImage();
+        loadSceneSprites();
+        advanceToNextRandomScenario();
     }
 
     public void setActive(boolean active) {
@@ -82,17 +97,150 @@ public class MenuChaoticPanel extends JPanel {
         }
     }
 
+    public void skipToNextScenario() {
+        scenarioElapsedMs = 0;
+        advanceToNextRandomScenario();
+        repaint();
+    }
+
     public void setFramePaintListener(Runnable framePaintListener) {
         this.framePaintListener = framePaintListener;
     }
 
-    private void reshufflePlayOrder(Random random) {
-        playOrder.clear();
-        for (int i = 0; i < worlds.size(); i++) {
-            playOrder.add(i);
+    public void prewarmInBackground() {
+        if (prewarmStarted) {
+            return;
         }
-        Collections.shuffle(playOrder, random);
-        playOrderIndex = 0;
+        prewarmStarted = true;
+        MenuChaoticDefinition initialDef = activeWorld != null ? activeWorld.getDefinition() : null;
+        Thread worker = new Thread(() -> {
+            prewarmDefinitionSprites(initialDef);
+            ProceduralAtmosphereSprites.prewarm();
+            atmosphereWarmed = true;
+            if (active) {
+                SwingUtilities.invokeLater(this::repaint);
+            }
+        }, "menu-showcase-prewarm");
+        worker.setDaemon(true);
+        worker.setPriority(Thread.MIN_PRIORITY);
+        worker.start();
+    }
+
+    private static void prewarmDefinitionSprites(MenuChaoticDefinition def) {
+        if (def == null) {
+            return;
+        }
+        for (MenuChaoticAntEntry entry : def.antTemplate()) {
+            if (entry == null || entry.type() == null || entry.species() == null) {
+                continue;
+            }
+            AntModProfile profile = AntModProfile.fromCode(entry.profileCode());
+            boolean winged = RouteViewVisuals.isWinged(entry.type());
+            int maxWing = winged ? 2 : 1;
+            for (int leg = 1; leg <= GameNumbers.ANT_LEG_FRAME_COUNT; leg++) {
+                for (int jaw = 1; jaw <= 2; jaw++) {
+                    for (int wing = 1; wing <= maxWing; wing++) {
+                        for (int antenna = 1; antenna <= 2; antenna++) {
+                            GameConstants.getAntSprite(
+                                    entry.type(), entry.species(), profile, leg, jaw, wing, antenna, false);
+                        }
+                    }
+                }
+            }
+            if (winged) {
+                for (int jaw = 1; jaw <= 2; jaw++) {
+                    for (int wing = 1; wing <= 2; wing++) {
+                        for (int antenna = 1; antenna <= 2; antenna++) {
+                            GameConstants.getAntSprite(
+                                    entry.type(), entry.species(), profile,
+                                    GameNumbers.ANT_LEG_FRAME_FLYING, jaw, wing, antenna, false);
+                        }
+                    }
+                }
+            }
+        }
+        for (MenuChaoticCritterEntry critter : def.critterTemplate()) {
+            if (critter != null && critter.species() != null) {
+                prewarmCritterSpecies(critter.species());
+            }
+        }
+        if (def.bossCritter() != null) {
+            prewarmCritterSpecies(def.bossCritter());
+        }
+    }
+
+    private static void prewarmCritterSpecies(Species species) {
+        int maxLegs = Math.max(1, species.getLegFrameCount());
+        int maxAntennas = Math.max(1, species.getAntennaFrameCount());
+        for (int leg = 1; leg <= maxLegs; leg++) {
+            for (int antenna = 1; antenna <= maxAntennas; antenna++) {
+                GameConstants.getCritterSprite(species, leg, antenna);
+            }
+        }
+    }
+
+    boolean isAtmosphereWarmedForTest() {
+        return atmosphereWarmed;
+    }
+
+    MenuChaoticWorld getActiveWorldForTest() {
+        return activeWorld;
+    }
+
+    void loadScenarioForDiagnostics(MenuChaoticDefinition definition) {
+        if (definition == null) {
+            return;
+        }
+        atmosphereWarmed = true;
+        activeWorld = MenuChaoticWorld.fromDefinition(definition);
+        scenarioElapsedMs = 0;
+        configureAtmosphereForWorld(activeWorld);
+        invalidateBackgroundCache();
+    }
+
+    private MenuChaoticKind nextKind() {
+        if (kindBag.isEmpty()) {
+            Collections.addAll(kindBag, MenuChaoticKind.values());
+            Collections.shuffle(kindBag, liveRandom);
+        }
+        return kindBag.remove(kindBag.size() - 1);
+    }
+
+    private void advanceToNextRandomScenario() {
+        MenuChaoticKind kind = nextKind();
+        MenuChaoticDefinition definition = MenuChaoticCatalog.generateRandomScenario(liveRandom, kind);
+        activeWorld = MenuChaoticWorld.fromDefinition(definition);
+        configureAtmosphereForWorld(activeWorld);
+        invalidateBackgroundCache();
+    }
+
+    private void configureAtmosphereForWorld(MenuChaoticWorld world) {
+        if (world == null) {
+            return;
+        }
+        boolean outdoor = isOutdoorAtmosphereEnabled(world);
+        atmosphereWorld.setDay(liveRandom.nextInt(10000));
+        atmosphereWorld.setTimeOfDay(outdoor ? world.getTimeOfDay() : GameConstants.TIME_DAY);
+        Weather weather = (outdoor && world.getWeather() != null) ? world.getWeather() : GameConstants.WEATHER_CLEAR;
+        atmosphereWorld.setWeather(weather);
+        atmosphereHex.setQ(liveRandom.nextInt(32));
+        atmosphereHex.setR(liveRandom.nextInt(32));
+        atmosphereHex.setBiome(world.getPrimaryBiome());
+        atmosphereHex.setLocalWeather(weather);
+        DisasterType disaster = world.getDisaster();
+        if (outdoor && disaster != null) {
+            atmosphereHex.recordDisaster(disaster);
+        } else if (!outdoor && disaster == GameConstants.DISASTER_EARTHQUAKE) {
+            atmosphereHex.recordDisaster(GameConstants.DISASTER_EARTHQUAKE);
+        } else {
+            atmosphereHex.clearDisaster();
+        }
+    }
+
+    private boolean isOutdoorAtmosphereEnabled(MenuChaoticWorld world) {
+        return world != null
+                && !(world.getKind() == MenuChaoticKind.CONVOY
+                        && world.getConvoyBackground() == ConvoyScene.BackgroundKind.TUNNEL);
     }
 
     private void startAnimation() {
@@ -118,18 +266,11 @@ public class MenuChaoticPanel extends JPanel {
         cachedBackgroundScenarioKey = -1;
     }
 
-    private int backgroundScenarioKey() {
-        if (playOrder.isEmpty() || playOrderIndex < 0 || playOrderIndex >= playOrder.size()) {
-            return -1;
-        }
-        return playOrder.get(playOrderIndex);
-    }
-
     private void ensureBackgroundCache(int fieldW, int fieldH, MenuChaoticWorld world) {
         if (world.getKind() == MenuChaoticKind.CONVOY) {
             return;
         }
-        int scenarioKey = backgroundScenarioKey();
+        int scenarioKey = world.getDefinition().id();
         if (cachedBackground != null && cachedBackgroundW == fieldW && cachedBackgroundH == fieldH
                 && cachedBackgroundScenarioKey == scenarioKey) {
             return;
@@ -139,15 +280,8 @@ public class MenuChaoticPanel extends JPanel {
         bg.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
         bg.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
         switch (world.getKind()) {
-            case OVERWORLD -> drawFullBiomeField(bg, 0, 0, fieldW, fieldH, world.getPrimaryBiome());
-            case COLONY -> drawFullBiomeField(bg, 0, 0, fieldW, fieldH, world.getPrimaryBiome());
-            case BATTLE -> {
-                int contactLineX = Math.round(fieldW * world.getContactLineRatio());
-                drawBattlefieldBiomes(bg, 0, 0, fieldW, fieldH, contactLineX,
-                        world.getPrimaryBiome(), world.getSecondaryBiome());
-            }
-            default -> {
-            }
+            case BATTLE -> paintBattleBackground(bg, fieldW, fieldH, world);
+            default -> drawFullBiomeField(bg, 0, 0, fieldW, fieldH, world.getPrimaryBiome());
         }
         bg.dispose();
         cachedBackgroundW = fieldW;
@@ -155,8 +289,24 @@ public class MenuChaoticPanel extends JPanel {
         cachedBackgroundScenarioKey = scenarioKey;
     }
 
-    private void blitBackground(Graphics2D g2d, int fieldW, int fieldH, MenuChaoticWorld world) {
+    private void paintBattleBackground(Graphics2D bg, int fieldW, int fieldH, MenuChaoticWorld world) {
+        MenuChaoticBattleVariant variant = world.getBattleVariant();
+        if (variant == MenuChaoticBattleVariant.HEX_SIEGE || world.getSecondaryBiome() == null) {
+            drawFullBiomeField(bg, 0, 0, fieldW, fieldH, world.getPrimaryBiome());
+            return;
+        }
+        int splitX = fieldW / 2;
+        drawBattlefieldBiomes(bg, 0, 0, fieldW, fieldH, splitX, world.getPrimaryBiome(), world.getSecondaryBiome());
+        if (variant == MenuChaoticBattleVariant.RIVER_CROSSING) {
+            drawCenterRiver(bg, 0, 0, fieldW, fieldH);
+        }
+    }
+
+    private void drawSceneBackground(Graphics2D g2d, int fieldW, int fieldH, MenuChaoticWorld world) {
         if (world.getKind() == MenuChaoticKind.CONVOY) {
+            boolean travelingRight = world.isConvoyTravelingRight();
+            int scrollOffset = computeConvoyScrollOffset(fieldW, world, travelingRight);
+            drawConvoyField(g2d, 0, 0, fieldW, fieldH, scrollOffset, world);
             return;
         }
         ensureBackgroundCache(fieldW, fieldH, world);
@@ -166,7 +316,7 @@ public class MenuChaoticPanel extends JPanel {
     }
 
     private void tick() {
-        if (!active || !isShowing() || worlds.isEmpty() || playOrder.isEmpty()) {
+        if (!active || !isShowing() || activeWorld == null) {
             return;
         }
         try (SimulationDiagnostics.TimedSection section = SimulationDiagnostics.start(Scope.MENU_CHAOTIC_TICK)) {
@@ -183,12 +333,7 @@ public class MenuChaoticPanel extends JPanel {
             scenarioElapsedMs += Math.max(1, Math.round(delta * 1000f));
             if (scenarioElapsedMs >= MenuChaoticCatalog.SCENARIO_DURATION_MS) {
                 scenarioElapsedMs = 0;
-                playOrderIndex++;
-                if (playOrderIndex >= playOrder.size()) {
-                    playOrderIndex = 0;
-                    reshufflePlayOrder(new Random(System.nanoTime()));
-                }
-                prepareCurrentScenario(new Random(System.nanoTime()));
+                advanceToNextRandomScenario();
             }
             advanceSimulation(delta);
             repaint();
@@ -199,7 +344,7 @@ public class MenuChaoticPanel extends JPanel {
     }
 
     void advanceSimulationForDiagnostics(float deltaSeconds, int fieldW, int fieldH) {
-        if (!active || worlds.isEmpty() || playOrder.isEmpty()) {
+        if (!active || activeWorld == null) {
             return;
         }
         animationSeconds += deltaSeconds;
@@ -212,23 +357,8 @@ public class MenuChaoticPanel extends JPanel {
 
     private void advanceSimulation(float deltaSeconds, int fieldW, int fieldH) {
         try (SimulationDiagnostics.TimedSection section = SimulationDiagnostics.start(Scope.MENU_CHAOTIC_UPDATE)) {
-            currentWorld().update(deltaSeconds, fieldW, fieldH);
+            activeWorld.update(deltaSeconds, fieldW, fieldH);
         }
-    }
-
-    private void prepareCurrentScenario(Random random) {
-        if (playOrder.isEmpty() || playOrderIndex < 0 || playOrderIndex >= playOrder.size()) {
-            return;
-        }
-        invalidateBackgroundCache();
-        MenuChaoticWorld world = currentWorld();
-        if (world.getKind() == MenuChaoticKind.CONVOY) {
-            world.randomizeConvoyTravelDirection(random);
-        }
-    }
-
-    private MenuChaoticWorld currentWorld() {
-        return worlds.get(playOrder.get(playOrderIndex));
     }
 
     @Override
@@ -241,32 +371,74 @@ public class MenuChaoticPanel extends JPanel {
     protected void paintComponent(Graphics g) {
         try (SimulationDiagnostics.TimedSection section = SimulationDiagnostics.start(Scope.MENU_CHAOTIC_PAINT)) {
             super.paintComponent(g);
-            if (!active || worlds.isEmpty() || playOrder.isEmpty()) {
+            if (!active || activeWorld == null) {
                 return;
             }
-            MenuChaoticWorld world = currentWorld();
+            MenuChaoticWorld world = activeWorld;
             SimulationDiagnostics.addCounter(Counter.MENU_CHAOTIC_ANTS_PAINTED, world.getAnts().size());
+
+            int fieldW = getWidth();
+            int fieldH = getHeight();
+            if (fieldW <= 0 || fieldH <= 0) {
+                return;
+            }
+
             Graphics2D g2d = (Graphics2D) g.create();
-        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-        g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
+            try {
+                g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+                g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
 
-        int fieldW = getWidth();
-        int fieldH = getHeight();
-        if (fieldW <= 0 || fieldH <= 0) {
-            g2d.dispose();
-            return;
-        }
+                boolean outdoor = isOutdoorAtmosphereEnabled(world);
+                boolean atmosphereReady = atmosphereWarmed;
+                boolean rumbleEnabled = atmosphereReady
+                        && (outdoor || world.getDisaster() == GameConstants.DISASTER_EARTHQUAKE);
+                Point rumble = rumbleEnabled
+                        ? OverworldAtmosphereRenderer.computeViewportRumbleOffset(atmosphereHex, false)
+                        : null;
+                int rx = rumble != null ? rumble.x : 0;
+                int ry = rumble != null ? rumble.y : 0;
 
-        switch (world.getKind()) {
-            case OVERWORLD -> paintOverworld(g2d, world, fieldW, fieldH);
-            case COLONY -> paintColony(g2d, world, fieldW, fieldH);
-            case BATTLE -> paintBattle(g2d, world, fieldW, fieldH);
-            case CONVOY -> paintConvoy(g2d, world, fieldW, fieldH);
-        }
+                if (rx != 0 || ry != 0) {
+                    drawSceneBackground(g2d, fieldW, fieldH, world);
+                    g2d.translate(rx, ry);
+                }
 
-        g2d.setColor(MENU_DIM);
-        g2d.fillRect(0, 0, fieldW, fieldH);
-        g2d.dispose();
+                try {
+                    drawSceneBackground(g2d, fieldW, fieldH, world);
+                    if (outdoor && atmosphereReady) {
+                        OverworldAtmosphereRenderer.renderGroundLayer(
+                                g2d, fieldW, fieldH, fieldW / 2, fieldH / 2, atmosphereWorld, atmosphereHex, false);
+                    }
+
+                    switch (world.getKind()) {
+                        case OVERWORLD -> paintOverworld(g2d, world, fieldW, fieldH);
+                        case COLONY -> paintColony(g2d, world, fieldW, fieldH);
+                        case BATTLE -> paintBattle(g2d, world, fieldW, fieldH);
+                        case HUNT -> paintHunt(g2d, world, fieldW, fieldH);
+                        case INVASION -> paintInvasion(g2d, world, fieldW, fieldH);
+                        case CONVOY -> paintConvoy(g2d, world, fieldW, fieldH);
+                        case NUPTIAL_FLIGHT -> paintNuptialFlight(g2d, world, fieldW, fieldH);
+                    }
+
+                    if (outdoor && atmosphereReady) {
+                        OverworldAtmosphereRenderer.renderOverlayLayer(
+                                g2d, fieldW, fieldH, fieldW / 2, fieldH / 2, atmosphereWorld, atmosphereHex, true, true, false);
+                    }
+                } finally {
+                    if (rx != 0 || ry != 0) {
+                        g2d.translate(-rx, -ry);
+                    }
+                }
+
+                TimeOfDay tod = world.getTimeOfDay();
+                boolean darkFrame = outdoor && (tod == GameConstants.TIME_NIGHT
+                        || tod == GameConstants.TIME_SOLAR_ECLIPSE
+                        || tod == GameConstants.TIME_LUNAR_ECLIPSE);
+                g2d.setColor(darkFrame ? MENU_DIM_DARK : MENU_DIM);
+                g2d.fillRect(0, 0, fieldW, fieldH);
+            } finally {
+                g2d.dispose();
+            }
         }
     }
 
@@ -275,62 +447,248 @@ public class MenuChaoticPanel extends JPanel {
     }
 
     private void paintOverworld(Graphics2D g2d, MenuChaoticWorld world, int fieldW, int fieldH) {
-        blitBackground(g2d, fieldW, fieldH, world);
         for (MenuChaoticWorld.ShowcaseCritter critter : world.getCritters()) {
             drawCritter(g2d, critter, fieldW, fieldH);
         }
         for (MenuChaoticWorld.ShowcaseAnt ant : world.getAnts()) {
-            drawWanderingAnt(g2d, ant, fieldW, fieldH);
+            drawWanderingAnt(g2d, ant, fieldW, fieldH, false);
         }
     }
 
     private void paintColony(Graphics2D g2d, MenuChaoticWorld world, int fieldW, int fieldH) {
-        blitBackground(g2d, fieldW, fieldH, world);
         int entranceX = Math.round(MenuChaoticWorld.colonyEntranceXNorm() * fieldW);
         int entranceY = Math.round(MenuChaoticWorld.colonyEntranceYNorm() * fieldH);
-        if (antHillImage != null) {
-            int hillW = antHillImage.getWidth(this);
-            int hillH = antHillImage.getHeight(this);
-            if (hillW > 0 && hillH > 0) {
-                g2d.drawImage(antHillImage, entranceX - hillW / 2, entranceY - hillH / 2, this);
-            }
+        if (world.isShowYard()) {
+            drawColonyYard(g2d, world, entranceX, entranceY);
         }
+        drawAntHill(g2d, entranceX, entranceY);
+        drawColonyResources(g2d, world, fieldW, fieldH);
         for (MenuChaoticWorld.ShowcaseCritter critter : world.getCritters()) {
             drawCritter(g2d, critter, fieldW, fieldH);
         }
         for (MenuChaoticWorld.ShowcaseAnt ant : world.getAnts()) {
-            drawWanderingAnt(g2d, ant, fieldW, fieldH);
+            drawWanderingAnt(g2d, ant, fieldW, fieldH, false);
         }
     }
 
     private void paintBattle(Graphics2D g2d, MenuChaoticWorld world, int fieldW, int fieldH) {
-        blitBackground(g2d, fieldW, fieldH, world);
+        if (world.getBattleVariant() == MenuChaoticBattleVariant.HEX_SIEGE) {
+            drawAntHill(g2d, Math.round(fieldW * 0.84f), fieldH / 2);
+        }
         int contactLineX = Math.round(fieldW * world.getContactLineRatio());
+        int riverBankGap = world.getBattleVariant() == MenuChaoticBattleVariant.RIVER_CROSSING
+                ? Math.max(0, tileWidth(riverImage) / 2)
+                : 0;
         Rectangle field = new Rectangle(0, 0, fieldW, fieldH);
-        drawBattleColumn(g2d, world.getAnts(), field, contactLineX, true);
-        drawBattleColumn(g2d, world.getAnts(), field, contactLineX, false);
+        drawBattleColumn(g2d, world.getAnts(), field, contactLineX, riverBankGap, true);
+        drawBattleColumn(g2d, world.getAnts(), field, contactLineX, riverBankGap, false);
+    }
+
+    private void paintHunt(Graphics2D g2d, MenuChaoticWorld world, int fieldW, int fieldH) {
+        int centerX = fieldW / 2;
+        int centerY = fieldH / 2;
+        drawRingHunters(g2d, world, centerX, centerY, fieldW, fieldH, false);
+        drawBossCritter(g2d, world.getBossCritter(), centerX, centerY, world.getBossFacingDegrees());
+        drawRingHunters(g2d, world, centerX, centerY, fieldW, fieldH, true);
+    }
+
+    private void paintInvasion(Graphics2D g2d, MenuChaoticWorld world, int fieldW, int fieldH) {
+        int hillX = Math.round(MenuChaoticWorld.invasionEntranceXNorm() * fieldW);
+        int hillY = Math.round(MenuChaoticWorld.invasionEntranceYNorm() * fieldH);
+        drawAntHill(g2d, hillX, hillY);
+        drawColonyResources(g2d, world, fieldW, fieldH);
+        for (MenuChaoticWorld.ShowcaseCritter critter : world.getCritters()) {
+            drawCritter(g2d, critter, fieldW, fieldH);
+        }
+        int bossX = Math.round(fieldW * 0.58f);
+        int bossY = Math.round(fieldH * 0.52f);
+        drawRingHunters(g2d, world, bossX, bossY, fieldW, fieldH, false);
+        drawBossCritter(g2d, world.getBossCritter(), bossX, bossY, world.getBossFacingDegrees());
+        drawRingHunters(g2d, world, bossX, bossY, fieldW, fieldH, true);
     }
 
     private void paintConvoy(Graphics2D g2d, MenuChaoticWorld world, int fieldW, int fieldH) {
         boolean travelingRight = world.isConvoyTravelingRight();
         float scrollPixels = animationSeconds * CONVOY_SCROLL_SPEED_PX;
-        int scrollOffset = computeConvoyScrollOffset(fieldW, world, travelingRight);
-        drawConvoyField(g2d, 0, 0, fieldW, fieldH, scrollOffset, world);
         RouteViewVisuals.paintConvoyResources(g2d, world.getConvoyResources(), 0, 0, fieldW, fieldH, scrollPixels,
                 travelingRight, this);
         Rectangle field = new Rectangle(0, 0, fieldW, fieldH);
         drawConvoyFormation(g2d, world.getAnts(), field, travelingRight, world.getConvoyBackground());
     }
 
-    private void drawWanderingAnt(Graphics2D g2d, MenuChaoticWorld.ShowcaseAnt ant, int fieldW, int fieldH) {
+    private void paintNuptialFlight(Graphics2D g2d, MenuChaoticWorld world, int fieldW, int fieldH) {
+        drawAntHill(g2d, fieldW / 2, fieldH / 2);
+        for (MenuChaoticWorld.ShowcaseCritter critter : world.getCritters()) {
+            drawCritter(g2d, critter, fieldW, fieldH);
+        }
+        for (MenuChaoticWorld.ShowcaseAnt ant : world.getAnts()) {
+            boolean flyer = RouteViewVisuals.isWinged(ant.type);
+            if (!flyer) {
+                drawWanderingAnt(g2d, ant, fieldW, fieldH, false);
+            }
+        }
+        for (MenuChaoticWorld.ShowcaseAnt ant : world.getAnts()) {
+            if (RouteViewVisuals.isWinged(ant.type)) {
+                drawWanderingAnt(g2d, ant, fieldW, fieldH, true);
+            }
+        }
+    }
+
+    private void drawAntHill(Graphics2D g2d, int cx, int cy) {
+        if (antHillImage == null) {
+            return;
+        }
+        int hillW = antHillImage.getWidth(this);
+        int hillH = antHillImage.getHeight(this);
+        if (hillW > 0 && hillH > 0) {
+            g2d.drawImage(antHillImage, cx - hillW / 2, cy - hillH / 2, this);
+        }
+    }
+
+    private void drawColonyYard(Graphics2D g2d, MenuChaoticWorld world, int entranceX, int entranceY) {
+        boolean useWeb = world.getPrimaryBiome() == GameConstants.BIOME_JUNGLE
+                || world.getPrimaryBiome() == GameConstants.BIOME_SWAMP
+                || world.getPrimaryBiome() == GameConstants.BIOME_MANGROVE
+                || world.getPrimaryBiome() == GameConstants.BIOME_WETLANDS;
+        Image yard = (useWeb && webYardImage != null) ? webYardImage : basicYardImage;
+        if (yard == null) {
+            return;
+        }
+        int w = yard.getWidth(this);
+        int h = yard.getHeight(this);
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        int drawW = Math.min(128, Math.max(64, w / 2));
+        int drawH = Math.min(128, Math.max(64, h / 2));
+        g2d.drawImage(yard, entranceX + 64, entranceY - drawH - 28, drawW, drawH, this);
+    }
+
+    private void drawColonyResources(Graphics2D g2d, MenuChaoticWorld world, int fieldW, int fieldH) {
+        for (MenuChaoticWorld.ShowcaseResource res : world.getColonyResources()) {
+            if (res.type() == null) {
+                continue;
+            }
+            ImageIcon icon = res.type().getIconForSourceQuantity(res.quantity());
+            if (icon == null || icon.getImage() == null) {
+                continue;
+            }
+            int cx = Math.round(res.xNorm() * fieldW);
+            int cy = Math.round(res.yNorm() * fieldH);
+            int size = res.sizePx();
+            AffineTransform old = g2d.getTransform();
+            g2d.translate(cx, cy);
+            g2d.rotate(Math.toRadians(res.rotationDeg()));
+            g2d.drawImage(icon.getImage(), -size / 2, -size / 2, size, size, this);
+            g2d.setTransform(old);
+        }
+    }
+
+    private void drawRingHunters(
+            Graphics2D g2d,
+            MenuChaoticWorld world,
+            int centerX,
+            int centerY,
+            int fieldW,
+            int fieldH,
+            boolean airLayer) {
+        int minDim = Math.max(160, Math.min(fieldW, fieldH));
+        float anim = quantizedAnimSeconds();
+        float infStart = Math.max(54f, Math.min(minDim * 0.14f, 84f));
+        float infMax = Math.max(infStart + 44f, minDim * 0.31f);
+        float artStart = infMax + 26f;
+        float artMax = Math.max(artStart + 24f, minDim * 0.45f);
+        float airRadius = Math.max(infStart + 36f, Math.min(minDim * 0.38f, artMax));
+
+        for (MenuChaoticWorld.ShowcaseAnt ant : world.getAnts()) {
+            boolean isAir = ant.battleLine == GameConstants.BATTLE_LINE_AIR_SUPPORT;
+            if (isAir != airLayer) {
+                continue;
+            }
+            boolean winged = RouteViewVisuals.isWinged(ant.type);
+            if (isAir) {
+                int airTotal = Math.max(1, ant.lineTotal);
+                double basePhase = (2.0 * Math.PI * ant.lineSlot) / airTotal;
+                double omega = ((ant.lineSlot & 1) == 0 ? 1.0 : -1.0) * (1.10 + (ant.lineSlot % 5) * 0.14);
+                double t = basePhase + animationSeconds * omega;
+                float rx = airRadius * (0.76f + 0.18f * (ant.lineSlot % 3));
+                float ry = rx * 0.58f;
+                double tilt = basePhase * 0.5;
+                double cosTilt = Math.cos(tilt);
+                double sinTilt = Math.sin(tilt);
+                double lx = Math.cos(t) * rx;
+                double ly = Math.sin(t) * ry;
+                double wx = lx * cosTilt - ly * sinTilt;
+                double wy = lx * sinTilt + ly * cosTilt;
+                double lvx = -Math.sin(t) * rx * omega;
+                double lvy = Math.cos(t) * ry * omega;
+                double vx = lvx * cosTilt - lvy * sinTilt;
+                double vy = lvx * sinTilt + lvy * cosTilt;
+
+                int drawX = centerX + (int) Math.round(wx);
+                int drawY = centerY + (int) Math.round(wy);
+                int legFrame = RouteViewVisuals.resolveLegFrame(ant.type, winged, !winged, ant.wobblePhase, anim, ant.motionRate);
+                int jawFrame = RouteViewVisuals.resolveJawFrame(ant.type, false, ant.wobblePhase, anim, ant.motionRate);
+                int wingFrame = RouteViewVisuals.resolveWingFrame(ant.type, winged, ant.wobblePhase, anim, ant.motionRate);
+                int antennaFrame = RouteViewVisuals.resolveAntennaFrame(ant.type, ant.wobblePhase, anim, ant.motionRate);
+                float angle = RouteViewVisuals.movementFacingDegrees((float) vx, (float) vy);
+                drawCachedAnt(g2d, ant, legFrame, jawFrame, wingFrame, antennaFrame, drawX, drawY, angle);
+            } else {
+                boolean art = ant.battleLine == GameConstants.BATTLE_LINE_ARTILLERY;
+                float r0 = art ? artStart : infStart;
+                float rMax = art ? artMax : infMax;
+                int ringSlots = 16;
+                int ringIndex = ant.lineSlot / ringSlots;
+                int slotInRing = ant.lineSlot % ringSlots;
+                int totalRings = Math.max(1, (ant.lineTotal + ringSlots - 1) / ringSlots);
+                float ringStep = (rMax - r0) / Math.max(1, totalRings);
+                float baseR = r0 + ringIndex * ringStep + ant.laneJitter * 12f;
+                double baseAngle = ringIndex * 0.61803399 * Math.PI * 2.0 + (2.0 * Math.PI * slotInRing) / ringSlots;
+                float wobble = (float) Math.sin(animationSeconds * 5.0 * ant.motionRate + ant.wobblePhase) * (art ? 1.2f : 2.4f);
+                float r = baseR + wobble;
+                int drawX = centerX + Math.round((float) Math.cos(baseAngle) * r);
+                int drawY = centerY + Math.round((float) Math.sin(baseAngle) * r);
+                float faceDegrees = (float) Math.toDegrees(Math.atan2(centerY - drawY, centerX - drawX)) + 90f;
+                int legFrame = RouteViewVisuals.resolveLegFrame(ant.type, false, true, ant.wobblePhase, anim, ant.motionRate);
+                int jawFrame = RouteViewVisuals.resolveJawFrame(ant.type, false, ant.wobblePhase, anim, ant.motionRate);
+                int antennaFrame = RouteViewVisuals.resolveAntennaFrame(ant.type, ant.wobblePhase, anim, ant.motionRate);
+                drawCachedAnt(g2d, ant, legFrame, jawFrame, 1, antennaFrame, drawX, drawY, faceDegrees);
+            }
+        }
+    }
+
+    private void drawBossCritter(Graphics2D g2d, Species species, int centerX, int centerY, float facingDegrees) {
+        if (species == null) {
+            return;
+        }
+        float anim = quantizedAnimSeconds();
+        int legFrame = RouteViewVisuals.resolveCritterLegFrame(species, true, anim, anim, 1f);
+        int antennaFrame = RouteViewVisuals.resolveCritterAntennaFrame(species, anim, anim, 1f);
+        ImageIcon icon = GameConstants.getCritterSprite(species, legFrame, antennaFrame);
+        if (icon == null || icon.getImage() == null) {
+            return;
+        }
+        int iw = icon.getIconWidth();
+        int ih = icon.getIconHeight();
+        int drawW = iw <= 24 ? 64 : Math.max(56, Math.min(84, iw));
+        int drawH = ih <= 24 ? 64 : Math.max(56, Math.min(84, ih));
+        AffineTransform old = g2d.getTransform();
+        g2d.translate(centerX, centerY);
+        g2d.rotate(Math.toRadians(facingDegrees));
+        g2d.drawImage(icon.getImage(), -drawW / 2, -drawH / 2, drawW, drawH, this);
+        g2d.setTransform(old);
+    }
+
+    private void drawWanderingAnt(Graphics2D g2d, MenuChaoticWorld.ShowcaseAnt ant, int fieldW, int fieldH, boolean flying) {
         float anim = quantizedAnimSeconds();
         boolean moving = Math.abs(ant.vx) > 0.001f || Math.abs(ant.vy) > 0.001f;
-        int legFrame = RouteViewVisuals.resolveLegFrame(ant.type, false, moving, ant.wobblePhase, anim, ant.motionRate);
+        boolean winged = RouteViewVisuals.isWinged(ant.type);
+        boolean isFlying = flying && winged;
+        int legFrame = RouteViewVisuals.resolveLegFrame(ant.type, isFlying, moving && !isFlying, ant.wobblePhase, anim, ant.motionRate);
         int jawFrame = RouteViewVisuals.jawFrameForCarry(
                 RouteViewVisuals.resolveJawFrame(ant.type, false, ant.wobblePhase, anim, ant.motionRate),
                 showingCarry(ant));
-        int wingFrame = RouteViewVisuals.resolveWingFrame(ant.type, RouteViewVisuals.isWinged(ant.type),
-                ant.wobblePhase, anim, ant.motionRate);
+        int wingFrame = RouteViewVisuals.resolveWingFrame(ant.type, winged, ant.wobblePhase, anim, ant.motionRate);
         int antennaFrame = RouteViewVisuals.resolveAntennaFrame(ant.type, ant.wobblePhase, anim, ant.motionRate);
         float angle = RouteViewVisuals.movementFacingDegrees(ant.vx, ant.vy);
         drawCachedAnt(g2d, ant, legFrame, jawFrame, wingFrame, antennaFrame, Math.round(ant.xNorm * fieldW),
@@ -368,7 +726,7 @@ public class MenuChaoticPanel extends JPanel {
     }
 
     private void drawBattleColumn(Graphics2D g2d, List<MenuChaoticWorld.ShowcaseAnt> ants, Rectangle field,
-            int contactLineX, boolean attackerSide) {
+            int contactLineX, int riverBankGap, boolean attackerSide) {
         int edgePad = 4;
         int fieldRight = field.x + field.width;
         float anim = quantizedAnimSeconds();
@@ -414,10 +772,10 @@ public class MenuChaoticPanel extends JPanel {
                 }
                 int jitter = Math.round((ant.laneJitter - 0.5f) * 2f * LINE_JITTER_PX);
                 if (attackerSide) {
-                    drawX = contactLineX - w - edgePad - lineOffset + jitter;
+                    drawX = contactLineX - riverBankGap - w - edgePad - lineOffset + jitter;
                     drawX = Math.max(field.x + edgePad, drawX);
                 } else {
-                    drawX = contactLineX + edgePad + lineOffset + jitter;
+                    drawX = contactLineX + riverBankGap + edgePad + lineOffset + jitter;
                     drawX = Math.min(fieldRight - w - edgePad, drawX);
                 }
             }
@@ -453,7 +811,7 @@ public class MenuChaoticPanel extends JPanel {
         for (MenuChaoticWorld.ShowcaseAnt ant : ants) {
             boolean winged = RouteViewVisuals.isWinged(ant.type);
             boolean flying = skyConvoy && winged;
-            int legFrame = RouteViewVisuals.resolveLegFrame(ant.type, flying, true, ant.wobblePhase, anim, ant.motionRate);
+            int legFrame = RouteViewVisuals.resolveLegFrame(ant.type, flying, !flying, ant.wobblePhase, anim, ant.motionRate);
             int jawFrame = RouteViewVisuals.jawFrameForCarry(
                     RouteViewVisuals.resolveJawFrame(ant.type, false, ant.wobblePhase, anim, ant.motionRate),
                     showingCarry(ant));
@@ -497,7 +855,7 @@ public class MenuChaoticPanel extends JPanel {
         };
     }
 
-    private static Image iconImage(javax.swing.ImageIcon icon) {
+    private static Image iconImage(ImageIcon icon) {
         return icon != null ? icon.getImage() : null;
     }
 
@@ -523,6 +881,21 @@ public class MenuChaoticPanel extends JPanel {
             tileRegion(g2d, rightTile, fieldX, fieldY, fieldW, fieldH, tileW, tileH);
         }
         g2d.setClip(oldClip);
+    }
+
+    private void drawCenterRiver(Graphics2D g2d, int fieldX, int fieldY, int fieldW, int fieldH) {
+        if (riverImage == null) {
+            return;
+        }
+        int riverW = tileWidth(riverImage);
+        int riverH = tileHeight(riverImage);
+        if (riverW <= 0 || riverH <= 0) {
+            return;
+        }
+        int riverX = fieldX + (fieldW - riverW) / 2;
+        for (int y = fieldY; y < fieldY + fieldH; y += riverH) {
+            g2d.drawImage(riverImage, riverX, y, riverW, riverH, this);
+        }
     }
 
     private void tileRegion(Graphics2D g2d, Image tile, int originX, int originY, int regionW, int regionH) {
@@ -639,11 +1012,19 @@ public class MenuChaoticPanel extends JPanel {
         return h > 0 ? h : 64;
     }
 
-    private void loadAntHillImage() {
-        antHillImage = UiResourceLoader.loadImage(MenuChaoticPanel.class, "/sprites/buildings/AntHill.png");
-        if (antHillImage == null) {
-            antHillImage = UiResourceLoader.loadImage(MenuChaoticPanel.class, "sprites/buildings/AntHill.png");
+    private void loadSceneSprites() {
+        antHillImage = loadSprite("/sprites/buildings/AntHill.png", "sprites/buildings/AntHill.png");
+        riverImage = loadSprite("/sprites/buildings/River.png", "sprites/buildings/River.png");
+        basicYardImage = loadSprite("/sprites/buildings/BasicYard.png", "sprites/buildings/BasicYard.png");
+        webYardImage = loadSprite("/sprites/buildings/WebYard.png", "sprites/buildings/WebYard.png");
+    }
+
+    private Image loadSprite(String primaryPath, String fallbackPath) {
+        Image img = UiResourceLoader.loadImage(MenuChaoticPanel.class, primaryPath);
+        if (img == null) {
+            img = UiResourceLoader.loadImage(MenuChaoticPanel.class, fallbackPath);
         }
+        return img;
     }
 
     private void loadBiomeTiles() {

@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,6 +25,7 @@ import com.grimidk.formicempire.classes.entities.invasion.InvasionAlert;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyHuntService;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyInvasionService;
 import com.grimidk.formicempire.classes.entities.world.Bridge;
+import com.grimidk.formicempire.classes.entities.world.GeographicFeature;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.world.ResourceSource;
 import com.grimidk.formicempire.classes.entities.dynasty.Trade;
@@ -43,10 +45,20 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.ResearchTreeGraph;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -55,18 +67,34 @@ import java.io.BufferedReader;
 import java.io.BufferedWriter;
 
 public class SaveManager {
+    public static final int MAX_SAVE_SLOTS = 10;
+    private static final String GLOSSARY_SEEN_TUTORIALS_KEY = "seenTutorials";
+
     private static final ExecutorService SHARED_EXECUTOR =
-            Executors.newSingleThreadExecutor(r -> new Thread(r, "save-worker"));
+            Executors.newSingleThreadExecutor(r -> {
+                Thread thread = new Thread(r, "save-worker");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     public static void shutdownSharedExecutor() {
         SHARED_EXECUTOR.shutdown();
     }
 
+    public static void shutdownSharedExecutorNow() {
+        SHARED_EXECUTOR.shutdownNow();
+    }
+
     private final File savesDir;
+    private final AtomicBoolean autosaveInFlight = new AtomicBoolean(false);
 
     public SaveManager() {
         this.savesDir = GamePaths.resolveSavesDirectory();
         System.out.println("[SaveManager] Saves directory: " + savesDir.getAbsolutePath());
+    }
+
+    public SaveManager(File savesDir) {
+        this.savesDir = savesDir;
     }
 
     public File getSlotFile(int slotId, String type) {
@@ -86,6 +114,14 @@ public class SaveManager {
 
     private File getSettingsFile() {
         return new File(savesDir, "settings.json");
+    }
+
+    private File getGlossaryFile() {
+        return new File(savesDir, "glossary.json");
+    }
+
+    private File getGlobalStatsFile() {
+        return new File(savesDir, "global_stats.json");
     }
 
     public static String getAppVersion() {
@@ -120,9 +156,47 @@ public class SaveManager {
         try {
             slotId = w.getSaveSlotId();
         } catch (Exception ignore) {
-            slotId = 0; 
+            slotId = 0;
         }
-        saveWorldToSlot(w, slotId);
+        if (slotId == 0) {
+            System.out.println("[SaveManager] Skipping autosave for new game (Slot ID 0).");
+            return;
+        }
+        if (!autosaveInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        final int targetSlot = slotId;
+        final Engine flushEngine = e != null ? e : w.getEngine();
+        final Savefile save = new Savefile(targetSlot, LanguageStrings.get(LanguageStrings.SAVE_AUTOSAVE_NAME));
+        try {
+            populateSavefileFromGame(save, w, flushEngine);
+        } catch (RuntimeException ex) {
+            autosaveInFlight.set(false);
+            throw ex;
+        }
+        try {
+            SHARED_EXECUTOR.submit(() -> {
+                try {
+                    if (applyManualMetadataAndShouldSkip(save, targetSlot)) {
+                        return;
+                    }
+                    File autosaveFile = getSlotFile(targetSlot, "autosave");
+                    writeSaveToFile(save, autosaveFile);
+                    if (flushEngine != null) {
+                        flushEngine.flushGlossaryDiscoveries();
+                        flushEngine.flushGlobalStats();
+                    }
+                    System.out.println("[SaveManager] Autosaved world to " + autosaveFile.getAbsolutePath());
+                } catch (Exception ex) {
+                    ex.printStackTrace();
+                } finally {
+                    autosaveInFlight.set(false);
+                }
+            });
+        } catch (RuntimeException ex) {
+            autosaveInFlight.set(false);
+            throw ex;
+        }
     }
 
     public void saveUserSlot(Savefile save) throws IOException {
@@ -208,6 +282,32 @@ public class SaveManager {
         return false;
     }
 
+    private boolean applyManualMetadataAndShouldSkip(Savefile save, int slotId) {
+        if (save == null || slotId <= 0) {
+            return false;
+        }
+        File manualFile = getSlotFile(slotId, "manual");
+        if (!manualFile.exists() || manualFile.length() == 0) {
+            return false;
+        }
+        try {
+            Savefile existing = loadMetadataOrFile(manualFile);
+            if (existing == null) {
+                return false;
+            }
+            if (existing.getName() != null && !existing.getName().trim().isEmpty()) {
+                save.setName(existing.getName());
+            }
+            int existingPlay = existing.getPlayTime() != 0 ? existing.getPlayTime() : computePlayTimeFromSave(existing);
+            if (existingPlay > save.getPlayTime()) {
+                System.out.println("[SaveManager] Manual save for slot " + slotId + " has more playtime than autosave - skipping autosave");
+                return true;
+            }
+        } catch (Exception ignore) {
+        }
+        return false;
+    }
+
     public void saveWorldToSlot(World w, int slotId) {
         if (w == null) return;
         if (isPlayerDynastyAboutToDieWithoutQueen(w)) {
@@ -220,37 +320,13 @@ public class SaveManager {
             return;
         }
 
-        String nameToUse = LanguageStrings.get(LanguageStrings.SAVE_AUTOSAVE_NAME);
-        File manualFile = getSlotFile(slotId, "manual");
-        if (manualFile.exists() && manualFile.length() > 0) {
-            try {
-                Savefile existingManual = loadMetadataOrFile(manualFile);
-                if (existingManual != null && existingManual.getName() != null && !existingManual.getName().trim().isEmpty()) {
-                    nameToUse = existingManual.getName(); 
-                }
-            } catch (Exception ignore) {}
-        }
-
         File f = getSlotFile(slotId, "autosave");
-        Savefile save = new Savefile(slotId, nameToUse);
+        Savefile save = new Savefile(slotId, LanguageStrings.get(LanguageStrings.SAVE_AUTOSAVE_NAME));
         populateSavefileFromGame(save, w, w.getEngine());
 
         try {
-            if (slotId > 0) {
-                File manual = getSlotFile(slotId, "manual");
-                if (manual.exists() && manual.length() > 0) {
-                    try {
-                        Savefile existing = loadMetadataOrFile(manual);
-                        if (existing != null) {
-                            int existingPlay = existing.getPlayTime() != 0 ? existing.getPlayTime() : computePlayTimeFromSave(existing);
-                            if (existingPlay > save.getPlayTime()) {
-                                System.out.println("[SaveManager] Manual save for slot " + slotId + " has more playtime than autosave - skipping autosave");
-                                return;
-                            }
-                        }
-                    } catch (Exception ignore) {
-                    }
-                }
+            if (applyManualMetadataAndShouldSkip(save, slotId)) {
+                return;
             }
             
             writeSaveToFile(save, f);
@@ -298,6 +374,31 @@ public class SaveManager {
             return autosave.getTimestamp() > manualSave.getTimestamp() ? autosave : manualSave;
         }
         return manualSave != null ? manualSave : autosave;
+    }
+
+    public boolean hasAnySaveSlot() {
+        for (int slotId = 1; slotId <= MAX_SAVE_SLOTS; slotId++) {
+            if (loadSlotMetadata(slotId) != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public int resolveContinueSlotId(int preferredSlotId) {
+        if (preferredSlotId >= 1 && preferredSlotId <= MAX_SAVE_SLOTS && loadSlotMetadata(preferredSlotId) != null) {
+            return preferredSlotId;
+        }
+        int bestSlot = 0;
+        long bestTimestamp = Long.MIN_VALUE;
+        for (int slotId = 1; slotId <= MAX_SAVE_SLOTS; slotId++) {
+            Savefile meta = loadSlotMetadata(slotId);
+            if (meta != null && meta.getTimestamp() > bestTimestamp) {
+                bestTimestamp = meta.getTimestamp();
+                bestSlot = slotId;
+            }
+        }
+        return bestSlot;
     }
 
     public Savefile loadAutosaveForSlot(int slotId) {
@@ -360,7 +461,7 @@ public class SaveManager {
         
         String slotName = String.format(LanguageStrings.get(LanguageStrings.SAVE_DEFAULT_NAME_FMT), slotId);
         try {
-            Savefile existing = loadSlot(slotId);
+            Savefile existing = loadSlotMetadata(slotId);
             if (existing != null && existing.getName() != null && !existing.getName().isEmpty()) {
                 slotName = existing.getName();
             }
@@ -440,6 +541,7 @@ public class SaveManager {
             save.setAllowsAchievements(true);
         }
         save.setSpectatorMode(w.isSpectatorMode());
+        save.setGlobalOutcomeRecorded(w.isGlobalOutcomeRecorded());
         Hex spawnHex = w.getSpawnHex();
         if (spawnHex != null && spawnHex.getBiome() != null) {
             save.setStarterBiomeId(spawnHex.getBiome().getId());
@@ -673,6 +775,8 @@ public class SaveManager {
                 sh.hydrology = h.getHydrology();
                 sh.island = h.isIsland();
                 sh.plateId = h.getPlateId();
+                sh.faultType = h.getFaultType() != null ? h.getFaultType().name() : null;
+                sh.faultIntensity = h.getFaultIntensity();
                 sh.disasterTypeId = h.getDisasterType() != null ? h.getDisasterType().getId() : 0;
                 sh.disasterAgeHours = h.getDisasterAgeHours();
                 hexList.add(sh);
@@ -727,20 +831,20 @@ public class SaveManager {
                     sc.hatchRateDrone = c.getHatchRateDrone();
                     sc.hatchRatePrincess = c.getHatchRatePrincess();
                     sc.modHatchRatesFlat = AntModService.flattenModRates(c.getModHatchRates());
-                    sc.workerMods = AntModService.aggregateModCounts(c.getWorkers());
-                    sc.soldierMods = AntModService.aggregateModCounts(c.getSoldiers());
-                    sc.majorMods = AntModService.aggregateModCounts(c.getMajors());
-                    sc.princessMods = AntModService.aggregateModCounts(c.getPrincesses());
-                    sc.queenMods = AntModService.aggregateModCounts(c.getQueens());
-                    sc.eggAges = ColonyPopulationService.aggregateAgeCounts(c.getEggs());
-                    sc.larvaAges = ColonyPopulationService.aggregateAgeCounts(c.getLarvae());
-                    sc.pupaAges = ColonyPopulationService.aggregateAgeCounts(c.getPupae());
-                    sc.workerAges = ColonyPopulationService.aggregateAgeCounts(c.getWorkers());
-                    sc.soldierAges = ColonyPopulationService.aggregateAgeCounts(c.getSoldiers());
-                    sc.majorAges = ColonyPopulationService.aggregateAgeCounts(c.getMajors());
-                    sc.droneAges = ColonyPopulationService.aggregateAgeCounts(c.getDrones());
-                    sc.princessAges = ColonyPopulationService.aggregateAgeCounts(c.getPrincesses());
-                    sc.queenAges = ColonyPopulationService.aggregateAgeCounts(c.getQueens());
+                    sc.workerMods = c.exportModCountsForSave(GameConstants.CLASS_WORKER);
+                    sc.soldierMods = c.exportModCountsForSave(GameConstants.CLASS_SOLDIER);
+                    sc.majorMods = c.exportModCountsForSave(GameConstants.CLASS_MAJOR);
+                    sc.princessMods = c.exportModCountsForSave(GameConstants.CLASS_PRINCESS);
+                    sc.queenMods = c.exportModCountsForSave(GameConstants.CLASS_QUEEN);
+                    sc.eggAges = c.exportAgeCountsForSave(GameConstants.CLASS_EGG);
+                    sc.larvaAges = c.exportAgeCountsForSave(GameConstants.CLASS_LARVA);
+                    sc.pupaAges = c.exportAgeCountsForSave(GameConstants.CLASS_PUPA);
+                    sc.workerAges = c.exportAgeCountsForSave(GameConstants.CLASS_WORKER);
+                    sc.soldierAges = c.exportAgeCountsForSave(GameConstants.CLASS_SOLDIER);
+                    sc.majorAges = c.exportAgeCountsForSave(GameConstants.CLASS_MAJOR);
+                    sc.droneAges = c.exportAgeCountsForSave(GameConstants.CLASS_DRONE);
+                    sc.princessAges = c.exportAgeCountsForSave(GameConstants.CLASS_PRINCESS);
+                    sc.queenAges = c.exportAgeCountsForSave(GameConstants.CLASS_QUEEN);
                     
                     // Stats
                     sc.aphids = c.getBugHandlingService().resolvePetCountForSave(c, GameConstants.TYPE_APHID);
@@ -827,6 +931,25 @@ public class SaveManager {
         
         save.setWorldHexes(hexList);
         save.setColonies(colonyList);
+
+        List<Savefile.SavedGeographicFeature> featureList = new ArrayList<>();
+        if (w.getGeographicFeatures() != null) {
+            for (GeographicFeature gf : w.getGeographicFeatures()) {
+                if (gf == null) continue;
+                Savefile.SavedGeographicFeature sgf = new Savefile.SavedGeographicFeature();
+                sgf.id = gf.getId();
+                sgf.type = gf.getType().name();
+                sgf.name = gf.getName();
+                sgf.nameKey = gf.getNameKey();
+                for (Hex h : gf.getHexes()) {
+                    if (h != null) {
+                        sgf.hexCoords.add(new int[]{h.getQ(), h.getR()});
+                    }
+                }
+                featureList.add(sgf);
+            }
+        }
+        save.setGeographicFeatures(featureList);
     }
 
     private static void applyPlayerColonySummary(Savefile save, Colony c) {
@@ -889,9 +1012,9 @@ public class SaveManager {
             writeJsonLine(w, "allowTurboMode", engine.isAllowTurboMode(), false);
             writeJsonLine(w, "screenSize", engine.getScreenSize(), false);
             writeJsonLine(w, "fullScreen", engine.isFullScreen(), false);
+            writeJsonLine(w, "borderless", engine.isBorderless(), false);
             writeJsonLine(w, "autosaveFrequency", engine.getAutosaveFrequency(), false);
             writeJsonLine(w, "daylightColorOverlayEnabled", engine.isDaylightColorOverlayEnabled(), false);
-            writeJsonLine(w, "weatherColorOverlayEnabled", engine.isWeatherColorOverlayEnabled(), false);
             writeJsonLine(w, "arachnophobiaMode", engine.isArachnophobiaMode(), false);
             writeJsonLine(w, "masterVolume", engine.getMasterVolume(), false);
             writeJsonLine(w, "musicVolume", engine.getMusicVolume(), false);
@@ -903,7 +1026,10 @@ public class SaveManager {
             writeJsonLine(w, "escapeKeyGameActions", engine.isEscapeKeyGameActions(), false);
             writeJsonLine(w, "showTooltips", engine.isShowTooltips(), false);
             writeJsonLine(w, "disablePopups", engine.isDisablePopups(), false);
+            writeJsonLine(w, "skipTutorials", engine.isSkipTutorials(), false);
+            writeJsonLine(w, "cheatRevealGlossary", engine.isCheatRevealGlossary(), false);
             writeJsonLine(w, "fuzzParasiteAnts", engine.isFuzzParasiteAnts(), false);
+            writeJsonLine(w, "autoSaveGeneratedMaps", engine.isAutoSaveGeneratedMaps(), false);
             writeJsonLine(w, "showAuditMenu", engine.isShowAuditMenu(), false);
             writeJsonLine(w, "showFpsCounter", engine.isShowFpsCounter(), false);
             writeJsonLine(w, "overworldAutoRecenter", engine.isOverworldAutoRecenter(), false);
@@ -913,13 +1039,16 @@ public class SaveManager {
             writeJsonLine(w, "infiniteResearch", engine.isInfiniteResearch(), false);
             writeJsonLine(w, "instantBuildings", engine.isInstantBuildings(), false);
             writeJsonLine(w, "assimilateAll", engine.isAssimilateAll(), false);
+            writeJsonLine(w, "allowNonOmniAssimilation", engine.isAllowNonOmniAssimilation(), false);
             writeJsonLine(w, "mapEditorEnabled", engine.isMapEditorEnabled(), false);
             writeJsonLine(w, "easyConquering", engine.isEasyConquering(), false);
             writeJsonLine(w, "instantIntegration", engine.isInstantIntegration(), false);
             writeJsonLine(w, "cheatFogOfWarToggle", engine.isCheatFogOfWarToggle(), false);
-            writeJsonLine(w, "cheatRevealMap", engine.isCheatRevealMap(), false);
+            writeJsonLine(w, "cheatRevealMap", false, false);
             writeJsonLine(w, "cheatRandomDisaster", engine.isCheatRandomDisaster(), false);
             writeJsonLine(w, "cheatRandomWar", engine.isCheatRandomWar(), false);
+            writeJsonLine(w, "cheatRandomWeather", engine.isCheatRandomWeather(), false);
+            writeJsonLine(w, "cheatHexEnvironmentPicker", engine.isCheatHexEnvironmentPicker(), false);
             writeJsonLine(w, "animateWorldGen", engine.isAnimateWorldGen(), false);
             writeJsonLine(w, "defaultRoleWorker", engine.getDefaultRoleWorker(), false);
             writeJsonLine(w, "defaultRoleSoldier", engine.getDefaultRoleSoldier(), false);
@@ -950,6 +1079,7 @@ public class SaveManager {
             writeJsonLine(w, "mapLayerDayNight", engine.isMapLayerDayNight(), false);
             writeJsonLine(w, "mapLayerWeather", engine.isMapLayerWeather(), false);
             writeJsonLine(w, "mapLayerDisasters", engine.isMapLayerDisasters(), false);
+            writeJsonLine(w, "lastPlayedSlotId", engine.getLastPlayedSlotId(), false);
             
             // Serialize Upgrade Coordinates
             StringBuilder sb = new StringBuilder();
@@ -1032,6 +1162,7 @@ public class SaveManager {
             engine.setAllowTurboMode(Boolean.parseBoolean(m.getOrDefault("allowTurboMode", String.valueOf(engine.isAllowTurboMode()))));
             engine.setScreenSize(m.getOrDefault("screenSize", engine.getScreenSize()));
             engine.setFullScreen(Boolean.parseBoolean(m.getOrDefault("fullScreen", String.valueOf(engine.isFullScreen()))));
+            engine.setBorderless(Boolean.parseBoolean(m.getOrDefault("borderless", String.valueOf(engine.isBorderless()))));
             engine.setAutosaveFrequency(Integer.parseInt(m.getOrDefault("autosaveFrequency", String.valueOf(engine.getAutosaveFrequency()))));
             boolean legacyVisualFilters = m.containsKey("visualFiltersEnabled")
                     && Boolean.parseBoolean(m.get("visualFiltersEnabled"));
@@ -1039,11 +1170,6 @@ public class SaveManager {
                 engine.setDaylightColorOverlayEnabled(Boolean.parseBoolean(m.get("daylightColorOverlayEnabled")));
             } else if (m.containsKey("visualFiltersEnabled")) {
                 engine.setDaylightColorOverlayEnabled(legacyVisualFilters);
-            }
-            if (m.containsKey("weatherColorOverlayEnabled")) {
-                engine.setWeatherColorOverlayEnabled(Boolean.parseBoolean(m.get("weatherColorOverlayEnabled")));
-            } else if (m.containsKey("visualFiltersEnabled")) {
-                engine.setWeatherColorOverlayEnabled(legacyVisualFilters);
             }
             engine.setArachnophobiaMode(Boolean.parseBoolean(m.getOrDefault("arachnophobiaMode", String.valueOf(engine.isArachnophobiaMode()))));
             engine.setMasterVolume(Integer.parseInt(m.getOrDefault("masterVolume", String.valueOf(engine.getMasterVolume()))));
@@ -1057,8 +1183,12 @@ public class SaveManager {
                     String.valueOf(engine.isEscapeKeyGameActions()))));
             engine.setShowTooltips(Boolean.parseBoolean(m.getOrDefault("showTooltips", String.valueOf(engine.isShowTooltips()))));
             engine.setDisablePopups(Boolean.parseBoolean(m.getOrDefault("disablePopups", String.valueOf(engine.isDisablePopups()))));
+            engine.setSkipTutorials(Boolean.parseBoolean(m.getOrDefault("skipTutorials", String.valueOf(engine.isSkipTutorials()))));
+            engine.setCheatRevealGlossary(Boolean.parseBoolean(m.getOrDefault("cheatRevealGlossary", "false")));
             engine.setFuzzParasiteAnts(Boolean.parseBoolean(m.getOrDefault("fuzzParasiteAnts",
                     m.getOrDefault("fuzzParasites", String.valueOf(engine.isFuzzParasiteAnts())))));
+            engine.setAutoSaveGeneratedMaps(Boolean.parseBoolean(m.getOrDefault("autoSaveGeneratedMaps",
+                    String.valueOf(engine.isAutoSaveGeneratedMaps()))));
             engine.setShowAuditMenu(Boolean.parseBoolean(m.getOrDefault("showAuditMenu",
                     String.valueOf(engine.isShowAuditMenu()))));
             engine.setShowFpsCounter(Boolean.parseBoolean(m.getOrDefault("showFpsCounter",
@@ -1071,13 +1201,16 @@ public class SaveManager {
             engine.setInfiniteResearch(Boolean.parseBoolean(m.getOrDefault("infiniteResearch", "false")));
             engine.setInstantBuildings(Boolean.parseBoolean(m.getOrDefault("instantBuildings", "false")));
             engine.setAssimilateAll(Boolean.parseBoolean(m.getOrDefault("assimilateAll", "false")));
+            engine.setAllowNonOmniAssimilation(Boolean.parseBoolean(m.getOrDefault("allowNonOmniAssimilation", "false")));
             engine.setMapEditorEnabled(Boolean.parseBoolean(m.getOrDefault("mapEditorEnabled", "false")));
             engine.setEasyConquering(Boolean.parseBoolean(m.getOrDefault("easyConquering", "false")));
             engine.setInstantIntegration(Boolean.parseBoolean(m.getOrDefault("instantIntegration", "false")));
             engine.setCheatFogOfWarToggle(Boolean.parseBoolean(m.getOrDefault("cheatFogOfWarToggle", "false")));
-            engine.setCheatRevealMap(Boolean.parseBoolean(m.getOrDefault("cheatRevealMap", "false")));
+            engine.setCheatRevealMap(false);
             engine.setCheatRandomDisaster(Boolean.parseBoolean(m.getOrDefault("cheatRandomDisaster", "false")));
             engine.setCheatRandomWar(Boolean.parseBoolean(m.getOrDefault("cheatRandomWar", "false")));
+            engine.setCheatRandomWeather(Boolean.parseBoolean(m.getOrDefault("cheatRandomWeather", "false")));
+            engine.setCheatHexEnvironmentPicker(Boolean.parseBoolean(m.getOrDefault("cheatHexEnvironmentPicker", "false")));
             engine.setAnimateWorldGen(Boolean.parseBoolean(m.getOrDefault("animateWorldGen", "true")));
             engine.setDefaultRoleWorker(Engine.sanitizeDefaultRoleId(
                     GameConstants.CLASS_WORKER,
@@ -1147,6 +1280,8 @@ public class SaveManager {
                     String.valueOf(engine.isMapLayerWeather()))));
             engine.setMapLayerDisasters(Boolean.parseBoolean(m.getOrDefault("mapLayerDisasters",
                     String.valueOf(engine.isMapLayerDisasters()))));
+            engine.setLastPlayedSlotId(Integer.parseInt(m.getOrDefault("lastPlayedSlotId",
+                    String.valueOf(engine.getLastPlayedSlotId()))));
 
             loadUpgradePositionsFromFile();
             if (m.containsKey("upgradePositions")) {
@@ -1258,6 +1393,222 @@ public class SaveManager {
         if (loadedAny) {
             ResearchTreeGraph.invalidateLayoutCache();
         }
+    }
+
+    public void saveGlossaryDiscoveries(GlossaryDiscoveryService service) {
+        if (service == null || savesDir == null) {
+            return;
+        }
+        if (!savesDir.exists()) {
+            savesDir.mkdirs();
+        }
+        JsonObject payload = new JsonObject();
+        for (GlossaryDiscoveryService.Category category : GlossaryDiscoveryService.Category.values()) {
+            List<Integer> ids = new ArrayList<>(service.snapshotIds(category));
+            Collections.sort(ids);
+            JsonArray arr = new JsonArray();
+            for (Integer id : ids) {
+                if (id != null && id > 0) {
+                    arr.add(id);
+                }
+            }
+            payload.add(category.getJsonKey(), arr);
+        }
+        List<String> seenIds = new ArrayList<>(service.snapshotSeenTutorials());
+        Collections.sort(seenIds);
+        JsonArray seenArr = new JsonArray();
+        for (String pageId : seenIds) {
+            if (pageId != null && !pageId.isBlank()) {
+                seenArr.add(pageId);
+            }
+        }
+        payload.add(GLOSSARY_SEEN_TUTORIALS_KEY, seenArr);
+
+        File f = getGlossaryFile();
+        File tmp = new File(f.getAbsolutePath() + ".tmp");
+        Gson gson = new GsonBuilder().setPrettyPrinting().create();
+        try (BufferedWriter w = Files.newBufferedWriter(tmp.toPath(), StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
+            gson.toJson(payload, w);
+            w.flush();
+        } catch (IOException e) {
+            try { if (tmp.exists()) tmp.delete(); } catch (Exception ignore) {}
+            e.printStackTrace();
+            return;
+        }
+
+        try {
+            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            service.clearDirty();
+        } catch (AtomicMoveNotSupportedException amnse) {
+            try {
+                Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                service.clearDirty();
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+        } catch (IOException e) {
+            try { if (tmp.exists()) tmp.delete(); } catch (Exception ignore) {}
+            e.printStackTrace();
+        }
+    }
+
+    public void loadGlossaryDiscoveries(GlossaryDiscoveryService service) {
+        if (service == null || savesDir == null) {
+            return;
+        }
+        File f = getGlossaryFile();
+        if (!f.exists() || f.length() == 0) {
+            return;
+        }
+        try (BufferedReader r = Files.newBufferedReader(f.toPath(), StandardCharsets.UTF_8)) {
+            JsonObject raw = new Gson().fromJson(r, JsonObject.class);
+            if (raw == null) {
+                return;
+            }
+            Map<GlossaryDiscoveryService.Category, Set<Integer>> loaded =
+                    new EnumMap<>(GlossaryDiscoveryService.Category.class);
+            Set<String> seenTutorials = new HashSet<>();
+            for (Map.Entry<String, JsonElement> entry : raw.entrySet()) {
+                String key = entry.getKey();
+                JsonElement value = entry.getValue();
+                if (value == null || !value.isJsonArray()) {
+                    continue;
+                }
+                JsonArray arr = value.getAsJsonArray();
+                if (GLOSSARY_SEEN_TUTORIALS_KEY.equals(key)) {
+                    for (JsonElement elem : arr) {
+                        if (elem != null && elem.isJsonPrimitive()) {
+                            String pageId = elem.getAsString();
+                            if (pageId != null && !pageId.isBlank()) {
+                                seenTutorials.add(pageId);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                GlossaryDiscoveryService.Category category =
+                        GlossaryDiscoveryService.Category.fromJsonKey(key);
+                if (category != null) {
+                    Set<Integer> ids = new HashSet<>();
+                    for (JsonElement elem : arr) {
+                        if (elem != null && elem.isJsonPrimitive()) {
+                            int id = elem.getAsInt();
+                            if (id > 0) {
+                                ids.add(id);
+                            }
+                        }
+                    }
+                    loaded.put(category, ids);
+                }
+            }
+            service.replaceAll(loaded, seenTutorials);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    public void saveGlobalStats(GlobalStatsService service) {
+        if (service == null || savesDir == null) {
+            return;
+        }
+        if (!savesDir.exists()) {
+            savesDir.mkdirs();
+        }
+        service.checkpointSessionClock();
+        GlobalStatsService.Snapshot snap = service.snapshot();
+        JsonObject payload = new JsonObject();
+        payload.addProperty("totalPlaytimeSeconds", snap.totalPlaytimeSeconds());
+        payload.addProperty("totalInGameDaysPlayed", snap.totalInGameDaysPlayed());
+        payload.addProperty("gamesStarted", snap.gamesStarted());
+        payload.addProperty("gamesFinished", snap.gamesFinished());
+        payload.addProperty("gamesWon", snap.gamesWon());
+        payload.addProperty("gamesLost", snap.gamesLost());
+        payload.addProperty("mapsCreated", snap.mapsCreated());
+        payload.addProperty("coloniesFounded", snap.coloniesFounded());
+        payload.addProperty("warsWon", snap.warsWon());
+        payload.addProperty("warsLost", snap.warsLost());
+        payload.addProperty("huntsWon", snap.huntsWon());
+        payload.addProperty("invasionsDefended", snap.invasionsDefended());
+        payload.addProperty("simulatorBattlesRun", snap.simulatorBattlesRun());
+        payload.addProperty("highestDynastyPopulation", snap.highestDynastyPopulation());
+        payload.addProperty("mostColoniesHeld", snap.mostColoniesHeld());
+
+        File f = getGlobalStatsFile();
+        File tmp = new File(f.getAbsolutePath() + ".tmp");
+        Gson gson = new GsonBuilder().setPrettyPrinting().create();
+        try (BufferedWriter w = Files.newBufferedWriter(tmp.toPath(), StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
+            gson.toJson(payload, w);
+            w.flush();
+        } catch (IOException e) {
+            try { if (tmp.exists()) tmp.delete(); } catch (Exception ignore) {}
+            e.printStackTrace();
+            return;
+        }
+
+        try {
+            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            service.clearDirty();
+        } catch (AtomicMoveNotSupportedException amnse) {
+            try {
+                Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                service.clearDirty();
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+        } catch (IOException e) {
+            try { if (tmp.exists()) tmp.delete(); } catch (Exception ignore) {}
+            e.printStackTrace();
+        }
+    }
+
+    public void loadGlobalStats(GlobalStatsService service) {
+        if (service == null || savesDir == null) {
+            return;
+        }
+        File f = getGlobalStatsFile();
+        if (!f.exists() || f.length() == 0) {
+            return;
+        }
+        try (BufferedReader r = Files.newBufferedReader(f.toPath(), StandardCharsets.UTF_8)) {
+            JsonObject raw = new Gson().fromJson(r, JsonObject.class);
+            if (raw == null) {
+                return;
+            }
+            service.replaceAll(new GlobalStatsService.Snapshot(
+                    readNonNegativeLong(raw, "totalPlaytimeSeconds"),
+                    readNonNegativeLong(raw, "totalInGameDaysPlayed"),
+                    readNonNegativeLong(raw, "gamesStarted"),
+                    readNonNegativeLong(raw, "gamesFinished"),
+                    readNonNegativeLong(raw, "gamesWon"),
+                    readNonNegativeLong(raw, "gamesLost"),
+                    readNonNegativeLong(raw, "mapsCreated"),
+                    readNonNegativeLong(raw, "coloniesFounded"),
+                    readNonNegativeLong(raw, "warsWon"),
+                    readNonNegativeLong(raw, "warsLost"),
+                    readNonNegativeLong(raw, "huntsWon"),
+                    readNonNegativeLong(raw, "invasionsDefended"),
+                    readNonNegativeLong(raw, "simulatorBattlesRun"),
+                    readNonNegativeLong(raw, "highestDynastyPopulation"),
+                    readNonNegativeLong(raw, "mostColoniesHeld")));
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static long readNonNegativeLong(JsonObject raw, String key) {
+        if (raw == null || key == null || !raw.has(key)) {
+            return 0L;
+        }
+        try {
+            JsonElement elem = raw.get(key);
+            if (elem != null && elem.isJsonPrimitive()) {
+                return Math.max(0L, elem.getAsLong());
+            }
+        } catch (Exception ignore) {
+        }
+        return 0L;
     }
 
 }

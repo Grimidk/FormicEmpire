@@ -33,6 +33,7 @@ import com.grimidk.formicempire.classes.constants.unlocks.Synergy;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.world.Bridge;
 import com.grimidk.formicempire.classes.entities.world.Tunnel;
+import com.grimidk.formicempire.classes.entities.services.colony.ColonyLabourService;
 import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyAiService;
 import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyAutomationService;
 import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyDiplomacyService;
@@ -47,6 +48,7 @@ import com.grimidk.formicempire.classes.entities.services.world.WorldHistoryEven
 import com.grimidk.formicempire.classes.entities.services.world.WorldHistoryEventType;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.infrasctructure.registries.DeathCause;
@@ -86,6 +88,7 @@ public class Dynasty {
     private int lastIncomingPactRequestWorldDay;
     private transient boolean pactRequestPromptOpen;
     private final Set<Upgrade> unlockedUpgrades;
+    private volatile int upgradesVersion;
     private final Set<Skill> unlockedSkills;
     private final Set<Integer> announcedRankIds;
     private final transient List<Synergy> pendingSynergyAlerts = new ArrayList<>();
@@ -104,6 +107,7 @@ public class Dynasty {
     private int reserveMilitaryPower;
     private final Map<Integer, Integer> diplomaticReputations;
     private final Map<Integer, Map<String, Integer>> diplomaticModifierRemainingDays;
+    private int activeWarModifierCount;
     private final List<Integer> crossDynastyTradeRepGrantedIds;
     private final Set<Integer> pendingPactRequestFromIds;
     private final Set<Integer> pendingWarDeclarationFromIds;
@@ -392,6 +396,7 @@ public class Dynasty {
                 addDiplomaticModifierKey(otherDynastyId, GameConstants.DIPLO_MODIFIER_TRADE.getNameKey());
             }
         }
+        recomputeActiveWarModifierCount();
 
         if (savedDynasty.pendingPactRequestFromIds != null) {
             this.pendingPactRequestFromIds.addAll(savedDynasty.pendingPactRequestFromIds);
@@ -691,7 +696,14 @@ public class Dynasty {
     }
     
     public void recordDeath(String cause) {
-        this.globalDeathStatistics.merge(DeathCause.normalize(cause), 1, Integer::sum);
+        recordDeaths(cause, 1);
+    }
+
+    public void recordDeaths(String cause, int count) {
+        if (count <= 0) {
+            return;
+        }
+        this.globalDeathStatistics.merge(DeathCause.normalize(cause), count, Integer::sum);
     }
 
     public void addColony(Colony colony) {
@@ -820,40 +832,51 @@ public class Dynasty {
         return (int) scaledCost;
     }
     
+    public int countNuptialEligibleColonies(World world) {
+        if (world == null) {
+            return 0;
+        }
+        int count = 0;
+        for (Colony colony : new ArrayList<>(colonies)) {
+            if (world.getHexOfColony(colony) != null && ColonyLabourService.meetsNuptialRequirements(colony)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     public void runMassNuptialFlight(World world) {
-        if (!hasUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT)) return;
-        
+        if (!hasUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT) || world == null) return;
+
+        List<Colony> eligible = new ArrayList<>();
+        List<Hex> eligibleHexes = new ArrayList<>();
+        for (Colony colony : new ArrayList<>(colonies)) {
+            Hex hex = world.getHexOfColony(colony);
+            if (hex != null && ColonyLabourService.meetsNuptialRequirements(colony)) {
+                eligible.add(colony);
+                eligibleHexes.add(hex);
+            }
+        }
+        if (eligible.isEmpty()) {
+            return;
+        }
+
         int cost = getMassNuptialFlightCost();
         Engine eng = (owningWorld != null ? owningWorld.getEngine() : null);
-        if (eng == null && world != null) {
+        if (eng == null) {
             eng = world.getEngine();
         }
         boolean free = eng != null && eng.isFreeAbilities();
         if (!free && getResearchPoints() < cost) return;
-        
+
         if (!free) {
             addResearchPoints(-cost);
         } else {
             eng.applySandboxTaintToActiveWorld();
         }
-        
-        for (Colony colony : new ArrayList<>(colonies)) {
-            Hex hex = null;
-            for (Hex h : world.getHexes()) {
-                if (h.getColony() == colony) {
-                    hex = h;
-                    break;
-                }
-            }
-            
-            if (hex != null) {
-                boolean hasDrones = !colony.getDrones().isEmpty();
-                boolean hasBreeders = colony.getPrincesses().stream().anyMatch(p -> p.getRole() == GameConstants.ROLE_BREEDER);
-                
-                if (hasDrones && hasBreeders) {
-                    colony.getLabourService().runNuptial(colony, world, hex);
-                }
-            }
+
+        for (int i = 0; i < eligible.size(); i++) {
+            eligible.get(i).getLabourService().runNuptial(eligible.get(i), world, eligibleHexes.get(i));
         }
     }
 
@@ -1083,9 +1106,12 @@ public class Dynasty {
         if (GameConstants.getDiplomaticReputationModifierByKey(modifierKey) == null) {
             return;
         }
-        diplomaticModifierRemainingDays
+        Integer prev = diplomaticModifierRemainingDays
                 .computeIfAbsent(otherDynastyId, ignored -> new LinkedHashMap<>())
                 .put(modifierKey, remainingDays);
+        if (prev == null && GameConstants.DIPLO_MODIFIER_WAR.getNameKey().equals(modifierKey)) {
+            activeWarModifierCount++;
+        }
     }
 
     public void removeDiplomaticModifierKey(int otherDynastyId, String modifierKey) {
@@ -1096,7 +1122,11 @@ public class Dynasty {
         if (modifiers == null) {
             return;
         }
-        modifiers.remove(modifierKey);
+        if (modifiers.remove(modifierKey) != null
+                && GameConstants.DIPLO_MODIFIER_WAR.getNameKey().equals(modifierKey)
+                && activeWarModifierCount > 0) {
+            activeWarModifierCount--;
+        }
         if (modifiers.isEmpty()) {
             diplomaticModifierRemainingDays.remove(otherDynastyId);
         }
@@ -1107,7 +1137,7 @@ public class Dynasty {
             return;
         }
         if (modifierKey == null) {
-            diplomaticModifierRemainingDays.remove(otherDynastyId);
+            clearDiplomaticModifierKey(otherDynastyId);
             return;
         }
         DiplomaticReputationModifier modifier = GameConstants.getDiplomaticReputationModifierByKey(modifierKey);
@@ -1118,7 +1148,11 @@ public class Dynasty {
     }
 
     public void clearDiplomaticModifierKey(int otherDynastyId) {
-        diplomaticModifierRemainingDays.remove(otherDynastyId);
+        Map<String, Integer> removed = diplomaticModifierRemainingDays.remove(otherDynastyId);
+        if (removed != null && removed.containsKey(GameConstants.DIPLO_MODIFIER_WAR.getNameKey())
+                && activeWarModifierCount > 0) {
+            activeWarModifierCount--;
+        }
     }
 
     private void removeExclusiveGroupKeys(int otherDynastyId, String exclusiveGroupKey) {
@@ -1126,9 +1160,14 @@ public class Dynasty {
         if (modifiers == null || exclusiveGroupKey == null) {
             return;
         }
+        String warKey = GameConstants.DIPLO_MODIFIER_WAR.getNameKey();
         modifiers.keySet().removeIf(key -> {
             DiplomaticReputationModifier modifier = GameConstants.getDiplomaticReputationModifierByKey(key);
-            return modifier != null && exclusiveGroupKey.equals(modifier.getExclusiveGroupKey());
+            boolean remove = modifier != null && exclusiveGroupKey.equals(modifier.getExclusiveGroupKey());
+            if (remove && warKey.equals(key) && activeWarModifierCount > 0) {
+                activeWarModifierCount--;
+            }
+            return remove;
         });
         if (modifiers.isEmpty()) {
             diplomaticModifierRemainingDays.remove(otherDynastyId);
@@ -1139,6 +1178,7 @@ public class Dynasty {
         List<String> expiredKeys = new ArrayList<>();
         List<Integer> expiredOtherIds = new ArrayList<>();
         List<Integer> emptyOtherIds = new ArrayList<>();
+        String warKey = GameConstants.DIPLO_MODIFIER_WAR.getNameKey();
         for (Map.Entry<Integer, Map<String, Integer>> pairEntry : diplomaticModifierRemainingDays.entrySet()) {
             int otherDynastyId = pairEntry.getKey();
             Map<String, Integer> modifiers = pairEntry.getValue();
@@ -1155,7 +1195,9 @@ public class Dynasty {
                 }
             }
             for (String key : toRemove) {
-                modifiers.remove(key);
+                if (modifiers.remove(key) != null && warKey.equals(key) && activeWarModifierCount > 0) {
+                    activeWarModifierCount--;
+                }
                 expiredOtherIds.add(otherDynastyId);
                 expiredKeys.add(key);
             }
@@ -1169,6 +1211,17 @@ public class Dynasty {
         for (int i = 0; i < expiredKeys.size(); i++) {
             expireDiplomaticModifier(expiredOtherIds.get(i), expiredKeys.get(i));
         }
+    }
+
+    private void recomputeActiveWarModifierCount() {
+        String warKey = GameConstants.DIPLO_MODIFIER_WAR.getNameKey();
+        int count = 0;
+        for (Map<String, Integer> modifiers : diplomaticModifierRemainingDays.values()) {
+            if (modifiers.containsKey(warKey)) {
+                count++;
+            }
+        }
+        activeWarModifierCount = count;
     }
 
     private void expireDiplomaticModifier(int otherDynastyId, String modifierKey) {
@@ -1323,12 +1376,7 @@ public class Dynasty {
     }
 
     public boolean isAtWar() {
-        for (Map<String, Integer> modifiers : diplomaticModifierRemainingDays.values()) {
-            if (modifiers.containsKey(GameConstants.DIPLO_MODIFIER_WAR.getNameKey())) {
-                return true;
-            }
-        }
-        return false;
+        return activeWarModifierCount > 0;
     }
 
     public boolean isAtWarWith(int otherDynastyId) {
@@ -1821,7 +1869,20 @@ public class Dynasty {
     public void setColor(Color color) { this.color = color; }
     
     public Rank getRank() { return rank; }
-    public void setRank(Rank rank) { this.rank = rank; }
+    public void setRank(Rank rank) {
+        this.rank = rank;
+        GlossaryDiscoveryService glossary = resolveGlossary();
+        if (glossary != null && rank != null) {
+            glossary.discover(GlossaryDiscoveryService.Category.RANK, rank.getId());
+        }
+    }
+
+    private GlossaryDiscoveryService resolveGlossary() {
+        if (!isPlayer || owningWorld == null || owningWorld.getEngine() == null) {
+            return null;
+        }
+        return owningWorld.getEngine().getGlossaryDiscoveryService();
+    }
 
     public int getResearchPoints() { return researchPoints; }
     public void setResearchPoints(int researchPoints) {
@@ -2167,12 +2228,18 @@ public class Dynasty {
         }
     }
     public boolean hasUpgrade(Upgrade upgrade) { return unlockedUpgrades.contains(upgrade); }
+    public int getUpgradesVersion() { return upgradesVersion; }
     public void unlockUpgrade(Upgrade upgrade) {
         if (upgrade == null || unlockedUpgrades.contains(upgrade)) {
             return;
         }
         unlockedUpgrades.add(upgrade);
+        GlossaryDiscoveryService glossary = resolveGlossary();
+        if (glossary != null) {
+            glossary.discoverFromUpgrade(upgrade);
+        }
         applySkillUnlocksForUpgrade(upgrade);
+        upgradesVersion++;
         DynastySynergyService.refreshUnlocked(this);
         if (affectsAntCombatStats(upgrade)) {
             for (Colony colony : colonies) {
@@ -2204,6 +2271,7 @@ public class Dynasty {
             return;
         }
         if (unlockedUpgrades.remove(upgrade)) {
+            upgradesVersion++;
             invalidateAffordableAlertCaches();
             DynastySynergyService.refreshUnlocked(this);
         }
@@ -2215,6 +2283,7 @@ public class Dynasty {
         }
         unlockedUpgrades.add(reward);
         applySkillUnlocksForUpgrade(reward);
+        upgradesVersion++;
         invalidateAffordableAlertCaches();
         enqueueSynergyAlert(synergy);
     }
@@ -2266,6 +2335,15 @@ public class Dynasty {
     public void completeAssimilation(Assimilation a) { 
         if (a != null && !completedAssimilations.contains(a)) {
             completedAssimilations.add(a);
+            GlossaryDiscoveryService glossary = resolveGlossary();
+            if (glossary != null) {
+                glossary.discover(GlossaryDiscoveryService.Category.ASSIMILATION, a.getId());
+                for (AntSpecies s : GameConstants.getSpecies()) {
+                    if (a.equals(s.getAssimilation())) {
+                        glossary.discover(GlossaryDiscoveryService.Category.ANT_SPECIES, s.getId());
+                    }
+                }
+            }
             recordHistory(WorldHistoryEventType.ASSIMILATION_COMPLETED, LanguageStrings.HISTORY_ASSIMILATION_COMPLETED_FMT,
                     id, -1, -1,
                     WorldHistoryEvent.dynastyArg(id),
@@ -2462,6 +2540,10 @@ public class Dynasty {
     public void discoverHex(Hex hex) {
         if (hex == null) return;
         discoverHex(hex.getQ(), hex.getR());
+        GlossaryDiscoveryService glossary = resolveGlossary();
+        if (glossary != null && hex.getBiome() != null) {
+            glossary.discover(GlossaryDiscoveryService.Category.BIOME, hex.getBiome().getId());
+        }
     }
 
     public void discoverHex(int q, int r) {

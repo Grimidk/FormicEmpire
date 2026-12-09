@@ -1,6 +1,8 @@
 package com.grimidk.formicempire.classes.entities.services.colony;
 
+import com.grimidk.formicempire.classes.constants.dynasty.BattleLine;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 
 public final class HuntBattleParticipant {
@@ -8,6 +10,9 @@ public final class HuntBattleParticipant {
     private float battleMaxHealth;
     private float battleHealth;
     private int orbitSlot;
+    private BattleLine battleLine = GameConstants.BATTLE_LINE_INFANTRY;
+    private int lineSlot;
+    private boolean evacuated;
 
     HuntBattleParticipant(Ant ant) {
         this.ant = ant;
@@ -20,6 +25,22 @@ public final class HuntBattleParticipant {
 
     void setOrbitSlot(int orbitSlot) {
         this.orbitSlot = orbitSlot;
+    }
+
+    public BattleLine getBattleLine() {
+        return battleLine;
+    }
+
+    void setBattleLine(BattleLine battleLine) {
+        this.battleLine = battleLine != null ? battleLine : GameConstants.BATTLE_LINE_INFANTRY;
+    }
+
+    public int getLineSlot() {
+        return lineSlot;
+    }
+
+    void setLineSlot(int lineSlot) {
+        this.lineSlot = lineSlot;
     }
 
     private void initBattleHealth() {
@@ -59,7 +80,19 @@ public final class HuntBattleParticipant {
     }
 
     boolean isAlive() {
-        return ant != null && ant.isAlive() && battleHealth > 0f;
+        return ant != null && ant.isAlive() && !evacuated && battleHealth > 0f;
+    }
+
+    boolean isEvacuated() {
+        return evacuated;
+    }
+
+    void evacuateWounded(float hpFraction) {
+        evacuated = true;
+        battleHealth = 0f;
+        if (ant != null && ant.getMaxHealth() > 0f) {
+            ant.setHealth(Math.max(1, Math.min(Math.round(ant.getMaxHealth()), Math.round(ant.getMaxHealth() * hpFraction))));
+        }
     }
 
     void restoreBattleHealth(float battleMaxHealth, float battleHealth) {

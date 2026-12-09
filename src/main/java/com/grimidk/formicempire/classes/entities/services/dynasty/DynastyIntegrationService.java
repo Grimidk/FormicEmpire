@@ -19,6 +19,7 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 public final class DynastyIntegrationService {
 
@@ -33,7 +34,11 @@ public final class DynastyIntegrationService {
         if (targetPower <= 0) {
             return false;
         }
-        return overlord.getMilitaryPower() >= targetPower * GameNumbers.INTEGRATION_MILITARY_RATIO_REQUIRED;
+        float requiredRatio = GameNumbers.INTEGRATION_MILITARY_RATIO_REQUIRED;
+        if (overlord.hasUpgrade(GameUnlocks.ASSIMILATED_SUPERCOLONY)) {
+            requiredRatio *= GameNumbers.ASSIMILATED_SUPERCOLONY_INTEGRATION_MILITARY_MULT;
+        }
+        return overlord.getMilitaryPower() >= targetPower * requiredRatio;
     }
 
     public static boolean meetsReputationRequirement(Dynasty overlord, Dynasty target, World world) {
@@ -73,6 +78,9 @@ public final class DynastyIntegrationService {
                 || !DynastyDiplomacyService.isDiplomaticallyContactable(target)) {
             return false;
         }
+        if (!DynastyDiplomacyService.hasDiplomaticDiscovery(overlord, target, world)) {
+            return false;
+        }
         DynastyDiplomacyService diplo = overlord.getDiplomacyService();
         if (diplo == null || diplo.isAtWarWith(target)) {
             return false;
@@ -80,7 +88,7 @@ public final class DynastyIntegrationService {
         if (!diplo.hasNonAggressionPact(target)) {
             return false;
         }
-        if (!diplo.sharesBorderWith(target, world)) {
+        if (!overlord.hasUpgrade(GameUnlocks.ASSIMILATED_SUPERCOLONY) && !diplo.sharesBorderWith(target, world)) {
             return false;
         }
         if (!meetsMilitaryRequirement(overlord, target)) {
@@ -109,7 +117,7 @@ public final class DynastyIntegrationService {
         if (diplo.isAtWarWith(target) || !diplo.hasNonAggressionPact(target)) {
             return false;
         }
-        if (!diplo.sharesBorderWith(target, world)) {
+        if (!overlord.hasUpgrade(GameUnlocks.ASSIMILATED_SUPERCOLONY) && !diplo.sharesBorderWith(target, world)) {
             return false;
         }
         if (!meetsMilitaryRequirement(overlord, target)) {
@@ -441,8 +449,9 @@ public final class DynastyIntegrationService {
         }
         DynastyDiplomacyService diplo = overlord.getDiplomacyService();
         if (diplo != null) {
+            Set<Dynasty> bordering = diplo.computeBorderingDynasties(world);
             candidates.sort(Comparator
-                    .comparingInt((Dynasty d) -> diplo.sharesBorderWith(d, world) ? 0 : 1)
+                    .comparingInt((Dynasty d) -> bordering.contains(d) ? 0 : 1)
                     .thenComparingInt(Dynasty::getMilitaryPower));
         }
         return candidates;

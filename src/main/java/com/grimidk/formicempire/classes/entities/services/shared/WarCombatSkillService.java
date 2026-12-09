@@ -50,7 +50,7 @@ public final class WarCombatSkillService {
     }
 
     public static void armBoostRegenForEligiblePotters(Colony colony) {
-        if (colony == null) {
+        if (colony == null || colony.isPopulationSummarized()) {
             return;
         }
         for (Ant ant : allLiveAnts(colony)) {
@@ -74,7 +74,7 @@ public final class WarCombatSkillService {
     }
 
     public static void healColonyOnRedeploy(Colony colony) {
-        if (colony == null) {
+        if (colony == null || colony.isPopulationSummarized()) {
             return;
         }
         for (Ant ant : allLiveAnts(colony)) {
@@ -100,7 +100,7 @@ public final class WarCombatSkillService {
     }
 
     public static int sacrificeShieldingDefenders(Colony colony, int maxToSacrifice) {
-        if (colony == null || maxToSacrifice <= 0) {
+        if (colony == null || maxToSacrifice <= 0 || colony.isPopulationSummarized()) {
             return 0;
         }
         List<Ant> shields = new ArrayList<>();
@@ -126,7 +126,7 @@ public final class WarCombatSkillService {
     }
 
     public static int countShieldingDefenders(Colony colony) {
-        if (colony == null) {
+        if (colony == null || colony.isPopulationSummarized()) {
             return 0;
         }
         int count = 0;

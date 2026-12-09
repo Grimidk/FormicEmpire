@@ -13,54 +13,56 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
+import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.Font;
-import java.awt.Window;
+import java.awt.event.KeyEvent;
 import java.util.Map;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.Icon;
-import javax.swing.JDialog;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
-import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 
-public class IntelligenceDossierDialog extends JDialog {
+public class IntelligenceDossierDialog extends InWindowDialog {
 
     private final Dynasty viewer;
     private final Dynasty target;
     private final DynastyIntelligenceService intel;
 
     public IntelligenceDossierDialog(Component parent, Dynasty viewer, Dynasty target) {
-        super(resolveOwner(parent),
+        super(parent,
                 LanguageStrings.get(LanguageStrings.INTEL_DOSSIER_TITLE),
-                ModalityType.MODELESS);
+                Dialog.ModalityType.MODELESS);
         this.viewer = viewer;
         this.target = target;
         this.intel = viewer != null ? viewer.getIntelligenceService() : null;
         setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         buildUi();
         UiDialogUtils.prepareDialog(this, parent);
+        EdgeTriggeredKeyBindings.bind(
+                getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW),
+                getRootPane().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT),
+                getRootPane().getActionMap(),
+                KeyEvent.VK_ESCAPE,
+                "escapeIntelDossier",
+                this::dispose);
         pack();
         setSize(Math.max(getWidth(), 520), Math.max(getHeight(), 480));
         setLocationRelativeTo(parent);
-    }
-
-    private static Window resolveOwner(Component parent) {
-        if (parent instanceof Window window) {
-            return window;
-        }
-        return SwingUtilities.getWindowAncestor(parent);
     }
 
     private void buildUi() {

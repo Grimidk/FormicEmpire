@@ -33,6 +33,7 @@ public class IntroPanel extends JPanel {
     private Timer advanceTimer;
     private int slideIndex;
     private long lastSkipMs;
+    private boolean finished;
 
     public IntroPanel(MainFrame frame) {
         this.frame = frame;
@@ -86,6 +87,7 @@ public class IntroPanel extends JPanel {
 
     private void beginIntro() {
         cancelAdvance();
+        finished = false;
         slideIndex = SLIDE_STUDIO;
         Cursor clickable = AssetStyles.cursorClickable();
         setCursor(clickable);
@@ -153,6 +155,10 @@ public class IntroPanel extends JPanel {
             showLicenseSlide();
             scheduleNextSlide(LICENSE_SLIDE_MS);
         } else {
+            if (finished) {
+                return;
+            }
+            finished = true;
             frame.showCard(MainFrame.CARD_INIT);
         }
     }

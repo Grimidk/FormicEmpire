@@ -2,7 +2,11 @@ package com.grimidk.formicempire.classes.entities.services.world;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
@@ -10,6 +14,7 @@ import com.grimidk.formicempire.classes.constants.unlocks.Building;
 import com.grimidk.formicempire.classes.constants.world.DisasterType;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyStarterService;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyUnassignedAntService;
@@ -22,9 +27,11 @@ import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.registries.DeathCause;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.infrasctructure.registries.WorldSpaces;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 
@@ -50,11 +57,7 @@ public class WorldDisasterService {
         if (world == null || world.getHexes() == null) {
             return;
         }
-        for (Hex hex : world.getHexes()) {
-            if (hex != null && hex.getDisasterType() != null) {
-                hex.tickDisasterHour();
-            }
-        }
+        world.tickActiveDisasterHexes();
     }
 
     public void triggerGlobalEclipse(World world) {
@@ -275,7 +278,7 @@ public class WorldDisasterService {
         if (target == null) {
             List<Hex> woodland = new ArrayList<>();
             for (Hex h : world.getHexes()) {
-                if (h != null && (h.getBiome() == GameConstants.BIOME_FOREST || h.getBiome() == GameConstants.BIOME_JUNGLE)) {
+                if (h != null && h.getDisasterType() == null && (h.getBiome() == GameConstants.BIOME_FOREST || h.getBiome() == GameConstants.BIOME_JUNGLE)) {
                     woodland.add(h);
                 }
             }
@@ -309,7 +312,7 @@ public class WorldDisasterService {
         if (target == null) {
             List<Hex> shelf = new ArrayList<>();
             for (Hex h : world.getHexes()) {
-                if (h != null && h.getBiome() == GameConstants.BIOME_ICE_FIELD && bordersOcean(h)) {
+                if (h != null && h.getDisasterType() == null && h.getBiome() == GameConstants.BIOME_ICE_FIELD && bordersOcean(h)) {
                     shelf.add(h);
                 }
             }
@@ -321,10 +324,20 @@ public class WorldDisasterService {
             return false;
         }
 
+        Colony colony = target.getColony();
+        boolean cryobioticShelter = colony != null && colony.hasUpgrade(GameUnlocks.ASSIMILATED_COLDRESIST);
         target.recordDisaster(GameConstants.DISASTER_ICE_COLLAPSE);
+        if (cryobioticShelter) {
+            killOutsideWorkingAnts(colony, GameNumbers.ASSIMILATED_COLDRESIST_ICE_COLLAPSE_CASUALTY_FRACTION);
+            colony.logEvent(ColonyLogPrefixes.DISASTER + " "
+                    + LanguageStrings.get(LanguageStrings.LOG_DISASTER_ICE_COLLAPSE_FMT));
+            recordDisasterHistory(world, GameConstants.DISASTER_ICE_COLLAPSE, target,
+                    "cryobiotic shelter survived ice collapse");
+            return true;
+        }
+
         world.getBiomeTransformationService().applyIceCollapseTransformation(world, target);
 
-        Colony colony = target.getColony();
         if (colony != null) {
             Dynasty dynasty = colony.getDynasty();
             colony.logEvent(ColonyLogPrefixes.DISASTER + " "
@@ -358,7 +371,7 @@ public class WorldDisasterService {
         if (target == null) {
             List<Hex> oceanEdge = new ArrayList<>();
             for (Hex h : world.getHexes()) {
-                if (h != null && HexWaterCrossing.isOceanHex(h) && bordersIceField(h)) {
+                if (h != null && h.getDisasterType() == null && HexWaterCrossing.isOceanHex(h) && bordersIceField(h)) {
                     oceanEdge.add(h);
                 }
             }
@@ -380,6 +393,70 @@ public class WorldDisasterService {
     public static int killOutsideWorkingAnts(Colony colony, double casualtyFraction) {
         if (colony == null || casualtyFraction <= 0.0) {
             return 0;
+        }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            AntClass[] overworldClasses = {
+                GameConstants.CLASS_WORKER,
+                GameConstants.CLASS_SOLDIER,
+                GameConstants.CLASS_MAJOR,
+                GameConstants.CLASS_DRONE,
+                GameConstants.CLASS_PRINCESS
+            };
+            int[] counts = new int[overworldClasses.length];
+            int total = 0;
+            for (int i = 0; i < overworldClasses.length; i++) {
+                counts[i] = summary.getAvailableForTrade(overworldClasses[i]);
+                total += counts[i];
+            }
+            if (total <= 0) {
+                return 0;
+            }
+            int killCount = Math.min(total, Math.max(1, (int) Math.round(total * casualtyFraction)));
+            int killedTotal = 0;
+            boolean princessDied = false;
+            int remaining = killCount;
+            int remainingTotal = total;
+            for (int i = 0; i < overworldClasses.length && remaining > 0; i++) {
+                if (counts[i] <= 0) {
+                    continue;
+                }
+                int take;
+                if (i == overworldClasses.length - 1 || remainingTotal <= remaining) {
+                    take = Math.min(counts[i], remaining);
+                } else {
+                    double exact = remaining * (double) counts[i] / remainingTotal;
+                    int floor = (int) exact;
+                    take = floor + (GameRandom.nextDouble() < (exact - floor) ? 1 : 0);
+                    take = Math.min(counts[i], Math.min(remaining, take));
+                }
+                if (take > 0) {
+                    int killed = summary.removeFromClass(overworldClasses[i], take);
+                    killedTotal += killed;
+                    remaining -= killed;
+                    if (killed > 0 && overworldClasses[i] == GameConstants.CLASS_PRINCESS) {
+                        princessDied = true;
+                    }
+                }
+                remainingTotal -= counts[i];
+            }
+            if (remaining > 0) {
+                for (int i = 0; i < overworldClasses.length && remaining > 0; i++) {
+                    int avail = summary.getCount(overworldClasses[i]);
+                    if (avail > 0) {
+                        int killed = summary.removeFromClass(overworldClasses[i], Math.min(avail, remaining));
+                        killedTotal += killed;
+                        remaining -= killed;
+                        if (killed > 0 && overworldClasses[i] == GameConstants.CLASS_PRINCESS) {
+                            princessDied = true;
+                        }
+                    }
+                }
+            }
+            if (killedTotal > 0) {
+                colony.recordSummarizedDeaths(killedTotal, DeathCause.DISASTER, false, princessDied, true);
+            }
+            return killedTotal;
         }
         Engine engine = ColonyUnassignedAntService.resolveEngine(colony);
         List<Ant> victims = new ArrayList<>();
@@ -411,6 +488,8 @@ public class WorldDisasterService {
         int killCount = Math.max(1, (int) Math.round(victims.size() * casualtyFraction));
         killCount = Math.min(killCount, victims.size());
 
+        List<Ant> killed = new ArrayList<>(killCount);
+        Map<AntClass, Set<Ant>> killedByClass = new HashMap<>();
         for (int i = 0; i < killCount; i++) {
             Ant victim = victims.get(i);
             AntClass originalType = victim.getAntClass();
@@ -418,19 +497,38 @@ public class WorldDisasterService {
             boolean wasOnTrade = victim.isOnTrade();
 
             victim.goDie(colony, DeathCause.DISASTER);
-            colony.recordAntDeath(victim, DeathCause.DISASTER);
+            killed.add(victim);
+            killedByClass
+                    .computeIfAbsent(originalType, ignored -> Collections.newSetFromMap(new IdentityHashMap<>()))
+                    .add(victim);
             colony.handleAntCasualtyAftermath(victim, originalType, formerRole, wasOnTrade);
-
-            List<Ant> antList = colony.getAntsByClass(originalType);
+        }
+        for (Map.Entry<AntClass, Set<Ant>> entry : killedByClass.entrySet()) {
+            List<Ant> antList = colony.getAntsByClass(entry.getKey());
             if (antList != null) {
-                antList.remove(victim);
+                antList.removeIf(entry.getValue()::contains);
             }
         }
+        colony.recordAntDeathsBatch(killed, DeathCause.DISASTER);
         return killCount;
     }
 
     private static void killAllAntsInColony(Colony colony) {
         if (colony == null) {
+            return;
+        }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int total = summary.getTotalLiving();
+            if (total <= 0) {
+                return;
+            }
+            boolean hadQueens = summary.getCount(GameConstants.CLASS_QUEEN) > 0;
+            boolean hadPrincesses = summary.getCount(GameConstants.CLASS_PRINCESS) > 0;
+            for (int i = 0; i < 9; i++) {
+                summary.clearClass(ColonyPopulationSummary.classAt(i));
+            }
+            colony.recordSummarizedDeaths(total, DeathCause.DISASTER, hadQueens, hadPrincesses, true);
             return;
         }
         for (AntClass ac : GameConstants.getAntClasses()) {
@@ -483,11 +581,11 @@ public class WorldDisasterService {
             return pairs;
         }
         for (Hex h : world.getHexes()) {
-            if (h == null || h.getPlateId() <= 0) {
+            if (h == null || h.getPlateId() <= 0 || h.getDisasterType() != null) {
                 continue;
             }
             for (Hex n : h.getAdjacentNeighbors()) {
-                if (n != null && n.getPlateId() > 0 && n.getPlateId() != h.getPlateId()) {
+                if (n != null && n.getPlateId() > 0 && n.getPlateId() != h.getPlateId() && n.getDisasterType() == null) {
                     if (h.getQ() < n.getQ() || (h.getQ() == n.getQ() && h.getR() < n.getR())) {
                         pairs.add(new Hex[] {h, n});
                     }
@@ -538,7 +636,7 @@ public class WorldDisasterService {
     private static Hex pickRandomCoastalLandHex(World world) {
         List<Hex> coastal = new ArrayList<>();
         for (Hex h : world.getHexes()) {
-            if (h != null && HexWaterCrossing.isLandHex(h) && (h.isCoastal() || bordersOcean(h))) {
+            if (h != null && h.getDisasterType() == null && HexWaterCrossing.isLandHex(h) && (h.isCoastal() || bordersOcean(h))) {
                 coastal.add(h);
             }
         }
@@ -551,8 +649,10 @@ public class WorldDisasterService {
     private static Hex pickRandomInlandFlatHex(World world) {
         List<Hex> inlandFlat = new ArrayList<>();
         for (Hex h : world.getHexes()) {
-            if (h != null && HexWaterCrossing.isLandHex(h) && !h.isCoastal()
-                    && (h.getBiome() == GameConstants.BIOME_PLAINS || h.getBiome() == GameConstants.BIOME_PRAIRIE)) {
+            if (h != null && h.getDisasterType() == null && HexWaterCrossing.isLandHex(h) && !h.isCoastal()
+                    && (h.getBiome() == GameConstants.BIOME_PLAINS
+                            || h.getBiome() == GameConstants.BIOME_PRAIRIE
+                            || h.getBiome() == GameConstants.BIOME_SAVANNA)) {
                 inlandFlat.add(h);
             }
         }
@@ -565,7 +665,7 @@ public class WorldDisasterService {
     private static Hex pickRandomLandHex(World world) {
         List<Hex> land = new ArrayList<>();
         for (Hex h : world.getHexes()) {
-            if (h != null && HexWaterCrossing.isLandHex(h)) {
+            if (h != null && h.getDisasterType() == null && HexWaterCrossing.isLandHex(h)) {
                 land.add(h);
             }
         }
@@ -578,7 +678,7 @@ public class WorldDisasterService {
     private static Hex pickRandomHexByBiome(World world, com.grimidk.formicempire.classes.constants.world.Biome biome) {
         List<Hex> matches = new ArrayList<>();
         for (Hex h : world.getHexes()) {
-            if (h != null && h.getBiome() == biome) {
+            if (h != null && h.getDisasterType() == null && h.getBiome() == biome) {
                 matches.add(h);
             }
         }
@@ -591,6 +691,13 @@ public class WorldDisasterService {
     private static void recordDisasterHistory(World world, DisasterType type, Hex hex, String details) {
         if (world == null || type == null || hex == null) {
             return;
+        }
+        if (world.getEngine() != null) {
+            Dynasty player = world.findPlayerDynasty();
+            if (player != null && player.isHexKnown(hex)) {
+                world.getEngine().getGlossaryDiscoveryService().discover(
+                        GlossaryDiscoveryService.Category.DISASTER, type.getId());
+            }
         }
         String locationArg = hex.getColony() != null
                 ? WorldHistoryEvent.colonyArg(hex.getColony().getId())

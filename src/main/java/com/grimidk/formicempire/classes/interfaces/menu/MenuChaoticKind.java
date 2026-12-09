@@ -4,5 +4,8 @@ public enum MenuChaoticKind {
     OVERWORLD,
     COLONY,
     BATTLE,
-    CONVOY
+    HUNT,
+    INVASION,
+    CONVOY,
+    NUPTIAL_FLIGHT
 }

@@ -585,4 +585,77 @@ class WarCreatureCombatServiceTest {
         ColonyMilitaryService.refreshColonyMilitaryPower(colony);
         ColonyMilitaryService.refreshDynastyMilitaryPower(dynasty);
     }
+
+    @Test
+    void medicTriageRescuesFatallyStruckActiveAntToReserveOnce() {
+        defender.unlockUpgrade(GameUnlocks.ASSIMILATED_MEDIC);
+        WarBattleState state = WarCreatureCombatService.getState(war);
+        assertNotNull(state);
+        WarBattleSideState defSide = state.getDefender();
+        WarBattleParticipant victim = defSide.getActive(GameConstants.BATTLE_LINE_INFANTRY).get(0);
+        assertNotNull(victim);
+
+        victim.applyBattleDamage(victim.getBattleHealth());
+        assertFalse(WarCreatureCombatService.tryTriageParticipant(state, victim, defSide, 0.99));
+        assertTrue(WarCreatureCombatService.tryTriageParticipant(state, victim, defSide, 0.0));
+        assertTrue(victim.hasBeenTriaged());
+        assertTrue(victim.isAlive());
+        assertFalse(defSide.getActive(GameConstants.BATTLE_LINE_INFANTRY).contains(victim));
+        assertTrue(defSide.getReserve(GameConstants.BATTLE_LINE_INFANTRY).contains(victim));
+        assertTrue(victim.getBattleHealth() >= 1f);
+        assertFalse(WarCreatureCombatService.tryTriageParticipant(state, victim, defSide, 0.0));
+        WarCreatureCombatService.clear(war);
+    }
+
+    @Test
+    void weatherAndDisasterModifiersApplySymmetricallyAndProtectHexAssaultQueen() {
+        assertEquals(1, GameNumbers.weatherD6AccuracyPenalty(
+                GameConstants.WEATHER_FOG, GameConstants.BATTLE_LINE_INFANTRY));
+        assertEquals(1, GameNumbers.weatherD6AccuracyPenalty(
+                GameConstants.WEATHER_WIND, GameConstants.BATTLE_LINE_AIR_SUPPORT));
+        assertEquals(0, GameNumbers.weatherD6AccuracyPenalty(
+                GameConstants.WEATHER_WIND, GameConstants.BATTLE_LINE_INFANTRY));
+        assertEquals(GameNumbers.BATTLE_WEATHER_COLD_HEAT_DAMAGE_MULT,
+                GameNumbers.weatherDamageMultiplier(GameConstants.WEATHER_SNOW));
+        assertEquals(GameNumbers.BATTLE_WEATHER_STORM_DAMAGE_MULT,
+                GameNumbers.weatherDamageMultiplier(GameConstants.WEATHER_THUNDER));
+        assertEquals(GameNumbers.BATTLE_DISASTER_SEVERE_HP_FRACTION,
+                GameNumbers.disasterBattleHazardHpFraction(GameConstants.DISASTER_VOLCANO));
+        assertEquals(GameNumbers.BATTLE_DISASTER_STANDARD_HP_FRACTION,
+                GameNumbers.disasterBattleHazardHpFraction(GameConstants.DISASTER_EARTHQUAKE));
+        assertEquals(4, GameNumbers.computeD6HitTarget(3, 0f, 1f, false, 0f, 1));
+
+        WarBattleState state = WarCreatureCombatService.getState(war);
+        assertNotNull(state);
+        WarBattleParticipant atkInf = state.getAttacker().getActive(GameConstants.BATTLE_LINE_INFANTRY).get(0);
+        WarBattleParticipant defInf = state.getDefender().getActive(GameConstants.BATTLE_LINE_INFANTRY).get(0);
+        float atkBefore = atkInf.getBattleHealth();
+        float defBefore = defInf.getBattleHealth();
+
+        state.setAtmosphere(GameConstants.WEATHER_FOG, GameConstants.DISASTER_VOLCANO);
+        WarCreatureCombatService.tick(war, 1);
+        assertEquals(GameConstants.WEATHER_FOG, state.getWeather());
+        assertEquals(GameConstants.DISASTER_VOLCANO, state.getDisaster());
+        assertTrue(atkInf.getBattleHealth() < atkBefore);
+        assertTrue(defInf.getBattleHealth() < defBefore);
+        WarCreatureCombatService.clear(war);
+
+        WarBattleState hexState = WarCreatureCombatService.startHexBattle(war, attacker, defenderColony, 2);
+        assertNotNull(hexState);
+        WarBattleParticipant queen = null;
+        for (WarBattleParticipant p : hexState.getDefender().getActive(GameConstants.BATTLE_LINE_INFANTRY)) {
+            if (p.isQueen()) {
+                queen = p;
+                break;
+            }
+        }
+        assertNotNull(queen);
+        queen.applyBattleDamage(queen.getBattleHealth() - 1f);
+        hexState.setNextPhaseIndex(1);
+        hexState.setAtmosphere(GameConstants.WEATHER_HEAVY_RAIN, GameConstants.DISASTER_METEOR);
+        WarCreatureCombatService.tick(war, 2);
+        assertTrue(queen.isAlive());
+        assertTrue(queen.getBattleHealth() >= 1f);
+        WarCreatureCombatService.clear(war);
+    }
 }

@@ -1,8 +1,12 @@
 package com.grimidk.formicempire.classes.entities.services.world;
 
+import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
+import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.Weather;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.services.shared.HexWaterCrossing;
 import com.grimidk.formicempire.classes.entities.world.Hex;
@@ -14,8 +18,10 @@ import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.registries.DeathCause;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.infrasctructure.registries.SoundEffects;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 
@@ -347,9 +353,15 @@ public final class WarProgressService {
         }
         float borderOdds = borderAi / (float) Math.max(1, borderEnemy);
 
-        ColonyMilitaryService.refreshColonyMilitaryPower(contested);
-        ColonyMilitaryService.refreshDynastyMilitaryPower(stageAttacker);
-        ColonyMilitaryService.refreshDynastyMilitaryPower(ai);
+        if (contested.getMilitaryPower() <= 0) {
+            ColonyMilitaryService.refreshColonyMilitaryPower(contested);
+        }
+        if (stageAttacker.getMilitaryPower() <= 0 && !stageAttacker.getColonies().isEmpty()) {
+            ColonyMilitaryService.refreshDynastyMilitaryPower(stageAttacker);
+        }
+        if (ai.getMilitaryPower() <= 0 && !ai.getColonies().isEmpty()) {
+            ColonyMilitaryService.refreshDynastyMilitaryPower(ai);
+        }
         int hexDefense = ColonyMilitaryService.computeHexDefenseEffectivePower(contested);
         int hexAssault = ColonyMilitaryService.computeHexAssaultEffectiveAttackerPower(stageAttacker);
         if (hexDefense <= 0 || hexAssault <= 0) {
@@ -376,8 +388,12 @@ public final class WarProgressService {
         if (counterTarget == null) {
             return false;
         }
-        ColonyMilitaryService.refreshColonyMilitaryPower(counterTarget);
-        ColonyMilitaryService.refreshDynastyMilitaryPower(ai);
+        if (counterTarget.getMilitaryPower() <= 0) {
+            ColonyMilitaryService.refreshColonyMilitaryPower(counterTarget);
+        }
+        if (ai.getMilitaryPower() <= 0 && !ai.getColonies().isEmpty()) {
+            ColonyMilitaryService.refreshDynastyMilitaryPower(ai);
+        }
         int counterDefense = ColonyMilitaryService.computeHexDefenseEffectivePower(counterTarget);
         int counterAssault = ColonyMilitaryService.computeHexAssaultEffectiveAttackerPower(ai);
         if (counterAssault <= 0) {
@@ -387,12 +403,29 @@ public final class WarProgressService {
         return counterOdds >= GameNumbers.WAR_AI_HEX_BAIT_MIN_COUNTER_ODDS;
     }
 
+    private static void syncBattleAtmosphere(World world, War war, WarBattleState state) {
+        if (world == null || state == null) {
+            return;
+        }
+        Hex battleHex = WarBattleSceneBuilder.resolveBattleHex(world, war);
+        Weather weather = (battleHex != null && battleHex.getLocalWeather() != null)
+                ? battleHex.getLocalWeather()
+                : world.getWeather();
+        DisasterType disaster = (battleHex != null
+                && battleHex.getDisasterType() != null
+                && battleHex.getDisasterAgeHours() < GameNumbers.DISASTER_GAME_AREA_EFFECT_HOURS)
+                ? battleHex.getDisasterType()
+                : null;
+        state.setAtmosphere(weather, disaster);
+    }
+
     private static void resolveActiveClashHour(World world, War war, Dynasty stageAttacker, Dynasty stageDefender) {
         if (!WarCreatureCombatService.hasLivingCombatants(war)) {
             WarCreatureCombatService.clear(war);
             var state = WarCreatureCombatService.startBorderBattle(war, stageAttacker, stageDefender, world.getDay());
             applyRiverBattleFlag(world, war, state);
         }
+        syncBattleAtmosphere(world, war, WarCreatureCombatService.getState(war));
         WarCreatureCombatService.TickOutcome outcome = WarCreatureCombatService.tick(war, world.getDay());
         ColonyMilitaryService.refreshDynastyMilitaryPower(stageAttacker);
         ColonyMilitaryService.refreshDynastyMilitaryPower(stageDefender);
@@ -440,6 +473,7 @@ public final class WarProgressService {
         WarCreatureCombatService.clear(war);
         var state = WarCreatureCombatService.startHexBattle(war, activeWinner, reserveTarget, world.getDay());
         applyRiverBattleFlag(world, war, state);
+        syncBattleAtmosphere(world, war, state);
         if (state != null && state.getAttacker().livingActiveSize() <= 0) {
             WarCreatureCombatService.clear(war);
             enterRedeploying(world, war,
@@ -455,6 +489,7 @@ public final class WarProgressService {
             var state = WarCreatureCombatService.startHexBattle(war, stageAttacker, contested, world.getDay());
             applyRiverBattleFlag(world, war, state);
         }
+        syncBattleAtmosphere(world, war, WarCreatureCombatService.getState(war));
         WarCreatureCombatService.TickOutcome outcome = WarCreatureCombatService.tick(war, world.getDay());
         ColonyMilitaryService.refreshColonyMilitaryPower(contested);
         ColonyMilitaryService.refreshDynastyMilitaryPower(stageAttacker);
@@ -855,7 +890,56 @@ public final class WarProgressService {
         return Math.min(power, Math.max(0, loss));
     }
 
+    public static int applyMedicCasualtyReduction(Dynasty dynasty, int powerLoss) {
+        if (dynasty == null || powerLoss <= 0 || !dynasty.hasUpgrade(GameUnlocks.ASSIMILATED_MEDIC)) {
+            return powerLoss;
+        }
+        return Math.max(0, Math.round(powerLoss * (1f - GameNumbers.ASSIMILATED_MEDIC_CASUALTY_REDUCTION)));
+    }
+
     private static void applyActivePoolLoss(Dynasty dynasty, int powerLoss) {
+        int effectiveLoss = applyMedicCasualtyReduction(dynasty, powerLoss);
+        if (dynasty == null || effectiveLoss <= 0) {
+            return;
+        }
+        int totalActive = ColonyMilitaryService.powerForWarStanding(dynasty);
+        if (totalActive <= 0) {
+            return;
+        }
+        for (Colony colony : dynasty.getColonies()) {
+            int colonyActive = colony.getActiveMilitaryPower();
+            if (colonyActive <= 0) {
+                continue;
+            }
+            int colonyLoss = Math.min(colonyActive,
+                    (int) Math.round(effectiveLoss * (colonyActive / (double) totalActive)));
+            reduceColonyActiveMilitary(colony, colonyLoss);
+        }
+    }
+
+    private static void applyHexAssaultAttackerLoss(Dynasty dynasty, int powerLoss) {
+        int effectiveLoss = applyMedicCasualtyReduction(dynasty, powerLoss);
+        if (dynasty == null || effectiveLoss <= 0) {
+            return;
+        }
+        int siegePower = ColonyMilitaryService.computeSiegeAssaultPower(dynasty);
+        int borderPower = ColonyMilitaryService.powerForWarStanding(dynasty);
+        int total = siegePower + borderPower;
+        if (total <= 0) {
+            return;
+        }
+        int siegeLoss = Math.min(siegePower,
+                (int) Math.round(effectiveLoss * (siegePower / (double) total)));
+        int borderLoss = Math.max(0, effectiveLoss - siegeLoss);
+        if (borderLoss > 0) {
+            applyActivePoolLossRaw(dynasty, borderLoss);
+        }
+        if (siegeLoss > 0) {
+            reduceSiegeAssaultPower(dynasty, siegeLoss);
+        }
+    }
+
+    private static void applyActivePoolLossRaw(Dynasty dynasty, int powerLoss) {
         if (dynasty == null || powerLoss <= 0) {
             return;
         }
@@ -871,27 +955,6 @@ public final class WarProgressService {
             int colonyLoss = Math.min(colonyActive,
                     (int) Math.round(powerLoss * (colonyActive / (double) totalActive)));
             reduceColonyActiveMilitary(colony, colonyLoss);
-        }
-    }
-
-    private static void applyHexAssaultAttackerLoss(Dynasty dynasty, int powerLoss) {
-        if (dynasty == null || powerLoss <= 0) {
-            return;
-        }
-        int siegePower = ColonyMilitaryService.computeSiegeAssaultPower(dynasty);
-        int borderPower = ColonyMilitaryService.powerForWarStanding(dynasty);
-        int total = siegePower + borderPower;
-        if (total <= 0) {
-            return;
-        }
-        int siegeLoss = Math.min(siegePower,
-                (int) Math.round(powerLoss * (siegePower / (double) total)));
-        int borderLoss = Math.max(0, powerLoss - siegeLoss);
-        if (borderLoss > 0) {
-            applyActivePoolLoss(dynasty, borderLoss);
-        }
-        if (siegeLoss > 0) {
-            reduceSiegeAssaultPower(dynasty, siegeLoss);
         }
     }
 
@@ -1000,17 +1063,44 @@ public final class WarProgressService {
             remaining -= reduceHexDefenseOnlyRoleCounts(colony, remaining);
         }
         if (remaining > 0) {
-            remaining -= reduceAntList(colony.getSoldiers(), remaining,
-                    GameConstants.CLASS_SOLDIER.getMilitaryWeight());
-            remaining -= reduceAntList(colony.getMajors(), remaining,
-                    GameConstants.CLASS_MAJOR.getMilitaryWeight());
-            remaining -= reduceAntList(colony.getWorkers(), remaining,
-                    GameConstants.CLASS_WORKER.getMilitaryWeight());
+            ColonyPopulationSummary summary = colony.getPopulationSummary();
+            if (summary != null) {
+                remaining -= reduceSummarizedCaste(colony, summary, GameConstants.CLASS_SOLDIER, remaining,
+                        GameConstants.CLASS_SOLDIER.getMilitaryWeight());
+                remaining -= reduceSummarizedCaste(colony, summary, GameConstants.CLASS_MAJOR, remaining,
+                        GameConstants.CLASS_MAJOR.getMilitaryWeight());
+                remaining -= reduceSummarizedCaste(colony, summary, GameConstants.CLASS_WORKER, remaining,
+                        GameConstants.CLASS_WORKER.getMilitaryWeight());
+            } else {
+                remaining -= reduceAntList(colony.getSoldiers(), remaining,
+                        GameConstants.CLASS_SOLDIER.getMilitaryWeight());
+                remaining -= reduceAntList(colony.getMajors(), remaining,
+                        GameConstants.CLASS_MAJOR.getMilitaryWeight());
+                remaining -= reduceAntList(colony.getWorkers(), remaining,
+                        GameConstants.CLASS_WORKER.getMilitaryWeight());
+            }
         }
         if (remaining > 0) {
             eliminateColonyQueens(colony);
         }
         ColonyMilitaryService.refreshColonyMilitaryPower(colony);
+    }
+
+    private static int reduceSummarizedCaste(
+            Colony colony, ColonyPopulationSummary summary, AntClass type, int pointBudget, int weightPerAnt) {
+        if (pointBudget <= 0 || weightPerAnt <= 0) {
+            return 0;
+        }
+        int count = summary.getCount(type);
+        if (count <= 0) {
+            return 0;
+        }
+        int remove = Math.min(count, (pointBudget + weightPerAnt - 1) / weightPerAnt);
+        int killed = summary.removeFromClass(type, remove);
+        if (killed > 0) {
+            colony.recordSummarizedDeaths(killed, DeathCause.CONFLICT, false, false, true);
+        }
+        return killed * weightPerAnt;
     }
 
     private static int reduceHexDefenseOnlyRoleCounts(Colony colony, int pointBudget) {
@@ -1053,6 +1143,17 @@ public final class WarProgressService {
         }
         WarCombatSkillService.sacrificeShieldingDefenders(colony, Integer.MAX_VALUE);
         if (WarCombatSkillService.countShieldingDefenders(colony) > 0) {
+            return;
+        }
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            int count = summary.getCount(GameConstants.CLASS_QUEEN);
+            if (count > 0) {
+                int killed = summary.removeFromClass(GameConstants.CLASS_QUEEN, count);
+                if (killed > 0) {
+                    colony.recordSummarizedDeaths(killed, DeathCause.CONFLICT, true, false, false);
+                }
+            }
             return;
         }
         colony.getQueens().clear();

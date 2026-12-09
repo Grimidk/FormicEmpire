@@ -82,6 +82,14 @@ public class MenuSideRailPanel extends JPanel {
         applyTooltips();
     }
 
+    public void setButtonsEnabled(boolean enabled) {
+        discordButton.setEnabled(enabled);
+        instagramButton.setEnabled(enabled);
+        helpButton.setEnabled(enabled);
+        feedbackButton.setEnabled(enabled);
+        settingsButton.setEnabled(enabled);
+    }
+
     public void refreshTheme() {
         styleRailButton(discordButton, GameConstants.ICON_SOCIAL_DISCORD);
         styleRailButton(instagramButton, GameConstants.ICON_SOCIAL_INSTAGRAM);

@@ -1,12 +1,12 @@
 package com.grimidk.formicempire.classes.entities.services.dynasty;
 
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyMilitaryService;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +23,7 @@ import com.grimidk.formicempire.classes.constants.dynasty.PactRequestIncomingPol
 import com.grimidk.formicempire.classes.constants.misc.ResourceType;
 import com.grimidk.formicempire.classes.constants.dynasty.TradeMethod;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.CrossDynastyTradeProposal;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.world.Bridge;
@@ -44,6 +45,32 @@ public class DynastyDiplomacyService {
 
     public static boolean isDiplomaticallyContactable(Dynasty dynasty) {
         return dynasty != null && dynasty.isActiveForDiplomacy();
+    }
+
+    public static boolean hasDiplomaticDiscovery(Dynasty actor, Dynasty target, World world) {
+        if (actor == null || target == null || actor == target) {
+            return false;
+        }
+        if (world == null || world.getHexes() == null || world.getHexes().isEmpty()) {
+            return true;
+        }
+        if (actor.isPlayer() && world.getEngine() != null && world.getEngine().isCheatRevealMap()) {
+            return true;
+        }
+        boolean targetHasPlacedColony = false;
+        for (Colony colony : target.getColonies()) {
+            if (colony != null && world.getHexOfColony(colony) != null) {
+                targetHasPlacedColony = true;
+                break;
+            }
+        }
+        if (!targetHasPlacedColony) {
+            return true;
+        }
+        if (actor.getKnownHexCount() == 0) {
+            actor.initKnownHexes(world);
+        }
+        return actor.hasDiscoveredDynasty(target, world);
     }
 
     public static boolean meetsWarDeclarationPopulationRequirement(Dynasty dynasty) {
@@ -140,6 +167,9 @@ public class DynastyDiplomacyService {
                 || !isDiplomaticallyContactable(dynasty) || !isDiplomaticallyContactable(other)) {
             return false;
         }
+        if (!hasDiplomaticDiscovery(dynasty, other, world)) {
+            return false;
+        }
         if (hasNonAggressionPact(other)) {
             return false;
         }
@@ -196,6 +226,9 @@ public class DynastyDiplomacyService {
         }
 
         if (other.isPlayer()) {
+            if (!hasDiplomaticDiscovery(other, dynasty, world)) {
+                return;
+            }
             other.getDiplomacyService().handleIncomingPactRequest(dynasty, world);
             return;
         }
@@ -416,6 +449,9 @@ public class DynastyDiplomacyService {
         if (other == null || other == dynasty || !isDiplomaticallyContactable(dynasty) || !isDiplomaticallyContactable(other)) {
             return false;
         }
+        if (!hasDiplomaticDiscovery(dynasty, other, world)) {
+            return false;
+        }
         if (!meetsWarDeclarationPopulationRequirement(dynasty)) {
             return false;
         }
@@ -486,9 +522,14 @@ public class DynastyDiplomacyService {
     }
 
     private static void queueNpcWarAlertForPlayer(World world, int attackerId, int defenderId) {
+        Dynasty attacker = world.findDynastyById(attackerId);
+        Dynasty defender = world.findDynastyById(defenderId);
         for (Dynasty dynasty : world.getDynastys()) {
             if (dynasty.isPlayer() && !dynasty.isDefeated()) {
-                dynasty.addPendingNpcWarAlert(attackerId, defenderId);
+                if (hasDiplomaticDiscovery(dynasty, attacker, world)
+                        || hasDiplomaticDiscovery(dynasty, defender, world)) {
+                    dynasty.addPendingNpcWarAlert(attackerId, defenderId);
+                }
                 return;
             }
         }
@@ -670,8 +711,35 @@ public class DynastyDiplomacyService {
         return false;
     }
 
+    public Set<Dynasty> computeBorderingDynasties(World world) {
+        if (world == null || dynasty == null) {
+            return Collections.emptySet();
+        }
+        Set<Dynasty> bordering = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Colony colony : dynasty.getColonies()) {
+            Hex hex = world.getHexOfColony(colony);
+            if (hex == null) {
+                continue;
+            }
+            for (Hex neighborHex : hex.getAdjacentNeighbors()) {
+                if (neighborHex == null || neighborHex.getColony() == null) {
+                    continue;
+                }
+                Dynasty neighborDynasty = neighborHex.getColony().getDynasty();
+                if (neighborDynasty != null && neighborDynasty != dynasty) {
+                    bordering.add(neighborDynasty);
+                }
+            }
+        }
+        return bordering;
+    }
+
     public int getBorderFrictionAdjustment(Dynasty other, World world) {
-        if (!sharesBorderWith(other, world) || hasNonAggressionPact(other) || isAtWarWith(other)) {
+        return getBorderFrictionAdjustment(other, sharesBorderWith(other, world));
+    }
+
+    public int getBorderFrictionAdjustment(Dynasty other, boolean sharesBorder) {
+        if (!sharesBorder || hasNonAggressionPact(other) || isAtWarWith(other)) {
             return 0;
         }
         return GameConstants.DIPLO_MODIFIER_BORDER_FRICTION.getReputationDelta();
@@ -701,11 +769,15 @@ public class DynastyDiplomacyService {
     }
 
     public int getEffectiveDiplomaticReputation(Dynasty other, World world) {
+        return getEffectiveDiplomaticReputation(other, world, sharesBorderWith(other, world));
+    }
+
+    public int getEffectiveDiplomaticReputation(Dynasty other, World world, boolean sharesBorder) {
         if (other == null || other == dynasty) {
             return GameNumbers.DEFAULT_DIPLOMATIC_REPUTATION;
         }
         int score = dynasty.getDiplomaticReputation(other.getId())
-                + getBorderFrictionAdjustment(other, world)
+                + getBorderFrictionAdjustment(other, sharesBorder)
                 + getWarmongerAdjustment(other, world)
                 + getSameSpeciesAdjustment(other)
                 + getMilitaryReputationAdjustment(other)
@@ -838,6 +910,9 @@ public class DynastyDiplomacyService {
 
     public boolean canProposeCrossDynastyTrade(Dynasty other, World world, CrossDynastyTradeProposal.Kind kind) {
         if (other == null || other == dynasty || !isDiplomaticallyContactable(dynasty) || !isDiplomaticallyContactable(other)) {
+            return false;
+        }
+        if (!hasDiplomaticDiscovery(dynasty, other, world)) {
             return false;
         }
         if (world != null) {
@@ -1019,37 +1094,90 @@ public class DynastyDiplomacyService {
         if (HexWaterCrossing.isWaterBiome(hexA.getBiome()) || HexWaterCrossing.isWaterBiome(hexB.getBiome())) {
             return -1;
         }
-        ArrayDeque<Hex> queue = new ArrayDeque<>();
-        Map<Hex, Integer> dist = new HashMap<>();
-        queue.add(hexA);
-        dist.put(hexA, 0);
-        while (!queue.isEmpty()) {
-            Hex cur = queue.poll();
-            int d = dist.get(cur);
-            if (cur == hexB) {
-                return d;
-            }
-            List<Hex> neighbors = new ArrayList<>(java.util.Arrays.asList(cur.getAdjacentNeighbors()));
-            neighbors.addAll(HexWaterCrossing.bridgedLandHexes(cur, a));
-            for (Hex n : neighbors) {
-                if (n == null || dist.containsKey(n)) {
-                    continue;
+        Map<Hex, List<Hex>> bridgeAdj = buildCompletedLandBridgeMap(a);
+        Set<Hex> visited = new HashSet<>();
+        List<Hex> frontier = new ArrayList<>();
+        visited.add(hexA);
+        frontier.add(hexA);
+        int depth = 0;
+        while (!frontier.isEmpty()) {
+            List<Hex> nextFrontier = new ArrayList<>();
+            for (Hex cur : frontier) {
+                if (cur == hexB) {
+                    return depth;
                 }
-                if (HexWaterCrossing.isWaterBiome(n.getBiome())) {
-                    continue;
-                }
-                Colony c = n.getColony();
-                if (c != null && c.getDynasty() != null && !c.getDynasty().isDefeated()) {
-                    Dynasty owner = c.getDynasty();
-                    if (owner != a && owner != b) {
-                        continue;
+                enqueueTradeRouteNeighbor(cur.getNorth(), a, b, visited, nextFrontier);
+                enqueueTradeRouteNeighbor(cur.getNorthWest(), a, b, visited, nextFrontier);
+                enqueueTradeRouteNeighbor(cur.getNorthEast(), a, b, visited, nextFrontier);
+                enqueueTradeRouteNeighbor(cur.getSouth(), a, b, visited, nextFrontier);
+                enqueueTradeRouteNeighbor(cur.getSouthWest(), a, b, visited, nextFrontier);
+                enqueueTradeRouteNeighbor(cur.getSouthEast(), a, b, visited, nextFrontier);
+                if (bridgeAdj != null) {
+                    List<Hex> bridged = bridgeAdj.get(cur);
+                    if (bridged != null) {
+                        for (Hex n : bridged) {
+                            enqueueTradeRouteNeighbor(n, a, b, visited, nextFrontier);
+                        }
                     }
                 }
-                dist.put(n, d + 1);
-                queue.add(n);
             }
+            frontier = nextFrontier;
+            depth++;
         }
         return -1;
+    }
+
+    private static Map<Hex, List<Hex>> buildCompletedLandBridgeMap(Dynasty dynasty) {
+        if (dynasty == null || dynasty.getBridges() == null || dynasty.getBridges().isEmpty()) {
+            return null;
+        }
+        Map<Hex, List<Hex>> map = null;
+        for (Bridge bridge : dynasty.getBridges()) {
+            if (bridge == null || !bridge.isComplete()) {
+                continue;
+            }
+            Hex hexA = bridge.getHexA();
+            Hex hexB = bridge.getHexB();
+            if (hexA == null || hexB == null) {
+                continue;
+            }
+            if (HexWaterCrossing.isLandHex(hexB)) {
+                if (map == null) {
+                    map = new HashMap<>();
+                }
+                map.computeIfAbsent(hexA, ignored -> new ArrayList<>()).add(hexB);
+            }
+            if (HexWaterCrossing.isLandHex(hexA)) {
+                if (map == null) {
+                    map = new HashMap<>();
+                }
+                map.computeIfAbsent(hexB, ignored -> new ArrayList<>()).add(hexA);
+            }
+        }
+        return map;
+    }
+
+    private static void enqueueTradeRouteNeighbor(
+            Hex n,
+            Dynasty a,
+            Dynasty b,
+            Set<Hex> visited,
+            List<Hex> nextFrontier) {
+        if (n == null || visited.contains(n)) {
+            return;
+        }
+        if (HexWaterCrossing.isWaterBiome(n.getBiome())) {
+            return;
+        }
+        Colony c = n.getColony();
+        if (c != null && c.getDynasty() != null && !c.getDynasty().isDefeated()) {
+            Dynasty owner = c.getDynasty();
+            if (owner != a && owner != b) {
+                return;
+            }
+        }
+        visited.add(n);
+        nextFrontier.add(n);
     }
 
     public boolean canEstablishNonBorderingCapitalTrade(Dynasty other, World world) {
@@ -1078,16 +1206,19 @@ public class DynastyDiplomacyService {
         if (other == null || other == dynasty || world == null || tradeManager == null) {
             return TradeProposalResult.FAILED;
         }
-        if (!canEstablishNonBorderingCapitalTrade(other, world)) {
+        if (!isDiplomaticallyContactable(dynasty) || !isDiplomaticallyContactable(other)) {
             return TradeProposalResult.FAILED;
         }
-        if (!canProposeCrossDynastyTrade(other, world, CrossDynastyTradeProposal.Kind.OFFER)
-                || !canNpcProposeTradeOffer(other, world)) {
+        if (isAtWarWith(other) || !dynasty.hasUpgrade(GameUnlocks.ABILITY_TRADE)) {
             return TradeProposalResult.FAILED;
         }
         Colony origin = dynasty.getCapital();
         Colony destination = other.getCapital();
-        if (origin == null || destination == null) {
+        if (origin == null || destination == null || !meetsTradeLoyaltyRequirement(origin)) {
+            return TradeProposalResult.FAILED;
+        }
+        if (!canProposeCrossDynastyTrade(other, world, CrossDynastyTradeProposal.Kind.OFFER)
+                || !canNpcProposeTradeOffer(other, world)) {
             return TradeProposalResult.FAILED;
         }
         dynasty.bindTradeManager(tradeManager);
@@ -1104,6 +1235,10 @@ public class DynastyDiplomacyService {
         Map<AntClass, Integer> transport = DynastyTradeAutomation.buildTransport(origin);
         TradeMethod method = DynastyTradeAutomation.pickTradeMethod(dynasty, originHex, destHex);
         if (!DynastyTradeAutomation.isConvoyWorthwhile(origin, originHex, destHex, method, transport, load)) {
+            return TradeProposalResult.FAILED;
+        }
+        if (!areDynastiesMutuallyKnown(dynasty, other, world)
+                || findCapitalTradeRouteDistance(dynasty, other, world) <= 0) {
             return TradeProposalResult.FAILED;
         }
         CrossDynastyTradeProposal proposal = new CrossDynastyTradeProposal(
@@ -1654,9 +1789,9 @@ public class DynastyDiplomacyService {
                 int max = Math.min(countAvailableDiplomats(source),
                         Math.min(getMaxDiplomatsForColonyMission(), room));
                 int sent = sendDiplomatsToColony(source, target, max, tradeManager, world);
-                if (sent > 0) {
+                if (sent > 0 && target.isPlayerLoggingTarget()) {
                     int gain = sent * getDiplomatStabilityGainPerAnt();
-                    target.logEvent(ColonyLogPrefixes.AUTOMATION + " "
+                    target.logHistoryOnly(ColonyLogPrefixes.AUTOMATION + " "
                             + LanguageStrings.format(LanguageStrings.LOG_AUTO_DIPLOMAT_COLONY_FMT,
                                     sent, target.getName(), gain));
                 }
@@ -1697,6 +1832,9 @@ public class DynastyDiplomacyService {
             return false;
         }
         if (from.getDynasty() != dynasty || isAtWarWith(other)) {
+            return false;
+        }
+        if (!hasDiplomaticDiscovery(dynasty, other, world)) {
             return false;
         }
         return countAvailableDiplomats(from) > 0 && needsDiplomatMissionToDynasty(other, world);
@@ -1788,6 +1926,9 @@ public class DynastyDiplomacyService {
         if (countDynastyMissionDiplomatsToward(other) > 0) {
             return true;
         }
+        if (!hasDiplomaticDiscovery(dynasty, other, world)) {
+            return false;
+        }
         return countDynastyWideAvailableDiplomats() > 0 && needsDiplomatMissionToDynasty(other, world);
     }
 
@@ -1807,6 +1948,9 @@ public class DynastyDiplomacyService {
 
     public void assignDynastyMissionDiplomats(Dynasty other, int targetTotal, World world) {
         if (other == null || other == dynasty || world == null) {
+            return;
+        }
+        if (targetTotal > 0 && !hasDiplomaticDiscovery(dynasty, other, world)) {
             return;
         }
         int before = countDynastyMissionDiplomatsToward(other);
@@ -2002,6 +2146,11 @@ public class DynastyDiplomacyService {
         if (colony == null) {
             return 0;
         }
+        if (colony.isPopulationSummarized()) {
+            return Math.min(
+                    colony.getCasteCount(GameConstants.CLASS_PRINCESS),
+                    colony.getAssignedRoleCount(GameConstants.ROLE_DIPLOMAT));
+        }
         int count = 0;
         for (Ant ant : colony.getPrincesses()) {
             if (ant.isAlive() && ant.getRole() == GameConstants.ROLE_DIPLOMAT) {
@@ -2024,6 +2173,9 @@ public class DynastyDiplomacyService {
             return false;
         }
         if (isAtWarWith(target)) {
+            return false;
+        }
+        if (!hasDiplomaticDiscovery(dynasty, target, world)) {
             return false;
         }
         if (!isDiplomaticallyContactable(dynasty) || !isDiplomaticallyContactable(target)) {
@@ -2064,35 +2216,87 @@ public class DynastyDiplomacyService {
     }
 
     private Colony spendDynastyRandomDrones(int count) {
-        List<Ant> liveDrones = new ArrayList<>();
-        Map<Ant, Colony> owners = new HashMap<>();
+        if (count <= 0) {
+            return dynasty.getCapital();
+        }
+        int totalDrones = 0;
+        List<Colony> droneColonies = new ArrayList<>();
         for (Colony colony : dynasty.getColonies()) {
-            for (Ant drone : colony.getDrones()) {
-                if (drone.isAlive()) {
-                    liveDrones.add(drone);
-                    owners.put(drone, colony);
-                }
+            int c = colony != null ? colony.getCasteCount(GameConstants.CLASS_DRONE) : 0;
+            if (c > 0) {
+                totalDrones += c;
+                droneColonies.add(colony);
             }
         }
-        if (liveDrones.size() < count) {
+        if (totalDrones < count) {
             return null;
         }
-        Collections.shuffle(liveDrones, GameRandom.getShuffleRandom());
-        Map<Colony, Integer> spentPerColony = new HashMap<>();
-        for (int i = 0; i < count; i++) {
-            Ant drone = liveDrones.get(i);
-            Colony colony = owners.get(drone);
-            drone.goDie(colony, DeathCause.OTHER);
-            colony.getDrones().remove(drone);
-            colony.recordAntDeath(drone, DeathCause.OTHER);
-            spentPerColony.merge(colony, 1, Integer::sum);
+        Map<Colony, Integer> takeByColony = new HashMap<>();
+        int remainingTotal = totalDrones;
+        int remainingTake = count;
+        for (int i = 0; i < droneColonies.size() && remainingTake > 0; i++) {
+            Colony colony = droneColonies.get(i);
+            int available = colony.getCasteCount(GameConstants.CLASS_DRONE);
+            int take;
+            if (i == droneColonies.size() - 1) {
+                take = Math.min(available, remainingTake);
+            } else {
+                double expected = remainingTake * (double) available / remainingTotal;
+                int floor = (int) expected;
+                take = floor + (GameRandom.nextDouble() < (expected - floor) ? 1 : 0);
+                take = Math.min(available, Math.min(remainingTake, take));
+            }
+            if (take > 0) {
+                takeByColony.put(colony, take);
+                remainingTake -= take;
+            }
+            remainingTotal -= available;
+        }
+        for (int i = 0; i < droneColonies.size() && remainingTake > 0; i++) {
+            Colony colony = droneColonies.get(i);
+            int already = takeByColony.getOrDefault(colony, 0);
+            int spare = colony.getCasteCount(GameConstants.CLASS_DRONE) - already;
+            if (spare > 0) {
+                int add = Math.min(spare, remainingTake);
+                takeByColony.put(colony, already + add);
+                remainingTake -= add;
+            }
         }
         Colony logColony = null;
         int mostSpent = 0;
-        for (Map.Entry<Colony, Integer> entry : spentPerColony.entrySet()) {
-            if (entry.getValue() > mostSpent) {
-                mostSpent = entry.getValue();
-                logColony = entry.getKey();
+        for (Map.Entry<Colony, Integer> entry : takeByColony.entrySet()) {
+            Colony colony = entry.getKey();
+            int take = entry.getValue();
+            if (take <= 0) {
+                continue;
+            }
+            ColonyPopulationSummary summary = colony.getPopulationSummary();
+            int spent = 0;
+            if (summary != null) {
+                spent = summary.removeFromClass(GameConstants.CLASS_DRONE, take);
+                if (spent > 0) {
+                    colony.recordSummarizedDeaths(spent, DeathCause.OTHER, false, false, true);
+                }
+            } else {
+                List<Ant> pool = new ArrayList<>();
+                for (Ant drone : colony.getDrones()) {
+                    if (drone != null && drone.isAlive()) {
+                        pool.add(drone);
+                    }
+                }
+                Collections.shuffle(pool, GameRandom.getShuffleRandom());
+                int removeCount = Math.min(take, pool.size());
+                for (int i = 0; i < removeCount; i++) {
+                    Ant drone = pool.get(i);
+                    drone.goDie(colony, DeathCause.OTHER);
+                    colony.getDrones().remove(drone);
+                    colony.recordAntDeath(drone, DeathCause.OTHER);
+                    spent++;
+                }
+            }
+            if (spent > mostSpent) {
+                mostSpent = spent;
+                logColony = colony;
             }
         }
         if (logColony == null) {
@@ -2104,6 +2308,9 @@ public class DynastyDiplomacyService {
     private int countLiveDrones(Colony colony) {
         if (colony == null) {
             return 0;
+        }
+        if (colony.isPopulationSummarized()) {
+            return colony.getCasteCount(GameConstants.CLASS_DRONE);
         }
         int count = 0;
         for (Ant drone : colony.getDrones()) {

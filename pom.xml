@@ -61,7 +61,10 @@
                         <configuration>
                             <target>
                                 <mkdir dir="${project.build.directory}/generated-sources/translations"/>
-                                <exec executable="java" failonerror="true" dir="${project.basedir}">
+                                <condition property="java.exec" value="${java.home}/bin/java.exe" else="${java.home}/bin/java">
+                                    <os family="windows"/>
+                                </condition>
+                                <exec executable="${java.exec}" failonerror="true" dir="${project.basedir}">
                                     <arg value="${project.basedir}/tools/TranslationSheetCodegen.java"/>
                                     <arg value="${project.basedir}/src/main/resources/texts/translation_sheet.csv"/>
                                     <arg value="${project.build.directory}/generated-sources/translations"/>
@@ -140,57 +143,66 @@
                 </executions>
             </plugin>
             <plugin>
-                <groupId>com.akathist.maven.plugins.launch4j</groupId>
-                <artifactId>launch4j-maven-plugin</artifactId>
-                <version>2.5.1</version>
-                <executions>
-                    <execution>
-                        <id>l4j-clui</id>
-                        <phase>package</phase>
-                        <goals>
-                            <goal>launch4j</goal>
-                        </goals>
-                        <configuration>
-                            <headerType>gui</headerType>
-                            <chdir>.</chdir>
-                            <jar>${project.build.directory}/FormicEmpire.jar</jar>
-                            <outfile>${project.build.directory}/FormicEmpire.exe</outfile>
-                            <icon>${project.basedir}/src/main/resources/meta/icon.ico</icon>
-                            <downloadUrl>http://java.com/download</downloadUrl>
-                            <jvmArgs>-XX:+UseG1GC -Dsun.java2d.d3d=true -Dawt.useSystemAAFontSettings=on -Dswing.aatext=true</jvmArgs>
-                            <initialHeapSize>256</initialHeapSize>
-                            <maxHeapSize>1536</maxHeapSize>
-                            <classPath>
-                                <mainClass>com.grimidk.formicempire.FormicEmpire</mainClass>
-                                <preCp>anything</preCp>
-                            </classPath>
-                            <jre>
-                                <path>./jre</path>
-                                <requires64Bit>true</requires64Bit>
-                                <minVersion>17</minVersion>
-                                <requiresJdk>false</requiresJdk>
-                            </jre>
-                            <versionInfo>
-                                <fileVersion>${app.version.quad}</fileVersion>
-                                <txtFileVersion>${app.version.display}</txtFileVersion>
-                                <fileDescription>${project.name}</fileDescription>
-                                <copyright>Copyright (C) ${project.inceptionYear} ${project.organization.name}</copyright>
-                                <productVersion>${app.version.quad}</productVersion>
-                                <txtProductVersion>${app.version.display}</txtProductVersion>
-                                <productName>${project.name}</productName>
-                                <companyName>${project.organization.name}</companyName>
-                                <internalName>FormicEmpire</internalName>
-                                <originalFilename>FormicEmpire.exe</originalFilename>
-                            </versionInfo>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.1.2</version>
             </plugin>
         </plugins>
     </build>
+    <profiles>
+        <profile>
+            <id>windows-exe</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>com.akathist.maven.plugins.launch4j</groupId>
+                        <artifactId>launch4j-maven-plugin</artifactId>
+                        <version>2.5.1</version>
+                        <executions>
+                            <execution>
+                                <id>l4j-clui</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>launch4j</goal>
+                                </goals>
+                                <configuration>
+                                    <headerType>gui</headerType>
+                                    <chdir>.</chdir>
+                                    <jar>${project.build.directory}/FormicEmpire.jar</jar>
+                                    <outfile>${project.build.directory}/FormicEmpire.exe</outfile>
+                                    <icon>${project.basedir}/src/main/resources/meta/icon.ico</icon>
+                                    <downloadUrl>http://java.com/download</downloadUrl>
+                                    <jvmArgs>-XX:+UseG1GC -Dsun.java2d.d3d=true -Dawt.useSystemAAFontSettings=on -Dswing.aatext=true</jvmArgs>
+                                    <initialHeapSize>256</initialHeapSize>
+                                    <maxHeapSize>1536</maxHeapSize>
+                                    <classPath>
+                                        <mainClass>com.grimidk.formicempire.FormicEmpire</mainClass>
+                                        <preCp>anything</preCp>
+                                    </classPath>
+                                    <jre>
+                                        <path>./jre</path>
+                                        <requires64Bit>true</requires64Bit>
+                                        <minVersion>17</minVersion>
+                                        <requiresJdk>false</requiresJdk>
+                                    </jre>
+                                    <versionInfo>
+                                        <fileVersion>${app.version.quad}</fileVersion>
+                                        <txtFileVersion>${app.version.display}</txtFileVersion>
+                                        <fileDescription>${project.name}</fileDescription>
+                                        <copyright>Copyright (C) ${project.inceptionYear} ${project.organization.name}</copyright>
+                                        <productVersion>${app.version.quad}</productVersion>
+                                        <txtProductVersion>${app.version.display}</txtProductVersion>
+                                        <productName>${project.name}</productName>
+                                        <companyName>${project.organization.name}</companyName>
+                                        <internalName>FormicEmpire</internalName>
+                                        <originalFilename>FormicEmpire.exe</originalFilename>
+                                    </versionInfo>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

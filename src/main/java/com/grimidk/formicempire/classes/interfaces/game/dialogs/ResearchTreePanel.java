@@ -11,6 +11,7 @@ import com.grimidk.formicempire.classes.entities.services.shared.TriggerProgress
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.audio.SfxService;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.infrasctructure.registries.SoundEffects;
@@ -174,6 +175,25 @@ public class ResearchTreePanel extends JPanel implements UpgradeDialog.LiveUpdat
         if (detailCard.isVisible()) {
             detailCard.refreshFromSelection();
         }
+    }
+
+    private boolean isEncyclopediaObscured(Upgrade upgrade) {
+        if (!encyclopediaMode || upgrade == null || engine == null) {
+            return false;
+        }
+        if (engine.isCheatRevealGlossary()) {
+            return false;
+        }
+        return !engine.getGlossaryDiscoveryService().isDiscovered(
+                GlossaryDiscoveryService.Category.UPGRADE, upgrade.getId());
+    }
+
+    public int getRenderedNodeCount() {
+        return graph.getNodes().size();
+    }
+
+    public boolean isNodeObscured(Upgrade upgrade) {
+        return isEncyclopediaObscured(upgrade);
     }
 
     private void updateStatusLabels() {
@@ -368,6 +388,38 @@ public class ResearchTreePanel extends JPanel implements UpgradeDialog.LiveUpdat
             }
             selectedState = ResearchTreeGraph.stateFor(colony, engine, selectedUpgrade);
             Upgrade upgrade = selectedUpgrade;
+
+            if (isEncyclopediaObscured(upgrade)) {
+                String obscuredName = LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE);
+                if (!obscuredName.equals(nameLabel.getText())) {
+                    nameLabel.setText(obscuredName);
+                }
+                if (iconLabel.getIcon() != GameConstants.ICON_UNKNOWN) {
+                    iconLabel.setIcon(GameConstants.ICON_UNKNOWN);
+                }
+                setCenteredText(flavorPane, "");
+                setVisibleIfChanged(flavorPane, false);
+                setCenteredText(descriptionPane, LanguageStrings.get(LanguageStrings.HELP_HINT_UPGRADE));
+                if (tierLabel.getIcon() != null) {
+                    tierLabel.setIcon(null);
+                }
+                if (!tierLabel.getText().isEmpty()) {
+                    tierLabel.setText("");
+                }
+                tierLabel.setToolTipText(null);
+                if (!requirementLabel.getText().isEmpty()) {
+                    requirementLabel.setText("");
+                }
+                setVisibleIfChanged(requirementLabel, false);
+                clearTriggerProgressCopy();
+                setVisibleIfChanged(costLabel, false);
+                costBar.setValue(0);
+                costBar.setString("");
+                setVisibleIfChanged(costBar, false);
+                setVisibleIfChanged(buyButton, false);
+                buyButton.setToolTipText(null);
+                return;
+            }
 
             String name = upgrade.getTitleName();
             if (!name.equals(nameLabel.getText())) {
@@ -802,6 +854,9 @@ public class ResearchTreePanel extends JPanel implements UpgradeDialog.LiveUpdat
             if (node == null) {
                 return null;
             }
+            if (isEncyclopediaObscured(node.getUpgrade())) {
+                return LanguageStrings.get(LanguageStrings.HELP_UNDISCOVERED_TITLE);
+            }
             return node.getUpgrade().getDisplayName()
                     + " (" + LanguageStrings.get(LanguageStrings.UPGRADE_CLICK_FOR_DETAILS) + ")";
         }
@@ -847,12 +902,16 @@ public class ResearchTreePanel extends JPanel implements UpgradeDialog.LiveUpdat
                 g2d.setColor(AssetStyles.BACKGROUND_COLOR);
                 g2d.fillRect(rect.x, rect.y, rect.width, rect.height);
 
-                Image image = colorIcons.get(node.getUpgrade());
+                Image image = isEncyclopediaObscured(node.getUpgrade())
+                        ? GameConstants.ICON_UNKNOWN.getImage()
+                        : colorIcons.get(node.getUpgrade());
                 if (image != null) {
                     g2d.drawImage(image, iconX, iconY, NODE_SIZE, NODE_SIZE, this);
                 }
                 g2d.setStroke(new BasicStroke(BORDER_STROKE));
-                g2d.setColor(borderColor(node.getState()));
+                g2d.setColor(isEncyclopediaObscured(node.getUpgrade())
+                        ? AssetStyles.COLOR_MEDIUM_GRAY
+                        : borderColor(node.getState()));
                 g2d.drawRect(rect.x, rect.y, rect.width - 1, rect.height - 1);
             }
             g2d.dispose();

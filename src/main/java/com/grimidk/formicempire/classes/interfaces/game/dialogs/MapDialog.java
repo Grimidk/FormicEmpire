@@ -5,6 +5,7 @@ import com.grimidk.formicempire.classes.constants.dynasty.DiplomaticReputation;
 import com.grimidk.formicempire.classes.constants.misc.GameSpeed;
 import com.grimidk.formicempire.classes.constants.world.Biome;
 import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.TimeOfDay;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.world.Hex;
@@ -23,6 +24,8 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.util.GameRandom;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.HexGridMesh;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.HexMapGeometry;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.HexMapOverlays;
@@ -33,6 +36,7 @@ import com.grimidk.formicempire.classes.interfaces.ui.styles.UiScrollBarStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.styles.UiTableStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
 import com.grimidk.formicempire.classes.interfaces.ui.util.GameControlKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiResourceLoader;
 
@@ -56,9 +60,12 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.ConcurrentModificationException;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 
 public class MapDialog extends ZeroDialog {
 
@@ -86,6 +93,7 @@ public class MapDialog extends ZeroDialog {
     private final JButton fogCheatButton;
     private final JButton disasterCheatButton;
     private final JButton warCheatButton;
+    private final JButton weatherCheatButton;
     private final JButton closeButton;
     private final Runnable onHexChange;
     private final Runnable onOpenWarDialog;
@@ -101,25 +109,85 @@ public class MapDialog extends ZeroDialog {
     private boolean showDayNight = true;
     private boolean showWeather = true;
     private boolean showDisasters = true;
+    private World lastLegendWorld;
+    private int lastLegendYear = Integer.MIN_VALUE;
+    private int lastLegendDay = Integer.MIN_VALUE;
+    private int lastLegendActiveWars = -1;
+    private int lastLegendHistoryCount = -1;
+    private int lastLegendSortMode = -1;
+    private boolean lastLegendExcludeDead = true;
     public enum MapMode {
-        BIOME, HEIGHT, TECTONIC_PLATES, DYNASTIC
+        BIOME, HEIGHT, TECTONIC_PLATES, DYNASTIC, TIMEZONES
     }
     private MapMode mapMode = MapMode.BIOME;
     public static final Color FAULT_CONVERGENT_COLOR = new Color(175, 65, 230);
     public static final Color FAULT_DIVERGENT_COLOR = new Color(245, 215, 30);
     public static final Color FAULT_TRANSFORM_COLOR = new Color(50, 150, 255);
+    public static final Color TIMEZONE_BORDER_COLOR = new Color(245, 245, 250, 200);
+    public static final Color INTERNATIONAL_DATE_LINE_COLOR = new Color(255, 115, 95, 235);
+    private static final Color[] TIMEZONE_COLORS = {
+        new Color(70, 165, 165),
+        new Color(205, 155, 70),
+        new Color(85, 130, 195),
+        new Color(105, 175, 105),
+        new Color(195, 100, 90),
+        new Color(145, 105, 185),
+        new Color(165, 175, 80)
+    };
     private static final Color UNCOLONIZED_DYNASTIC_LAND_COLOR = new Color(145, 145, 145);
     private static final Color UNCOLONIZED_DYNASTIC_SEA_COLOR = new Color(70, 76, 86);
 
+    static Color resolveTimezoneColorForHex(Hex hex) {
+        if (hex == null) {
+            return TIMEZONE_COLORS[0];
+        }
+        Color base = TIMEZONE_COLORS[Math.floorMod(hex.getTimeOffset() + 12, TIMEZONE_COLORS.length)];
+        if (HexWaterCrossing.isWaterBiome(hex.getBiome())) {
+            return new Color(
+                    Math.round(base.getRed() * 0.72f),
+                    Math.round(base.getGreen() * 0.72f),
+                    Math.round(base.getBlue() * 0.72f));
+        }
+        return base;
+    }
+
+    static Color resolveTimezoneBoundaryColor(Hex a, Hex b) {
+        if (a == null || b == null || a.getTimeOffset() == b.getTimeOffset()) {
+            return null;
+        }
+        return Math.abs(a.getTimeOffset() - b.getTimeOffset()) > 1
+                ? INTERNATIONAL_DATE_LINE_COLOR
+                : TIMEZONE_BORDER_COLOR;
+    }
+
+    static String formatTimezoneBandLabel(int offset) {
+        if (offset == 0) {
+            return "UTC";
+        }
+        return offset > 0 ? ("+" + offset) : String.valueOf(offset);
+    }
+
     static Color resolveDynasticColorForHex(Hex hex) {
-        if (hex != null && hex.getColony() != null && hex.getColony().getDynasty() != null
-                && hex.getColony().getDynasty().getColor() != null) {
-            return hex.getColony().getDynasty().getColor();
+        if (hex != null && hex.getColony() != null && hex.getColony().getDynasty() != null) {
+            Color dynColor = HexMapGeometry.dynastyPaintColor(hex.getColony().getDynasty(), null);
+            if (dynColor != null) {
+                return dynColor;
+            }
         }
         if (hex != null && HexWaterCrossing.isWaterBiome(hex.getBiome())) {
             return UNCOLONIZED_DYNASTIC_SEA_COLOR;
         }
         return UNCOLONIZED_DYNASTIC_LAND_COLOR;
+    }
+
+    static boolean shouldIncludeDynastyInLegend(Dynasty dynasty, boolean excludeDead) {
+        if (dynasty == null) {
+            return false;
+        }
+        if (excludeDead) {
+            return !dynasty.isDefeated() && (dynasty.isPlayer() || dynasty.isActiveForDiplomacy());
+        }
+        return true;
     }
     private static final Color[] PLATE_COLORS = {
         new Color(185, 85, 85),
@@ -185,13 +253,14 @@ public class MapDialog extends ZeroDialog {
         this((Window) owner, engine, world, onHexChange, onOpenWarDialog, onBackToMenu);
     }
 
-    public MapDialog(Window owner, Engine engine, World world, Runnable onHexChange, Runnable onOpenWarDialog) {
+    public MapDialog(Component owner, Engine engine, World world, Runnable onHexChange, Runnable onOpenWarDialog) {
         this(owner, engine, world, onHexChange, onOpenWarDialog, null);
     }
 
-    public MapDialog(Window owner, Engine engine, World world, Runnable onHexChange, Runnable onOpenWarDialog, Runnable onBackToMenu) {
+    public MapDialog(Component owner, Engine engine, World world, Runnable onHexChange, Runnable onOpenWarDialog, Runnable onBackToMenu) {
         super(owner, LanguageStrings.DIALOG_MAP_TITLE, owner != null ? owner.getSize() : AssetStyles.MAP_DIALOG_SIZE,
-                owner instanceof JDialog ? ModalityType.DOCUMENT_MODAL : ModalityType.APPLICATION_MODAL);
+                owner instanceof InWindowDialog ? Dialog.ModalityType.DOCUMENT_MODAL : Dialog.ModalityType.APPLICATION_MODAL);
+        setFillParent(true);
         this.engine = engine;
         this.world = world;
         if (this.world != null) {
@@ -329,6 +398,17 @@ public class MapDialog extends ZeroDialog {
         warCheatButton.addActionListener(e -> triggerRandomWarCheat());
         zoomRail.add(Box.createVerticalStrut(4));
         zoomRail.add(warCheatButton);
+
+        weatherCheatButton = new JButton();
+        weatherCheatButton.setFocusable(false);
+        weatherCheatButton.setAlignmentX(Component.CENTER_ALIGNMENT);
+        configureMapActionIconButton(weatherCheatButton, "/icons/weather/Thunder.png", LanguageStrings.MAP_WEATHER_CHEAT, LanguageStrings.MAP_WEATHER_CHEAT_TT, true);
+        if (weatherCheatButton.getIcon() == null) {
+            weatherCheatButton.setText("R");
+        }
+        weatherCheatButton.addActionListener(e -> triggerRandomWeatherCheat());
+        zoomRail.add(Box.createVerticalStrut(4));
+        zoomRail.add(weatherCheatButton);
 
         conquerButton = new JButton();
         conquerButton.setFocusable(false);
@@ -590,6 +670,12 @@ public class MapDialog extends ZeroDialog {
             int year = activeHex != null ? w.getLocalYear(activeHex) : w.getYear();
             dateTimeLabel.setText(String.format("%02d:%02d %02d/%02d/%04d",
                     hour, w.getMinute(), day, month, year));
+            if (activeHex != null && w.getWorldWidth() > 0) {
+                dateTimeLabel.setToolTipText(LanguageStrings.get(LanguageStrings.STAT_TIMEZONE)
+                        + ": " + GameNumbers.formatTimeZoneOffset(activeHex.getTimeOffset()));
+            } else {
+                dateTimeLabel.setToolTipText(null);
+            }
         }
         if (tickLabel != null) {
             if (eng == null) {
@@ -786,6 +872,7 @@ public class MapDialog extends ZeroDialog {
         World current = currentWorld();
         if (current != null) {
             this.world = current;
+            this.cachedPlayerDynastyWorld = current;
             this.world.ensureGeographicFeaturesReconstructed();
             this.cachedPlayerDynasty = findPlayerDynasty();
         }
@@ -1090,12 +1177,16 @@ public class MapDialog extends ZeroDialog {
         JCheckBox dynasticBox = new JCheckBox(LanguageStrings.get(LanguageStrings.MAP_MODE_DYNASTIC), mapMode == MapMode.DYNASTIC);
         AssetStyles.styleCheckBox(dynasticBox);
 
+        JCheckBox timezoneBox = new JCheckBox(LanguageStrings.get(LanguageStrings.MAP_MODE_TIMEZONES), mapMode == MapMode.TIMEZONES);
+        AssetStyles.styleCheckBox(timezoneBox);
+
         biomeBox.addActionListener(e -> {
             setMapMode(MapMode.BIOME);
             biomeBox.setSelected(true);
             heightBox.setSelected(false);
             tectonicBox.setSelected(false);
             dynasticBox.setSelected(false);
+            timezoneBox.setSelected(false);
         });
         panel.add(biomeBox);
 
@@ -1107,6 +1198,7 @@ public class MapDialog extends ZeroDialog {
             biomeBox.setSelected(false);
             tectonicBox.setSelected(false);
             dynasticBox.setSelected(false);
+            timezoneBox.setSelected(false);
         });
         panel.add(heightBox);
 
@@ -1118,6 +1210,7 @@ public class MapDialog extends ZeroDialog {
             biomeBox.setSelected(false);
             heightBox.setSelected(false);
             dynasticBox.setSelected(false);
+            timezoneBox.setSelected(false);
         });
         panel.add(tectonicBox);
 
@@ -1129,8 +1222,21 @@ public class MapDialog extends ZeroDialog {
             biomeBox.setSelected(false);
             heightBox.setSelected(false);
             tectonicBox.setSelected(false);
+            timezoneBox.setSelected(false);
         });
         panel.add(dynasticBox);
+
+        panel.add(Box.createVerticalStrut(6));
+
+        timezoneBox.addActionListener(e -> {
+            setMapMode(MapMode.TIMEZONES);
+            timezoneBox.setSelected(true);
+            biomeBox.setSelected(false);
+            heightBox.setSelected(false);
+            tectonicBox.setSelected(false);
+            dynasticBox.setSelected(false);
+        });
+        panel.add(timezoneBox);
 
         JPopupMenu menu = new JPopupMenu();
         menu.setBorder(BorderFactory.createEmptyBorder());
@@ -1217,6 +1323,10 @@ public class MapDialog extends ZeroDialog {
 
     JButton getDisasterCheatButton() {
         return disasterCheatButton;
+    }
+
+    JButton getWeatherCheatButton() {
+        return weatherCheatButton;
     }
 
     public void setShowCapitals(boolean showCapitals) {
@@ -1403,6 +1513,15 @@ public class MapDialog extends ZeroDialog {
             }
         }
 
+        if (weatherCheatButton != null) {
+            boolean cheatWeather = eng != null && eng.isCheatRandomWeather();
+            weatherCheatButton.setVisible(cheatWeather);
+            weatherCheatButton.setEnabled(cheatWeather);
+            if (cheatWeather) {
+                weatherCheatButton.setToolTipText(LanguageStrings.get(LanguageStrings.MAP_WEATHER_CHEAT_TT));
+            }
+        }
+
         if (zoomRail != null) {
             zoomRail.revalidate();
             zoomRail.repaint();
@@ -1482,6 +1601,26 @@ public class MapDialog extends ZeroDialog {
         }
     }
 
+    private void triggerRandomWeatherCheat() {
+        World w = currentWorld();
+        if (w == null) {
+            return;
+        }
+        int affected = w.randomizeAllWeather();
+        if (affected > 0) {
+            if (!isSpectatorMode()) {
+                w.disableAchievements();
+            }
+            if (mapPanel != null) {
+                mapPanel.invalidateBakedImage();
+                mapPanel.repaint();
+            }
+            if (onHexChange != null) {
+                onHexChange.run();
+            }
+        }
+    }
+
     private Dynasty cachedPlayerDynasty;
     private World cachedPlayerDynastyWorld;
 
@@ -1504,6 +1643,9 @@ public class MapDialog extends ZeroDialog {
         Dynasty playerDynasty = cachedPlayerDynasty;
         if (playerDynasty == null) {
             return true;
+        }
+        if (playerDynasty.getKnownHexCount() == 0 && w != null) {
+            playerDynasty.initKnownHexes(w);
         }
         return playerDynasty.isHexKnown(hex);
     }
@@ -1696,27 +1838,56 @@ public class MapDialog extends ZeroDialog {
 
     @Override
     public void showDialog() {
-        if (getOwner() != null && getOwner().isVisible()) {
-            setBounds(getOwner().getBounds());
-            setPreferredSize(getOwner().getSize());
-        }
         refreshDialog();
+        prepareTutorialControls();
         normalizeSouthPanelButtons();
         disableFocusTraversal(this);
-        if (getOwner() != null && getOwner().isVisible()) {
-            setBounds(getOwner().getBounds());
+        MainFrame mf = getMainFrame();
+        if (mf != null) {
+            mf.applyGameCursors(this);
         } else {
             Dimension size = getPreferredSize();
             if (size == null || size.width < AssetStyles.DEFAULT_DIALOG_SIZE.width) {
                 size = AssetStyles.DEFAULT_DIALOG_SIZE;
             }
             setSize(size);
-            setLocationRelativeTo(null);
-        }
-        if (getOwner() instanceof MainFrame mainFrame) {
-            mainFrame.applyGameCursors(this);
         }
         setVisible(true);
+    }
+
+    @Override
+    protected List<DialogTutorialPage> buildTutorialPages() {
+        return DialogTutorialCatalog.forWorldMap(this::findPlayerDynasty, () -> mapPanel, () -> legendPanel);
+    }
+
+    @Override
+    protected Engine resolveTutorialEngine() {
+        return resolveEngine();
+    }
+
+    @Override
+    protected void styleTutorialReplayButton(JButton button) {
+        configureMapActionIconButton(
+                button,
+                "/icons/social/Help.png",
+                LanguageStrings.UI_TUTORIAL,
+                LanguageStrings.UI_TUTORIAL,
+                false);
+    }
+
+    @Override
+    protected void installTutorialReplayButton(JButton button) {
+        if (bottomPanel == null || button == null) {
+            return;
+        }
+        if (closeButton != null) {
+            int idx = bottomPanel.getComponentZOrder(closeButton);
+            if (idx >= 0) {
+                bottomPanel.add(button, idx);
+                return;
+            }
+        }
+        bottomPanel.add(button);
     }
 
     @Override
@@ -1727,6 +1898,7 @@ public class MapDialog extends ZeroDialog {
         }
         if (legendPanel != null) {
             legendPanel.updateLegend();
+            recordLegendSnapshot();
         }
         updateConquerButton();
         if (zoomOutButton != null) {
@@ -1740,7 +1912,68 @@ public class MapDialog extends ZeroDialog {
     }
 
     public void liveUpdate() {
-        refreshDialog();
+        syncWorldFromEngine();
+        if (mapPanel != null) {
+            mapPanel.repaint();
+        }
+        if (legendPanel != null && shouldRefreshLegendOnLiveUpdate()) {
+            legendPanel.updateLegend();
+            recordLegendSnapshot();
+        }
+        updateConquerButton();
+        updateZoomControls();
+        updateSpeedAndTimeControls();
+    }
+
+    public void refreshFogState() {
+        syncWorldFromEngine();
+        if (mapPanel != null) {
+            mapPanel.invalidateBakedImage();
+            mapPanel.repaint();
+        }
+        if (legendPanel != null) {
+            legendPanel.updateLegend();
+            legendPanel.repaint();
+        }
+        updateConquerButton();
+    }
+
+    private boolean shouldRefreshLegendOnLiveUpdate() {
+        World current = currentWorld();
+        if (current != lastLegendWorld) {
+            return true;
+        }
+        if (current == null) {
+            return false;
+        }
+        int activeWars = current.getWarService() != null ? current.getWarService().getActiveWars().size() : 0;
+        int historyCount = current.getHistoryService() != null ? current.getHistoryService().getEvents().size() : 0;
+        int sortMode = legendPanel != null ? legendPanel.sortMode : -1;
+        boolean excludeDead = legendPanel != null && legendPanel.excludeDeadCheck.isSelected();
+        return current.getYear() != lastLegendYear
+                || current.getDay() != lastLegendDay
+                || activeWars != lastLegendActiveWars
+                || historyCount != lastLegendHistoryCount
+                || sortMode != lastLegendSortMode
+                || excludeDead != lastLegendExcludeDead;
+    }
+
+    private void recordLegendSnapshot() {
+        World current = currentWorld();
+        lastLegendWorld = current;
+        if (current == null) {
+            lastLegendYear = Integer.MIN_VALUE;
+            lastLegendDay = Integer.MIN_VALUE;
+            lastLegendActiveWars = -1;
+            lastLegendHistoryCount = -1;
+        } else {
+            lastLegendYear = current.getYear();
+            lastLegendDay = current.getDay();
+            lastLegendActiveWars = current.getWarService() != null ? current.getWarService().getActiveWars().size() : 0;
+            lastLegendHistoryCount = current.getHistoryService() != null ? current.getHistoryService().getEvents().size() : 0;
+        }
+        lastLegendSortMode = legendPanel != null ? legendPanel.sortMode : -1;
+        lastLegendExcludeDead = legendPanel != null && legendPanel.excludeDeadCheck.isSelected();
     }
 
     public void updateTimeDisplay() {
@@ -1782,6 +2015,10 @@ public class MapDialog extends ZeroDialog {
         if (warCheatButton != null && warCheatButton.getIcon() == null) {
             warCheatButton.setText("W");
         }
+        configureMapActionIconButton(weatherCheatButton, "/icons/weather/Thunder.png", LanguageStrings.MAP_WEATHER_CHEAT, LanguageStrings.MAP_WEATHER_CHEAT_TT, true);
+        if (weatherCheatButton != null && weatherCheatButton.getIcon() == null) {
+            weatherCheatButton.setText("R");
+        }
         configureMapActionIconButton(fogCheatButton, "/icons/weather/Fog.png", null, LanguageStrings.MAP_FOG_CHEAT_TOOLTIP, true);
         if (fogCheatButton != null && fogCheatButton.getIcon() == null) {
             fogCheatButton.setText("F");
@@ -1811,6 +2048,7 @@ public class MapDialog extends ZeroDialog {
         private final JPanel content;
         private final JScrollPane legendScroll;
         private final JButton sortButton;
+        private final JCheckBox excludeDeadCheck;
         private final FlatChevronButton collapseControl;
         private int metricsColumnWidth = METRICS_COLUMN_WIDTH;
         private int sortMode = SORT_POPULATION;
@@ -1830,6 +2068,9 @@ public class MapDialog extends ZeroDialog {
         private final FlatChevronButton worldLogsToggle;
         private final JLabel worldLogsTitle;
         private boolean worldLogsExpanded = true;
+        private boolean lastWorldLogsVisible = false;
+        private int lastWorldLogCount = -1;
+        private WorldHistoryEvent lastWorldLogHead = null;
 
         public LegendPanel() {
             setLayout(new BorderLayout());
@@ -1884,7 +2125,24 @@ public class MapDialog extends ZeroDialog {
             sortWrap.setOpaque(false);
             sortWrap.setBorder(new EmptyBorder(0, 4, 0, 4));
             sortWrap.add(sortButton, BorderLayout.CENTER);
-            header.add(sortWrap, BorderLayout.SOUTH);
+
+            excludeDeadCheck = new JCheckBox(LanguageStrings.get(LanguageStrings.DYNASTY_EXCLUDE_DEAD), true);
+            excludeDeadCheck.setToolTipText(LanguageStrings.get(LanguageStrings.DYNASTY_EXCLUDE_DEAD_TT));
+            excludeDeadCheck.setFocusable(false);
+            AssetStyles.styleCheckBox(excludeDeadCheck);
+            excludeDeadCheck.setFont(AssetStyles.FONT_SMALL);
+            excludeDeadCheck.addActionListener(e -> updateLegend());
+
+            JPanel excludeDeadWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+            excludeDeadWrap.setOpaque(false);
+            excludeDeadWrap.add(excludeDeadCheck);
+
+            JPanel controlsPanel = new JPanel();
+            controlsPanel.setLayout(new BoxLayout(controlsPanel, BoxLayout.Y_AXIS));
+            controlsPanel.setOpaque(false);
+            controlsPanel.add(sortWrap);
+            controlsPanel.add(excludeDeadWrap);
+            header.add(controlsPanel, BorderLayout.SOUTH);
             legendBody.add(header, BorderLayout.NORTH);
 
             activeWarsContent = new JPanel();
@@ -1908,6 +2166,9 @@ public class MapDialog extends ZeroDialog {
             activeWarsHeader.setBorder(new EmptyBorder(0, 4, 4, 4));
             activeWarsHeader.add(activeWarsToggle, BorderLayout.WEST);
             activeWarsHeader.add(activeWarsTitle, BorderLayout.CENTER);
+            activeWarsHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
+            int warsHeaderH = Math.max(AssetStyles.MIN_CONTROL_HIT_SIZE + 4, activeWarsHeader.getPreferredSize().height);
+            activeWarsHeader.setMaximumSize(new Dimension(Integer.MAX_VALUE, warsHeaderH));
             AssetStyles.markClickable(activeWarsHeader);
             activeWarsHeader.addMouseListener(new MouseAdapter() {
                 @Override
@@ -1919,7 +2180,9 @@ public class MapDialog extends ZeroDialog {
             activeWarsSection = new JPanel();
             activeWarsSection.setLayout(new BoxLayout(activeWarsSection, BoxLayout.Y_AXIS));
             activeWarsSection.setOpaque(false);
+            activeWarsSection.setAlignmentX(Component.LEFT_ALIGNMENT);
             activeWarsSection.setVisible(false);
+            activeWarsContent.setAlignmentX(Component.LEFT_ALIGNMENT);
             activeWarsSection.add(activeWarsHeader);
             activeWarsSection.add(activeWarsContent);
 
@@ -1937,6 +2200,7 @@ public class MapDialog extends ZeroDialog {
             UiScrollBarStyles.hide(worldLogsScroll);
             worldLogsScroll.setPreferredSize(new Dimension(0, 130));
             worldLogsScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, 150));
+            worldLogsScroll.setAlignmentX(Component.LEFT_ALIGNMENT);
 
             worldLogsToggle = new FlatChevronButton();
             worldLogsToggle.setChevronDirection(FlatChevronButton.ChevronDirection.UP);
@@ -1954,6 +2218,9 @@ public class MapDialog extends ZeroDialog {
             worldLogsHeader.setBorder(new EmptyBorder(0, 4, 4, 4));
             worldLogsHeader.add(worldLogsToggle, BorderLayout.WEST);
             worldLogsHeader.add(worldLogsTitle, BorderLayout.CENTER);
+            worldLogsHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
+            int logsHeaderH = Math.max(AssetStyles.MIN_CONTROL_HIT_SIZE + 4, worldLogsHeader.getPreferredSize().height);
+            worldLogsHeader.setMaximumSize(new Dimension(Integer.MAX_VALUE, logsHeaderH));
             AssetStyles.markClickable(worldLogsHeader);
             worldLogsHeader.addMouseListener(new MouseAdapter() {
                 @Override
@@ -1965,6 +2232,7 @@ public class MapDialog extends ZeroDialog {
             worldLogsSection = new JPanel();
             worldLogsSection.setLayout(new BoxLayout(worldLogsSection, BoxLayout.Y_AXIS));
             worldLogsSection.setOpaque(false);
+            worldLogsSection.setAlignmentX(Component.LEFT_ALIGNMENT);
             worldLogsSection.setVisible(false);
             worldLogsSection.add(worldLogsHeader);
             worldLogsSection.add(worldLogsScroll);
@@ -2020,13 +2288,17 @@ public class MapDialog extends ZeroDialog {
             attachLegendWheelScroll(scroll, this, legendBody, listPanel, content, header, columnHeader, activeWarsSection);
             listPanel.add(scroll, BorderLayout.CENTER);
 
-            JPanel centerStack = new JPanel();
-            centerStack.setLayout(new BoxLayout(centerStack, BoxLayout.Y_AXIS));
-            centerStack.setOpaque(false);
-            centerStack.add(activeWarsSection);
-            centerStack.add(worldLogsSection);
-            centerStack.add(listPanel);
-            legendBody.add(centerStack, BorderLayout.CENTER);
+            JPanel topSections = new JPanel();
+            topSections.setLayout(new BoxLayout(topSections, BoxLayout.Y_AXIS));
+            topSections.setOpaque(false);
+            topSections.add(activeWarsSection);
+            topSections.add(worldLogsSection);
+
+            JPanel centerContainer = new JPanel(new BorderLayout());
+            centerContainer.setOpaque(false);
+            centerContainer.add(topSections, BorderLayout.NORTH);
+            centerContainer.add(listPanel, BorderLayout.CENTER);
+            legendBody.add(centerContainer, BorderLayout.CENTER);
 
             add(legendBody, BorderLayout.CENTER);
             updateLegend();
@@ -2041,29 +2313,49 @@ public class MapDialog extends ZeroDialog {
             activeWarsToggle.setToolTipText(LanguageStrings.get(
                     expanded ? LanguageStrings.MAP_ACTIVE_WARS_HIDE : LanguageStrings.MAP_ACTIVE_WARS_SHOW));
             activeWarsSection.revalidate();
+            legendBody.revalidate();
             activeWarsSection.repaint();
         }
 
         private void updateActiveWarsSection() {
-            List<War> wars = world != null ? world.getWarService().getActiveWars() : List.of();
+            List<War> allWars = world != null ? world.getWarService().getActiveWars() : List.of();
+            Dynasty playerDynasty = findPlayerDynasty();
+            boolean cheatReveal = resolveEngine() != null && resolveEngine().isCheatRevealMap();
+            boolean maskUndiscovered = !isSpectatorMode() && !cheatReveal && playerDynasty != null;
+            List<War> wars = new ArrayList<>();
+            List<String> labels = new ArrayList<>();
+            for (War war : allWars) {
+                Dynasty dynastyA = world.findDynastyById(war.getDynastyIdA());
+                Dynasty dynastyB = world.findDynastyById(war.getDynastyIdB());
+                boolean knowsA = !maskUndiscovered || playerDynasty.hasDiscoveredDynasty(dynastyA, world);
+                boolean knowsB = !maskUndiscovered || playerDynasty.hasDiscoveredDynasty(dynastyB, world);
+                if (!knowsA && !knowsB) {
+                    continue;
+                }
+                wars.add(war);
+                String label;
+                if (maskUndiscovered && (!knowsA || !knowsB)) {
+                    String nameA = knowsA && dynastyA != null ? dynastyA.getName() : LanguageStrings.get(LanguageStrings.DIPLO_UNKNOWN_DYNASTY);
+                    String nameB = knowsB && dynastyB != null ? dynastyB.getName() : LanguageStrings.get(LanguageStrings.DIPLO_UNKNOWN_DYNASTY);
+                    label = LanguageStrings.format(LanguageStrings.MAP_ACTIVE_WAR_PAIR_FMT, nameA, nameB);
+                } else {
+                    label = world.getWarService().formatWarNameForDisplay(war, null);
+                    if (label == null || label.isEmpty()) {
+                        String nameA = dynastyA != null ? dynastyA.getName() : "?";
+                        String nameB = dynastyB != null ? dynastyB.getName() : "?";
+                        label = LanguageStrings.format(LanguageStrings.MAP_ACTIVE_WAR_PAIR_FMT, nameA, nameB);
+                    }
+                }
+                labels.add(label);
+            }
             activeWarsSection.setVisible(!wars.isEmpty());
             activeWarsTitle.setText(LanguageStrings.format(
                     LanguageStrings.MAP_ACTIVE_WARS_TITLE_FMT, wars.size()));
             boolean playerCanManageWars = canPlayerManageWars();
             StringBuilder sig = new StringBuilder();
             sig.append(playerCanManageWars).append('|');
-            List<String> labels = new ArrayList<>(wars.size());
-            for (War war : wars) {
-                String label = world.getWarService().formatWarNameForDisplay(war, null);
-                if (label == null || label.isEmpty()) {
-                    Dynasty dynastyA = world.findDynastyById(war.getDynastyIdA());
-                    Dynasty dynastyB = world.findDynastyById(war.getDynastyIdB());
-                    String nameA = dynastyA != null ? dynastyA.getName() : "?";
-                    String nameB = dynastyB != null ? dynastyB.getName() : "?";
-                    label = LanguageStrings.format(LanguageStrings.MAP_ACTIVE_WAR_PAIR_FMT, nameA, nameB);
-                }
-                labels.add(label);
-                sig.append(war.getId()).append(':').append(label).append(';');
+            for (int i = 0; i < wars.size(); i++) {
+                sig.append(wars.get(i).getId()).append(':').append(labels.get(i)).append(';');
             }
             String nextSignature = sig.toString();
             if (!nextSignature.equals(lastActiveWarsSignature)) {
@@ -2142,22 +2434,42 @@ public class MapDialog extends ZeroDialog {
             worldLogsToggle.setToolTipText(LanguageStrings.get(
                     expanded ? LanguageStrings.MAP_WORLD_LOGS_HIDE : LanguageStrings.MAP_WORLD_LOGS_SHOW));
             worldLogsSection.revalidate();
+            legendBody.revalidate();
             worldLogsSection.repaint();
         }
 
         private void updateWorldLogsSection() {
             boolean showLogs = isSpectatorMode() && world != null && world.getHistoryService() != null;
             if (!showLogs) {
-                worldLogsSection.setVisible(false);
-                worldLogsContent.removeAll();
+                if (lastWorldLogsVisible || lastWorldLogCount != 0) {
+                    worldLogsSection.setVisible(false);
+                    worldLogsContent.removeAll();
+                    lastWorldLogsVisible = false;
+                    lastWorldLogCount = 0;
+                    lastWorldLogHead = null;
+                }
                 return;
             }
             List<WorldHistoryEvent> events = world.getHistoryService().getEvents();
+            int eventCount = events.size();
+            WorldHistoryEvent head = eventCount > 0 ? events.get(0) : null;
+            if (lastWorldLogsVisible && lastWorldLogCount == eventCount && lastWorldLogHead == head) {
+                worldLogsScroll.setVisible(worldLogsExpanded && eventCount > 0);
+                worldLogsToggle.setChevronDirection(worldLogsExpanded
+                        ? FlatChevronButton.ChevronDirection.UP
+                        : FlatChevronButton.ChevronDirection.DOWN);
+                worldLogsToggle.setToolTipText(LanguageStrings.get(
+                        worldLogsExpanded ? LanguageStrings.MAP_WORLD_LOGS_HIDE : LanguageStrings.MAP_WORLD_LOGS_SHOW));
+                return;
+            }
+            lastWorldLogsVisible = true;
+            lastWorldLogCount = eventCount;
+            lastWorldLogHead = head;
             worldLogsSection.setVisible(true);
             worldLogsTitle.setText(LanguageStrings.format(
-                    LanguageStrings.MAP_WORLD_LOGS_TITLE_FMT, events.size()));
+                    LanguageStrings.MAP_WORLD_LOGS_TITLE_FMT, eventCount));
             worldLogsContent.removeAll();
-            int limit = Math.min(events.size(), MAX_WORLD_LOG_ENTRIES);
+            int limit = Math.min(eventCount, MAX_WORLD_LOG_ENTRIES);
             for (int i = 0; i < limit; i++) {
                 WorldHistoryEvent event = events.get(i);
                 String msg = event.formatMessage(world);
@@ -2173,13 +2485,14 @@ public class MapDialog extends ZeroDialog {
                 logLabel.setToolTipText(line);
                 worldLogsContent.add(logLabel);
             }
-            worldLogsScroll.setVisible(worldLogsExpanded && !events.isEmpty());
+            worldLogsScroll.setVisible(worldLogsExpanded && eventCount > 0);
             worldLogsToggle.setChevronDirection(worldLogsExpanded
                     ? FlatChevronButton.ChevronDirection.UP
                     : FlatChevronButton.ChevronDirection.DOWN);
             worldLogsToggle.setToolTipText(LanguageStrings.get(
                     worldLogsExpanded ? LanguageStrings.MAP_WORLD_LOGS_HIDE : LanguageStrings.MAP_WORLD_LOGS_SHOW));
             worldLogsSection.revalidate();
+            legendBody.revalidate();
             worldLogsSection.repaint();
         }
 
@@ -2276,7 +2589,11 @@ public class MapDialog extends ZeroDialog {
             collapseControl.setForeground(AssetStyles.FONT_COLOR);
             collapseControl.repaint();
             AssetStyles.styleCompactButton(sortButton);
+            AssetStyles.styleCheckBox(excludeDeadCheck);
+            excludeDeadCheck.setFont(AssetStyles.FONT_SMALL);
             updateSortButtonLabel();
+            lastWorldLogCount = -1;
+            lastWorldLogHead = null;
             updateLegend();
             revalidate();
             repaint();
@@ -2284,47 +2601,75 @@ public class MapDialog extends ZeroDialog {
 
         public void updateLegend() {
             syncWorldFromEngine();
+            excludeDeadCheck.setText(LanguageStrings.get(LanguageStrings.DYNASTY_EXCLUDE_DEAD));
+            excludeDeadCheck.setToolTipText(LanguageStrings.get(LanguageStrings.DYNASTY_EXCLUDE_DEAD_TT));
             updateActiveWarsSection();
             updateWorldLogsSection();
             content.removeAll();
-            if (world == null || world.getHexes() == null) return;
+            if (world == null) return;
 
+            boolean excludeDead = excludeDeadCheck.isSelected();
             Map<Integer, Dynasty> activeDynastiesMap = new HashMap<>();
-            for (Hex h : world.getHexes()) {
+            for (Hex h : world.getColonizedHexes()) {
                 if (h.getColony() != null && h.getColony().getDynasty() != null) {
                     Dynasty d = h.getColony().getDynasty();
-                    if (d.isPlayer() || d.isDefeated() || d.isActiveForDiplomacy()) {
+                    if ((d.isPlayer() || d.isDefeated() || d.isActiveForDiplomacy())
+                            && shouldIncludeDynastyInLegend(d, excludeDead)) {
                         activeDynastiesMap.put(d.getId(), d);
                     }
                 }
             }
             if (world.getDynastys() != null) {
                 for (Dynasty d : world.getDynastys()) {
-                    if (d.isDefeated() || world.getWarService().hasWarHistoryForDynasty(d.getId())) {
+                    if ((d.isDefeated() || world.getWarService().hasWarHistoryForDynasty(d.getId()))
+                            && shouldIncludeDynastyInLegend(d, excludeDead)) {
                         activeDynastiesMap.putIfAbsent(d.getId(), d);
                     }
                 }
             }
 
             Dynasty playerDynasty = findPlayerDynasty();
-            List<Dynasty> sortedDynasties = new ArrayList<>(activeDynastiesMap.values());
+            boolean cheatReveal = resolveEngine() != null && resolveEngine().isCheatRevealMap();
+            List<Dynasty> discoveredDynasties = new ArrayList<>();
+            List<Dynasty> undiscoveredDynasties = new ArrayList<>();
+            for (Dynasty d : activeDynastiesMap.values()) {
+                boolean isDiscovered = playerDynasty == null || cheatReveal || playerDynasty.hasDiscoveredDynasty(d, world);
+                if (isDiscovered) {
+                    discoveredDynasties.add(d);
+                } else {
+                    undiscoveredDynasties.add(d);
+                }
+            }
             if (sortMode == SORT_DIPLOMACY && playerDynasty != null && playerDynasty.getDiplomacyService() != null) {
-                sortedDynasties.sort(Comparator
-                        .comparingInt((Dynasty d) -> d.isPlayer() ? Integer.MIN_VALUE
-                                : playerDynasty.getDiplomacyService().getEffectiveDiplomaticReputation(d, world))
+                Set<Dynasty> bordering = playerDynasty.getDiplomacyService().computeBorderingDynasties(world);
+                Map<Dynasty, Integer> repByDynasty = new IdentityHashMap<>(Math.max(4, discoveredDynasties.size() * 2));
+                for (Dynasty d : discoveredDynasties) {
+                    int rep = d.isPlayer() ? Integer.MIN_VALUE
+                            : playerDynasty.getDiplomacyService().getEffectiveDiplomaticReputation(
+                                    d, world, bordering.contains(d));
+                    repByDynasty.put(d, rep);
+                }
+                discoveredDynasties.sort(Comparator
+                        .comparingInt((Dynasty d) -> repByDynasty.getOrDefault(d, 0))
                         .thenComparing(Dynasty::getName, String.CASE_INSENSITIVE_ORDER));
             } else if (sortMode == SORT_MILITARY) {
-                sortedDynasties.sort(Comparator
+                discoveredDynasties.sort(Comparator
                         .comparingInt((Dynasty d) -> d.isPlayer() ? Integer.MAX_VALUE : d.getMilitaryPower())
                         .reversed()
                         .thenComparing(Dynasty::getName, String.CASE_INSENSITIVE_ORDER));
             } else {
-                sortedDynasties.sort((d1, d2) -> {
-                    int p1 = d1.getStatService().getTotalPopulation(d1);
-                    int p2 = d2.getStatService().getTotalPopulation(d2);
-                    return Integer.compare(p2, p1);
-                });
+                Map<Dynasty, Integer> popByDynasty = new IdentityHashMap<>(Math.max(4, discoveredDynasties.size() * 2));
+                for (Dynasty d : discoveredDynasties) {
+                    popByDynasty.put(d, d.getStatService().getTotalPopulation(d));
+                }
+                discoveredDynasties.sort((d1, d2) -> Integer.compare(
+                        popByDynasty.getOrDefault(d2, 0),
+                        popByDynasty.getOrDefault(d1, 0)));
             }
+            undiscoveredDynasties.sort(Comparator.comparingInt(Dynasty::getId));
+            List<Dynasty> sortedDynasties = new ArrayList<>(discoveredDynasties.size() + undiscoveredDynasties.size());
+            sortedDynasties.addAll(discoveredDynasties);
+            sortedDynasties.addAll(undiscoveredDynasties);
 
             for (Dynasty d : sortedDynasties) {
                 JPanel item = new JPanel(new BorderLayout(4, 0));
@@ -2335,8 +2680,10 @@ public class MapDialog extends ZeroDialog {
                 JPanel badges = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
                 badges.setOpaque(false);
 
-                boolean isDiscovered = playerDynasty == null || playerDynasty.hasDiscoveredDynasty(d, world) || (resolveEngine() != null && resolveEngine().isCheatRevealMap());
-                Color swatchColor = isDiscovered ? d.getColor() : AssetStyles.COLOR_FOG;
+                boolean isDiscovered = playerDynasty == null || cheatReveal || playerDynasty.hasDiscoveredDynasty(d, world);
+                Color swatchColor = isDiscovered
+                        ? HexMapGeometry.dynastyPaintColor(d, AssetStyles.COLOR_MEDIUM_GRAY)
+                        : AssetStyles.COLOR_FOG;
                 DynastyColorSwatch colorSwatch = new DynastyColorSwatch(swatchColor);
                 badges.add(colorSwatch);
 
@@ -2399,8 +2746,10 @@ public class MapDialog extends ZeroDialog {
 
                 JLabel name = new JLabel(nameStr);
                 name.setFont(d.isPlayer() ? AssetStyles.FONT_BOLD.deriveFont(10f) : AssetStyles.FONT_SMALL);
-                name.setForeground(defeated ? AssetStyles.FONT_COLOR_ERROR : AssetStyles.FONT_COLOR);
-                name.setToolTipText(buildDynastyLegendInfoTooltip(d, playerDynasty));
+                name.setForeground((isDiscovered && defeated) ? AssetStyles.FONT_COLOR_ERROR : AssetStyles.FONT_COLOR);
+                name.setToolTipText(isDiscovered
+                        ? buildDynastyLegendInfoTooltip(d, playerDynasty)
+                        : LanguageStrings.get(LanguageStrings.DIPLO_UNKNOWN_DYNASTY_ACTION_DISABLED));
                 if (capitalHex != null) {
                     AssetStyles.markClickable(name);
                     name.addMouseListener(new MouseAdapter() {
@@ -2571,7 +2920,12 @@ public class MapDialog extends ZeroDialog {
         private final Map<Long, Image> scaledBiomeIconCache = new HashMap<>();
         private final Map<Long, Image> scaledRankIconCache = new HashMap<>();
         private final Map<Integer, Image> scaledCapitalIconCache = new HashMap<>();
-        private final Map<Integer, HexGridMesh> meshStepCache = new HashMap<>();
+        private final Map<Integer, HexGridMesh> meshStepCache = new LinkedHashMap<Integer, HexGridMesh>(4, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Integer, HexGridMesh> eldest) {
+                return size() > 3;
+            }
+        };
         private final Map<Integer, BakedStepCacheEntry> bakedStepCache = new LinkedHashMap<Integer, BakedStepCacheEntry>(16, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<Integer, BakedStepCacheEntry> eldest) {
@@ -3145,6 +3499,16 @@ public class MapDialog extends ZeroDialog {
                     }
                 }
             }
+            if (mapMode == MapMode.TIMEZONES && world.getWorldWidth() > 0) {
+                sb.append(LanguageStrings.get(LanguageStrings.MAP_TOOLTIP_TIMEZONE))
+                        .append(GameNumbers.formatTimeZoneOffset(hex.getTimeOffset()));
+                TimeOfDay tod = world.getTimeOfDay(hex);
+                sb.append(LanguageStrings.get(LanguageStrings.MAP_TOOLTIP_LOCAL_TIME))
+                        .append(String.format("%02d:%02d", world.getLocalHour(hex), world.getMinute()));
+                if (tod != null) {
+                    sb.append(" (").append(tod.getName()).append(")");
+                }
+            }
 
             Continent cont = world.getContinentForHex(hex);
             if (cont != null && cont.getName() != null) {
@@ -3176,6 +3540,12 @@ public class MapDialog extends ZeroDialog {
                         .append(LanguageStrings.get(LanguageStrings.ALERT_DETAIL_DISASTER))
                         .append(": ")
                         .append(hex.getDisasterType().getName());
+            }
+            if (hex.getLocalWeather() != null) {
+                sb.append("<br><b>")
+                        .append(LanguageStrings.get(LanguageStrings.STAT_WEATHER))
+                        .append(":</b> ")
+                        .append(hex.getLocalWeather().getName());
             }
 
             if (c != null) {
@@ -3292,7 +3662,9 @@ public class MapDialog extends ZeroDialog {
                     AssetStyles.BORDER_COLOR,
                     face -> isHexDiscovered(face.hex));
             if (mapMode == MapMode.TECTONIC_PLATES) {
-                mesh.paintFaultBoundariesWithStyles(bg, this::resolveFaultStyle);
+                mesh.paintFaultBoundariesWithStyles(bg, this::resolveVisibleFaultStyle);
+            } else if (mapMode == MapMode.TIMEZONES) {
+                mesh.paintFaultBoundariesWithStyles(bg, this::resolveVisibleTimezoneBoundaryStyle);
             }
             if (showRivers) {
                 mesh.paintRivers(bg, 1.0f, edge -> isHexDiscovered(edge.faceA != null ? edge.faceA.hex : null) || isHexDiscovered(edge.faceB != null ? edge.faceB.hex : null));
@@ -3315,13 +3687,19 @@ public class MapDialog extends ZeroDialog {
                     bg.setStroke(lineStroke);
                     bg.drawLine(0, (int) Math.round(topY), 0, (int) Math.round(botY));
                 }
+                double leftX = -worldW / 2.0;
+                double rightX = worldW / 2.0;
                 if (showEquator) {
                     bg.setColor(new Color(255, 255, 255, 130));
                     bg.setStroke(lineStroke);
                     double eqY = -0.75 * hexSize;
-                    double leftX = -worldW / 2.0;
-                    double rightX = worldW / 2.0;
                     bg.drawLine((int) Math.round(leftX), (int) Math.round(eqY), (int) Math.round(rightX), (int) Math.round(eqY));
+                }
+                if (mapMode == MapMode.TIMEZONES) {
+                    bg.setColor(INTERNATIONAL_DATE_LINE_COLOR);
+                    bg.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, dash, 0f));
+                    bg.drawLine((int) Math.round(leftX), (int) Math.round(topY), (int) Math.round(leftX), (int) Math.round(botY));
+                    bg.drawLine((int) Math.round(rightX), (int) Math.round(topY), (int) Math.round(rightX), (int) Math.round(botY));
                 }
             }
             bg.dispose();
@@ -3483,18 +3861,20 @@ public class MapDialog extends ZeroDialog {
                             AssetStyles.BORDER_COLOR,
                             face -> isHexDiscovered(face.hex));
                     if (mapMode == MapMode.TECTONIC_PLATES) {
-                        mesh.paintFaultBoundariesWithStyles(sg, this::resolveFaultStyle);
+                        mesh.paintFaultBoundariesWithStyles(sg, this::resolveVisibleFaultStyle);
+                    } else if (mapMode == MapMode.TIMEZONES) {
+                        mesh.paintFaultBoundariesWithStyles(sg, this::resolveVisibleTimezoneBoundaryStyle);
                     }
                     if (showRivers) {
                         mesh.paintRivers(sg, 1.0f, edge -> isHexDiscovered(edge.faceA != null ? edge.faceA.hex : null) || isHexDiscovered(edge.faceB != null ? edge.faceB.hex : null));
                     }
                     if (showBiomeIcons || showColonyRanks || showCapitals) {
                         Rectangle localClip = sg.getClipBounds();
-                        for (HexGridMesh.Face face : mesh.faces()) {
-                            if (isHexDiscovered(face.hex) && (localClip == null || face.intersects(localClip))) {
+                        mesh.forEachFaceInClip(localClip, face -> {
+                            if (isHexDiscovered(face.hex)) {
                                 drawHexIcons(sg, face);
                             }
-                        }
+                        });
                     }
                     if (world.getWorldWidth() > 0) {
                         double topY = -(world.getWorldHeight() * 1.5 * hexSize) / 2.0 - 0.75 * hexSize;
@@ -3506,13 +3886,19 @@ public class MapDialog extends ZeroDialog {
                             sg.setStroke(lineStroke);
                             sg.drawLine(0, (int) Math.round(topY), 0, (int) Math.round(botY));
                         }
+                        double leftX = -worldW / 2.0;
+                        double rightX = worldW / 2.0;
                         if (showEquator) {
                             sg.setColor(new Color(255, 255, 255, 130));
                             sg.setStroke(lineStroke);
                             double eqY = -0.75 * hexSize;
-                            double leftX = -worldW / 2.0;
-                            double rightX = worldW / 2.0;
                             sg.drawLine((int) Math.round(leftX), (int) Math.round(eqY), (int) Math.round(rightX), (int) Math.round(eqY));
+                        }
+                        if (mapMode == MapMode.TIMEZONES) {
+                            sg.setColor(INTERNATIONAL_DATE_LINE_COLOR);
+                            sg.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, dash, 0f));
+                            sg.drawLine((int) Math.round(leftX), (int) Math.round(topY), (int) Math.round(leftX), (int) Math.round(botY));
+                            sg.drawLine((int) Math.round(rightX), (int) Math.round(topY), (int) Math.round(rightX), (int) Math.round(botY));
                         }
                     }
                 }
@@ -3567,6 +3953,15 @@ public class MapDialog extends ZeroDialog {
                     sg.dispose();
                 }
             }
+
+            if (mapMode == MapMode.TIMEZONES && world.getWorldWidth() > 0) {
+                for (double shiftX : horizontalShifts) {
+                    Graphics2D sg = (Graphics2D) g2d.create();
+                    sg.translate(centerOffset.x + shiftX, centerOffset.y);
+                    paintTimezoneLabels(sg, world, mesh);
+                    sg.dispose();
+                }
+            }
         }
 
         private boolean isFeatureLabelVisible(GeographicFeature.FeatureType type) {
@@ -3574,13 +3969,13 @@ public class MapDialog extends ZeroDialog {
             return switch (type) {
                 case CONTINENT -> showLabelContinents;
                 case ICE_CAP -> showLabelIceCaps;
-                case OCEAN -> showLabelOceans;
+                case OCEAN, SEA -> showLabelOceans;
                 case ARCHIPELAGO -> showLabelArchipelagos;
                 case TRENCH -> showLabelTrenches;
                 case PENINSULA -> showLabelPeninsulas;
                 case RIVER -> showLabelRivers;
                 case MOUNTAIN_RANGE -> showLabelMountains;
-                case VALLEY -> showLabelValleys;
+                case VALLEY, REGION -> showLabelValleys;
                 case LAKE_BASIN -> showLabelLakes;
             };
         }
@@ -3595,7 +3990,7 @@ public class MapDialog extends ZeroDialog {
             return switch (type) {
                 case CONTINENT, ICE_CAP -> 0;
                 case OCEAN, ARCHIPELAGO -> 1;
-                case MOUNTAIN_RANGE, RIVER, TRENCH -> 2;
+                case MOUNTAIN_RANGE, RIVER, TRENCH, SEA, REGION -> 2;
                 case PENINSULA, VALLEY, LAKE_BASIN -> 3;
             };
         }
@@ -3780,6 +4175,26 @@ public class MapDialog extends ZeroDialog {
                         borderColor = new Color(80, 210, 230, 220);
                         textColor = Color.WHITE;
                     }
+                    case SEA -> {
+                        font = fontNorm;
+                        fm = fmNorm;
+                        padW = 18;
+                        padH = 5;
+                        arc = 6;
+                        strokeWidth = 1.2f;
+                        borderColor = new Color(95, 195, 240, 225);
+                        textColor = new Color(230, 245, 255);
+                    }
+                    case REGION -> {
+                        font = fontNorm;
+                        fm = fmNorm;
+                        padW = 18;
+                        padH = 5;
+                        arc = 6;
+                        strokeWidth = 1.2f;
+                        borderColor = new Color(235, 200, 115, 225);
+                        textColor = new Color(255, 248, 225);
+                    }
                 }
 
                 int tw = fm.stringWidth(name);
@@ -3897,6 +4312,129 @@ public class MapDialog extends ZeroDialog {
                     (int) Math.round(getHeight() / 2.0 + vertAdjust + panY));
         }
 
+        private void paintTimezoneLabels(Graphics2D g2, World world, HexGridMesh mesh) {
+            if (world == null || mesh == null || world.getWorldWidth() <= 0) {
+                return;
+            }
+            Map<Integer, double[]> zoneBounds = new TreeMap<>();
+            for (HexGridMesh.Face face : mesh.faces()) {
+                if (face == null || face.hex == null || !isHexDiscovered(face.hex)) {
+                    continue;
+                }
+                int offset = face.hex.getTimeOffset();
+                double[] bounds = zoneBounds.get(offset);
+                if (bounds == null) {
+                    zoneBounds.put(offset, new double[] { face.centerX, face.centerX, face.centerY, face.centerY });
+                } else {
+                    bounds[0] = Math.min(bounds[0], face.centerX);
+                    bounds[1] = Math.max(bounds[1], face.centerX);
+                    bounds[2] = Math.min(bounds[2], face.centerY);
+                    bounds[3] = Math.max(bounds[3], face.centerY);
+                }
+            }
+            if (zoneBounds.isEmpty()) {
+                return;
+            }
+
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            Font font = AssetStyles.FONT_BOLD.deriveFont(11f);
+            g2.setFont(font);
+            FontMetrics fm = g2.getFontMetrics(font);
+            int padW = 8;
+            int padH = 4;
+            int ph = fm.getHeight() + padH;
+            Color bgBox = new Color(18, 22, 28, 215);
+            double equatorY = -0.75 * hexSize;
+            Rectangle clip = g2.getClipBounds();
+            List<Rectangle> placed = new ArrayList<>();
+
+            for (Map.Entry<Integer, double[]> entry : zoneBounds.entrySet()) {
+                int offset = entry.getKey();
+                double[] bounds = entry.getValue();
+                double bandW = (bounds[1] - bounds[0]) + hexSize * Math.sqrt(3.0);
+                double centerX = (bounds[0] + bounds[1]) * 0.5;
+                double centerY = Math.max(bounds[2], Math.min(bounds[3], equatorY));
+
+                int localHour = Math.floorMod(world.getHour() + offset, 24);
+                String zoneLabel = formatTimezoneBandLabel(offset);
+                String fullText = zoneLabel + " " + String.format("%02d:00", localHour);
+
+                String chosenText = null;
+                int fullW = fm.stringWidth(fullText) + padW;
+                int zoneW = fm.stringWidth(zoneLabel) + padW;
+                if (fullW <= bandW - 6) {
+                    chosenText = fullText;
+                } else if (zoneW <= bandW - 2) {
+                    chosenText = zoneLabel;
+                } else if (offset == 0 && fm.stringWidth("0") + padW <= bandW - 2) {
+                    chosenText = "0";
+                }
+                if (chosenText == null) {
+                    continue;
+                }
+
+                int tw = fm.stringWidth(chosenText);
+                int pw = tw + padW;
+                int rx = (int) Math.round(centerX - pw / 2.0);
+                int ry = (int) Math.round(centerY - ph / 2.0);
+                Rectangle rect = new Rectangle(rx, ry, pw, ph);
+                Rectangle testRect = new Rectangle(rx - 2, ry - 2, pw + 4, ph + 4);
+                boolean collides = false;
+                for (Rectangle p : placed) {
+                    if (testRect.intersects(p)) {
+                        collides = true;
+                        break;
+                    }
+                }
+                if (collides) {
+                    continue;
+                }
+                placed.add(testRect);
+                if (clip != null && !clip.intersects(rect)) {
+                    continue;
+                }
+
+                Color borderColor = (offset == 12 || offset == -12)
+                        ? INTERNATIONAL_DATE_LINE_COLOR
+                        : TIMEZONE_BORDER_COLOR;
+                g2.setColor(bgBox);
+                g2.fillRoundRect(rect.x, rect.y, rect.width, rect.height, 6, 6);
+                g2.setColor(borderColor);
+                g2.setStroke(new BasicStroke(1.2f));
+                g2.drawRoundRect(rect.x, rect.y, rect.width, rect.height, 6, 6);
+                g2.setColor(Color.WHITE);
+                g2.drawString(chosenText, rect.x + (rect.width - tw) / 2, rect.y + (rect.height - fm.getHeight()) / 2 + fm.getAscent());
+            }
+        }
+
+        private HexGridMesh.FaultStyle resolveVisibleTimezoneBoundaryStyle(HexGridMesh.Edge edge) {
+            if (edge == null || edge.faceA == null || edge.faceB == null) {
+                return null;
+            }
+            boolean aVisible = isHexDiscovered(edge.faceA.hex);
+            boolean bVisible = isHexDiscovered(edge.faceB.hex);
+            if (!aVisible && !bVisible) {
+                return null;
+            }
+            Color color = resolveTimezoneBoundaryColor(edge.faceA.hex, edge.faceB.hex);
+            if (color == null) {
+                return null;
+            }
+            return new HexGridMesh.FaultStyle(color, color == INTERNATIONAL_DATE_LINE_COLOR ? 2 : 1);
+        }
+
+        private HexGridMesh.FaultStyle resolveVisibleFaultStyle(HexGridMesh.Edge edge) {
+            if (edge == null) {
+                return null;
+            }
+            boolean aVisible = edge.faceA != null && isHexDiscovered(edge.faceA.hex);
+            boolean bVisible = edge.faceB != null && isHexDiscovered(edge.faceB.hex);
+            if (!aVisible && !bVisible) {
+                return null;
+            }
+            return resolveFaultStyle(edge);
+        }
+
         private HexGridMesh.FaultStyle resolveFaultStyle(HexGridMesh.Edge edge) {
             if (world == null || edge == null || edge.faceA == null || edge.faceB == null) {
                 return null;
@@ -3956,6 +4494,11 @@ public class MapDialog extends ZeroDialog {
                 float fade = AssetStyles.mapInactiveHexFade();
                 return AssetStyles.fadeTowardBackground(base, fade);
             }
+            if (mapMode == MapMode.TIMEZONES) {
+                Color base = resolveTimezoneColorForHex(hex);
+                float fade = AssetStyles.mapInactiveHexFade();
+                return AssetStyles.fadeTowardBackground(base, fade);
+            }
             Biome biome = hex.getBiome();
             if (biome == null) {
                 return AssetStyles.BACKGROUND_COLOR;
@@ -3984,6 +4527,9 @@ public class MapDialog extends ZeroDialog {
             }
             if (mapMode == MapMode.DYNASTIC) {
                 return resolveDynasticColor(hex);
+            }
+            if (mapMode == MapMode.TIMEZONES) {
+                return resolveTimezoneColorForHex(hex);
             }
             Biome biome = hex.getBiome();
             return biome != null ? getBiomeColor(biome) : AssetStyles.BACKGROUND_COLOR;

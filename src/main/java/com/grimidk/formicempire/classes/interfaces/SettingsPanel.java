@@ -10,6 +10,7 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.MultiMapGalleryDialog;
 import com.grimidk.formicempire.classes.interfaces.game.dialogs.ZeroDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 
 import javax.swing.*;
@@ -55,7 +56,9 @@ public class SettingsPanel extends JPanel {
     private JCheckBox escapeKeyGameActionsCheck;
     private JCheckBox showTooltipsCheck;
     private JCheckBox disablePopupsCheck;
+    private JCheckBox skipTutorialsCheck;
     private JCheckBox fuzzParasiteAntsCheck;
+    private JCheckBox autoSaveGeneratedMapsCheck;
     private JCheckBox overworldAutoRecenterCheck;
 
     // --- Sandbox Tab ---
@@ -72,13 +75,17 @@ public class SettingsPanel extends JPanel {
     private JCheckBox cheatFogOfWarCheck;
     private JCheckBox cheatRandomDisasterCheck;
     private JCheckBox cheatRandomWarCheck;
+    private JCheckBox cheatRandomWeatherCheck;
+    private JCheckBox cheatHexEnvPickerCheck;
+    private JCheckBox cheatRevealGlossaryCheck;
     private JCheckBox animateWorldGenCheck;
+    private JCheckBox allowNonOmniAssimilationCheck;
     
     // --- Video Tab ---
     private JComboBox<String> sizeCombo;
     private JCheckBox fullScreenCheck;
+    private JCheckBox borderlessCheck;
     private JCheckBox daylightColorOverlayCheck;
-    private JCheckBox weatherColorOverlayCheck;
     private JCheckBox darkModeCheck;
     private JComboBox<FrameRateOption> frameRateCombo;
 
@@ -87,9 +94,9 @@ public class SettingsPanel extends JPanel {
     private JSlider musicVolSlider;
     private JSlider sfxVolSlider;
     
-    private JLabel langLabel, autoLabel, arachLabel, pauseFocusLabel, confirmQuitLabel, escapeKeyGameActionsLabel, tooltipsLabel, disablePopupsLabel, overworldAutoRecenterLabel, fuzzParasiteAntsLabel;
-    private JLabel sandboxNoteLabel, turboLabel, showAuditMenuLabel, showFpsCounterLabel, freeAbilitiesLabel, infiniteResearchLabel, instantBuildingsLabel, assimilateAllLabel, mapEditorEnabledLabel, easyConqueringLabel, instantIntegrationLabel, cheatFogOfWarLabel, cheatRandomDisasterLabel, cheatRandomWarLabel, animateWorldGenLabel;
-    private JLabel sizeLabel, fsLabel, daylightColorOverlayLabel, weatherColorOverlayLabel, darkModeLabel, frameRateLabel;
+    private JLabel langLabel, autoLabel, arachLabel, pauseFocusLabel, confirmQuitLabel, escapeKeyGameActionsLabel, tooltipsLabel, disablePopupsLabel, skipTutorialsLabel, overworldAutoRecenterLabel, fuzzParasiteAntsLabel, autoSaveGeneratedMapsLabel;
+    private JLabel sandboxNoteLabel, turboLabel, showAuditMenuLabel, showFpsCounterLabel, freeAbilitiesLabel, infiniteResearchLabel, instantBuildingsLabel, assimilateAllLabel, allowNonOmniAssimilationLabel, mapEditorEnabledLabel, easyConqueringLabel, instantIntegrationLabel, cheatFogOfWarLabel, cheatRandomDisasterLabel, cheatRandomWarLabel, cheatRandomWeatherLabel, cheatHexEnvPickerLabel, cheatRevealGlossaryLabel, animateWorldGenLabel;
+    private JLabel sizeLabel, fsLabel, borderlessLabel, daylightColorOverlayLabel, darkModeLabel, frameRateLabel;
     private JLabel masterLabel, musicLabel, sfxLabel;
     private JLabel defaultRoleWorkerLabel, defaultRoleSoldierLabel, defaultRoleMajorLabel, defaultRolePrincessLabel, defaultRoleQueenLabel;
     private JComboBox<AntRole> defaultRoleWorkerCombo, defaultRoleSoldierCombo, defaultRoleMajorCombo, defaultRolePrincessCombo, defaultRoleQueenCombo;
@@ -101,8 +108,11 @@ public class SettingsPanel extends JPanel {
     private JButton resetAudioButton;
     private JButton resetRolesButton;
     private JButton resetSandboxButton;
+    private JButton resetGlossaryButton;
     private JButton resetCheatsButton;
+    private JButton resetMapButton;
     private boolean loadedFullScreen;
+    private boolean loadedBorderless;
     private String loadedScreenSize;
 
     private static class AutosaveOption {
@@ -188,9 +198,9 @@ public class SettingsPanel extends JPanel {
         styleButton(backButton);
         backButton.addActionListener(e -> {
             if (isInDialog) {
-                Window window = SwingUtilities.getWindowAncestor(this);
-                if (window instanceof JDialog) {
-                    window.dispose();
+                InWindowDialog host = InWindowDialog.findAncestor(this);
+                if (host != null) {
+                    host.dispose();
                 }
             } else {
                 this.frame.showCard(this.frame.getMenuReturnCard());
@@ -373,7 +383,17 @@ public class SettingsPanel extends JPanel {
         styleCheckBox(fuzzParasiteAntsCheck);
         c.gridx = 1; panel.add(fuzzParasiteAntsCheck, c);
 
-        c.gridy = 10;
+        c.gridy = 10; c.gridx = 0;
+        autoSaveGeneratedMapsLabel = new JLabel();
+        autoSaveGeneratedMapsLabel.setFont(AssetStyles.FONT_NORMAL);
+        autoSaveGeneratedMapsLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(autoSaveGeneratedMapsLabel, c);
+
+        autoSaveGeneratedMapsCheck = new JCheckBox();
+        styleCheckBox(autoSaveGeneratedMapsCheck);
+        c.gridx = 1; panel.add(autoSaveGeneratedMapsCheck, c);
+
+        c.gridy = 11;
         c.gridx = 0;
         c.gridwidth = 2;
         c.anchor = GridBagConstraints.EAST;
@@ -441,7 +461,7 @@ public class SettingsPanel extends JPanel {
         mapEditorEnabledCheck = new JCheckBox();
         styleCheckBox(mapEditorEnabledCheck);
         
-        JButton resetMapButton = new JButton("Reset Setup");
+        resetMapButton = new JButton();
         AssetStyles.styleCompactButton(resetMapButton);
         resetMapButton.addActionListener(e -> {
             for (com.grimidk.formicempire.classes.constants.unlocks.Upgrade u : com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks.getUpgrades()) {
@@ -474,6 +494,30 @@ public class SettingsPanel extends JPanel {
         panel.add(animateWorldGenCheck, c);
 
         c.gridy = 5;
+        c.gridx = 0;
+        allowNonOmniAssimilationLabel = new JLabel();
+        allowNonOmniAssimilationLabel.setFont(AssetStyles.FONT_NORMAL);
+        allowNonOmniAssimilationLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(allowNonOmniAssimilationLabel, c);
+
+        allowNonOmniAssimilationCheck = new JCheckBox();
+        styleCheckBox(allowNonOmniAssimilationCheck);
+        c.gridx = 1;
+        panel.add(allowNonOmniAssimilationCheck, c);
+
+        c.gridy = 6;
+        c.gridx = 0;
+        skipTutorialsLabel = new JLabel();
+        skipTutorialsLabel.setFont(AssetStyles.FONT_NORMAL);
+        skipTutorialsLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(skipTutorialsLabel, c);
+
+        skipTutorialsCheck = new JCheckBox();
+        styleCheckBox(skipTutorialsCheck);
+        c.gridx = 1;
+        panel.add(skipTutorialsCheck, c);
+
+        c.gridy = 7;
         c.gridx = 0;
         c.gridwidth = 2;
         c.anchor = GridBagConstraints.EAST;
@@ -614,14 +658,59 @@ public class SettingsPanel extends JPanel {
 
         c.gridy = 10;
         c.gridx = 0;
+        cheatRandomWeatherLabel = new JLabel();
+        cheatRandomWeatherLabel.setFont(AssetStyles.FONT_NORMAL);
+        cheatRandomWeatherLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(cheatRandomWeatherLabel, c);
+
+        cheatRandomWeatherCheck = new JCheckBox();
+        styleCheckBox(cheatRandomWeatherCheck);
+        c.gridx = 1;
+        panel.add(cheatRandomWeatherCheck, c);
+
+        c.gridy = 11;
+        c.gridx = 0;
+        cheatRevealGlossaryLabel = new JLabel();
+        cheatRevealGlossaryLabel.setFont(AssetStyles.FONT_NORMAL);
+        cheatRevealGlossaryLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(cheatRevealGlossaryLabel, c);
+
+        cheatRevealGlossaryCheck = new JCheckBox();
+        styleCheckBox(cheatRevealGlossaryCheck);
+        c.gridx = 1;
+        panel.add(cheatRevealGlossaryCheck, c);
+
+        c.gridy = 12;
+        c.gridx = 0;
+        cheatHexEnvPickerLabel = new JLabel();
+        cheatHexEnvPickerLabel.setFont(AssetStyles.FONT_NORMAL);
+        cheatHexEnvPickerLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(cheatHexEnvPickerLabel, c);
+
+        cheatHexEnvPickerCheck = new JCheckBox();
+        styleCheckBox(cheatHexEnvPickerCheck);
+        c.gridx = 1;
+        panel.add(cheatHexEnvPickerCheck, c);
+
+        c.gridy = 13;
+        c.gridx = 0;
         c.gridwidth = 2;
         c.anchor = GridBagConstraints.EAST;
         c.insets = new Insets(16, 15, 5, 15);
+        JPanel cheatButtonsRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        cheatButtonsRow.setOpaque(false);
+        resetGlossaryButton = new JButton();
+        styleButton(resetGlossaryButton);
+        resetGlossaryButton.addActionListener(e -> confirmAndResetGlossaryDiscoveries());
+        setupNavigation(resetGlossaryButton);
+        cheatButtonsRow.add(resetGlossaryButton);
+
         resetCheatsButton = new JButton();
         styleButton(resetCheatsButton);
         resetCheatsButton.addActionListener(e -> resetCheatsTabToDefaults());
         setupNavigation(resetCheatsButton);
-        panel.add(resetCheatsButton, c);
+        cheatButtonsRow.add(resetCheatsButton);
+        panel.add(cheatButtonsRow, c);
 
         return panel;
     }
@@ -797,6 +886,7 @@ public class SettingsPanel extends JPanel {
         disablePopupsCheck.setSelected(false);
         overworldAutoRecenterCheck.setSelected(true);
         fuzzParasiteAntsCheck.setSelected(true);
+        autoSaveGeneratedMapsCheck.setSelected(true);
     }
 
     private void resetSandboxTabToDefaults() {
@@ -805,6 +895,8 @@ public class SettingsPanel extends JPanel {
         showFpsCounterCheck.setSelected(false);
         mapEditorEnabledCheck.setSelected(false);
         animateWorldGenCheck.setSelected(true);
+        allowNonOmniAssimilationCheck.setSelected(false);
+        skipTutorialsCheck.setSelected(false);
     }
 
     private void resetCheatsTabToDefaults() {
@@ -817,6 +909,23 @@ public class SettingsPanel extends JPanel {
         cheatFogOfWarCheck.setSelected(false);
         cheatRandomDisasterCheck.setSelected(false);
         cheatRandomWarCheck.setSelected(false);
+        cheatRandomWeatherCheck.setSelected(false);
+        cheatHexEnvPickerCheck.setSelected(false);
+        cheatRevealGlossaryCheck.setSelected(false);
+    }
+
+    private void confirmAndResetGlossaryDiscoveries() {
+        int res = UiOptionPane.showConfirmDialog(
+                this,
+                LanguageStrings.get(LanguageStrings.SETTINGS_RESET_GLOSSARY_CONFIRM),
+                LanguageStrings.get(LanguageStrings.SETTINGS_RESET_GLOSSARY),
+                JOptionPane.YES_NO_OPTION);
+        if (res != JOptionPane.YES_OPTION) {
+            return;
+        }
+        engine.getGlossaryDiscoveryService().clearAll();
+        engine.saveGlobalSettings();
+        frame.markHelpDirty();
     }
 
     private void resetVideoTabToDefaults() {
@@ -825,8 +934,8 @@ public class SettingsPanel extends JPanel {
             sizeCombo.setSelectedIndex(0);
         }
         fullScreenCheck.setSelected(true);
+        borderlessCheck.setSelected(true);
         daylightColorOverlayCheck.setSelected(true);
-        weatherColorOverlayCheck.setSelected(true);
         darkModeCheck.setSelected(true);
         selectFrameRateByValue(60);
     }
@@ -937,8 +1046,17 @@ public class SettingsPanel extends JPanel {
         styleCheckBox(fullScreenCheck);
         c.gridx = 1; panel.add(fullScreenCheck, c);
 
-        // Daylight color overlay
         c.gridy = 2; c.gridx = 0;
+        borderlessLabel = new JLabel();
+        borderlessLabel.setFont(AssetStyles.FONT_NORMAL);
+        borderlessLabel.setForeground(AssetStyles.FONT_COLOR);
+        panel.add(borderlessLabel, c);
+
+        borderlessCheck = new JCheckBox();
+        styleCheckBox(borderlessCheck);
+        c.gridx = 1; panel.add(borderlessCheck, c);
+
+        c.gridy = 3; c.gridx = 0;
         daylightColorOverlayLabel = new JLabel();
         daylightColorOverlayLabel.setFont(AssetStyles.FONT_NORMAL);
         daylightColorOverlayLabel.setForeground(AssetStyles.FONT_COLOR);
@@ -948,18 +1066,6 @@ public class SettingsPanel extends JPanel {
         styleCheckBox(daylightColorOverlayCheck);
         c.gridx = 1; panel.add(daylightColorOverlayCheck, c);
 
-        // Weather color overlay
-        c.gridy = 3; c.gridx = 0;
-        weatherColorOverlayLabel = new JLabel();
-        weatherColorOverlayLabel.setFont(AssetStyles.FONT_NORMAL);
-        weatherColorOverlayLabel.setForeground(AssetStyles.FONT_COLOR);
-        panel.add(weatherColorOverlayLabel, c);
-
-        weatherColorOverlayCheck = new JCheckBox();
-        styleCheckBox(weatherColorOverlayCheck);
-        c.gridx = 1; panel.add(weatherColorOverlayCheck, c);
-
-        // Dark mode
         c.gridy = 4; c.gridx = 0;
         c.gridwidth = 1;
         c.anchor = GridBagConstraints.WEST;
@@ -1093,8 +1199,10 @@ public class SettingsPanel extends JPanel {
         escapeKeyGameActionsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_ESCAPE_KEY_GAME_ACTIONS));
         tooltipsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_SHOW_TOOLTIPS));
         disablePopupsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_DISABLE_POPUPS));
+        skipTutorialsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_SKIP_TUTORIALS));
         overworldAutoRecenterLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_OVERWORLD_AUTO_RECENTER));
         fuzzParasiteAntsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_FUZZ_PARASITE_ANTS));
+        autoSaveGeneratedMapsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_AUTO_SAVE_GENERATED_MAPS));
 
         sandboxNoteLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_SANDBOX_NOTE));
         turboLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_TURBO));
@@ -1111,12 +1219,16 @@ public class SettingsPanel extends JPanel {
         cheatFogOfWarLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_FOG_OF_WAR));
         cheatRandomDisasterLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_RANDOM_DISASTER));
         cheatRandomWarLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_RANDOM_WAR));
+        cheatRandomWeatherLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_RANDOM_WEATHER));
+        cheatHexEnvPickerLabel.setText(starPrefix + LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_HEX_ENV_PICKER));
+        cheatRevealGlossaryLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_CHEAT_REVEAL_GLOSSARY));
         animateWorldGenLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_ANIMATE_WORLD_GEN));
+        allowNonOmniAssimilationLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_ALLOW_NON_OMNI_ASSIMILATION));
         
         sizeLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_SCREEN_SIZE));
         fsLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_FULLSCREEN));
+        borderlessLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_BORDERLESS));
         daylightColorOverlayLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_DAYLIGHT_COLOR_OVERLAY));
-        weatherColorOverlayLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_WEATHER_COLOR_OVERLAY));
         darkModeLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_DARK_MODE));
         frameRateLabel.setText(LanguageStrings.get(LanguageStrings.SETTINGS_FRAME_RATE));
         
@@ -1139,7 +1251,11 @@ public class SettingsPanel extends JPanel {
         resetAudioButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_TAB));
         resetRolesButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_TAB));
         resetSandboxButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_TAB));
+        resetGlossaryButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_GLOSSARY));
         resetCheatsButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_TAB));
+        if (resetMapButton != null) {
+            resetMapButton.setText(LanguageStrings.get(LanguageStrings.SETTINGS_RESET_SETUP));
+        }
         
         int currentFreq = (autosaveCombo.getSelectedItem() != null) ? ((AutosaveOption)autosaveCombo.getSelectedItem()).value : 0;
         autosaveCombo.setModel(new DefaultComboBoxModel<>(new AutosaveOption[]{
@@ -1184,8 +1300,10 @@ public class SettingsPanel extends JPanel {
         setSettingTooltip(escapeKeyGameActionsLabel, escapeKeyGameActionsCheck, LanguageStrings.SETTINGS_ESCAPE_KEY_GAME_ACTIONS_TT);
         setSettingTooltip(tooltipsLabel, showTooltipsCheck, LanguageStrings.SETTINGS_SHOW_TOOLTIPS_TT);
         setSettingTooltip(disablePopupsLabel, disablePopupsCheck, LanguageStrings.SETTINGS_DISABLE_POPUPS_TT);
+        setSettingTooltip(skipTutorialsLabel, skipTutorialsCheck, LanguageStrings.SETTINGS_SKIP_TUTORIALS_TT);
         setSettingTooltip(overworldAutoRecenterLabel, overworldAutoRecenterCheck, LanguageStrings.SETTINGS_OVERWORLD_AUTO_RECENTER_TT);
         setSettingTooltip(fuzzParasiteAntsLabel, fuzzParasiteAntsCheck, LanguageStrings.SETTINGS_FUZZ_PARASITE_ANTS_TT);
+        setSettingTooltip(autoSaveGeneratedMapsLabel, autoSaveGeneratedMapsCheck, LanguageStrings.SETTINGS_AUTO_SAVE_GENERATED_MAPS_TT);
         setSettingTooltip(turboLabel, turboCheck, LanguageStrings.SETTINGS_TURBO_TT);
         setSettingTooltip(showAuditMenuLabel, showAuditMenuCheck, LanguageStrings.SETTINGS_SHOW_AUDIT_MENU_TT);
         setSettingTooltip(showFpsCounterLabel, showFpsCounterCheck, LanguageStrings.SETTINGS_SHOW_FPS_COUNTER_TT);
@@ -1199,11 +1317,15 @@ public class SettingsPanel extends JPanel {
         setSettingTooltip(cheatFogOfWarLabel, cheatFogOfWarCheck, LanguageStrings.SETTINGS_CHEAT_FOG_OF_WAR_TT);
         setSettingTooltip(cheatRandomDisasterLabel, cheatRandomDisasterCheck, LanguageStrings.SETTINGS_CHEAT_RANDOM_DISASTER_TT);
         setSettingTooltip(cheatRandomWarLabel, cheatRandomWarCheck, LanguageStrings.SETTINGS_CHEAT_RANDOM_WAR_TT);
+        setSettingTooltip(cheatRandomWeatherLabel, cheatRandomWeatherCheck, LanguageStrings.SETTINGS_CHEAT_RANDOM_WEATHER_TT);
+        setSettingTooltip(cheatHexEnvPickerLabel, cheatHexEnvPickerCheck, LanguageStrings.SETTINGS_CHEAT_HEX_ENV_PICKER_TT);
+        setSettingTooltip(cheatRevealGlossaryLabel, cheatRevealGlossaryCheck, LanguageStrings.SETTINGS_CHEAT_REVEAL_GLOSSARY_TT);
         setSettingTooltip(animateWorldGenLabel, animateWorldGenCheck, LanguageStrings.SETTINGS_ANIMATE_WORLD_GEN_TT);
+        setSettingTooltip(allowNonOmniAssimilationLabel, allowNonOmniAssimilationCheck, LanguageStrings.SETTINGS_ALLOW_NON_OMNI_ASSIMILATION_TT);
         setSettingTooltip(sizeLabel, sizeCombo, LanguageStrings.SETTINGS_SCREEN_SIZE_TT);
         setSettingTooltip(fsLabel, fullScreenCheck, LanguageStrings.SETTINGS_FULLSCREEN_TT);
+        setSettingTooltip(borderlessLabel, borderlessCheck, LanguageStrings.SETTINGS_BORDERLESS_TT);
         setSettingTooltip(daylightColorOverlayLabel, daylightColorOverlayCheck, LanguageStrings.SETTINGS_DAYLIGHT_COLOR_OVERLAY_TT);
-        setSettingTooltip(weatherColorOverlayLabel, weatherColorOverlayCheck, LanguageStrings.SETTINGS_WEATHER_COLOR_OVERLAY_TT);
         setSettingTooltip(darkModeLabel, darkModeCheck, LanguageStrings.SETTINGS_DARK_MODE_TT);
         setSettingTooltip(frameRateLabel, frameRateCombo, LanguageStrings.SETTINGS_FRAME_RATE_TT);
         setSettingTooltip(masterLabel, masterVolSlider, LanguageStrings.SETTINGS_MASTER_VOL_TT);
@@ -1244,8 +1366,10 @@ public class SettingsPanel extends JPanel {
         escapeKeyGameActionsCheck.setSelected(engine.isEscapeKeyGameActions());
         showTooltipsCheck.setSelected(engine.isShowTooltips());
         disablePopupsCheck.setSelected(engine.isDisablePopups());
+        skipTutorialsCheck.setSelected(engine.isSkipTutorials());
         overworldAutoRecenterCheck.setSelected(engine.isOverworldAutoRecenter());
         fuzzParasiteAntsCheck.setSelected(engine.isFuzzParasiteAnts());
+        autoSaveGeneratedMapsCheck.setSelected(engine.isAutoSaveGeneratedMaps());
 
         turboCheck.setSelected(engine.isAllowTurboMode());
         showAuditMenuCheck.setSelected(engine.isShowAuditMenu());
@@ -1260,12 +1384,16 @@ public class SettingsPanel extends JPanel {
         cheatFogOfWarCheck.setSelected(engine.isCheatFogOfWarToggle());
         cheatRandomDisasterCheck.setSelected(engine.isCheatRandomDisaster());
         cheatRandomWarCheck.setSelected(engine.isCheatRandomWar());
+        cheatRandomWeatherCheck.setSelected(engine.isCheatRandomWeather());
+        cheatHexEnvPickerCheck.setSelected(engine.isCheatHexEnvironmentPicker());
+        cheatRevealGlossaryCheck.setSelected(engine.isCheatRevealGlossary());
         animateWorldGenCheck.setSelected(engine.isAnimateWorldGen());
+        allowNonOmniAssimilationCheck.setSelected(engine.isAllowNonOmniAssimilation());
         
         refreshScreenSizeCombo(engine.getScreenSize());
         fullScreenCheck.setSelected(engine.isFullScreen());
+        borderlessCheck.setSelected(engine.isBorderless());
         daylightColorOverlayCheck.setSelected(engine.isDaylightColorOverlayEnabled());
-        weatherColorOverlayCheck.setSelected(engine.isWeatherColorOverlayEnabled());
         darkModeCheck.setSelected(engine.isDarkMode());
         selectFrameRateByValue(engine.getFrameRateCap());
 
@@ -1276,6 +1404,7 @@ public class SettingsPanel extends JPanel {
         loadDefaultRoleCombos();
 
         loadedFullScreen = engine.isFullScreen();
+        loadedBorderless = engine.isBorderless();
         loadedScreenSize = engine.getScreenSize();
     }
 
@@ -1326,6 +1455,9 @@ public class SettingsPanel extends JPanel {
 
     private boolean windowChromeChanged() {
         if (fullScreenCheck.isSelected() != loadedFullScreen) {
+            return true;
+        }
+        if (borderlessCheck.isSelected() != loadedBorderless) {
             return true;
         }
         if (!fullScreenCheck.isSelected()) {
@@ -1421,8 +1553,10 @@ public class SettingsPanel extends JPanel {
         engine.setEscapeKeyGameActions(escapeKeyGameActionsCheck.isSelected());
         engine.setShowTooltips(showTooltipsCheck.isSelected());
         engine.setDisablePopups(disablePopupsCheck.isSelected());
+        engine.setSkipTutorials(skipTutorialsCheck.isSelected());
         engine.setOverworldAutoRecenter(overworldAutoRecenterCheck.isSelected());
         engine.setFuzzParasiteAnts(fuzzParasiteAntsCheck.isSelected());
+        engine.setAutoSaveGeneratedMaps(autoSaveGeneratedMapsCheck.isSelected());
 
         engine.setAllowTurboMode(turboCheck.isSelected());
         engine.setShowAuditMenu(showAuditMenuCheck.isSelected());
@@ -1437,17 +1571,23 @@ public class SettingsPanel extends JPanel {
         engine.setCheatFogOfWarToggle(cheatFogOfWarCheck.isSelected());
         engine.setCheatRandomDisaster(cheatRandomDisasterCheck.isSelected());
         engine.setCheatRandomWar(cheatRandomWarCheck.isSelected());
+        engine.setCheatRandomWeather(cheatRandomWeatherCheck.isSelected());
+        engine.setCheatHexEnvironmentPicker(cheatHexEnvPickerCheck.isSelected());
+        engine.setCheatRevealGlossary(cheatRevealGlossaryCheck.isSelected());
         engine.setAnimateWorldGen(animateWorldGenCheck.isSelected());
+        engine.setAllowNonOmniAssimilation(allowNonOmniAssimilationCheck.isSelected());
         engine.applySandboxTaintToActiveWorld();
         SandboxCheatService.applyEnabledCheats(engine);
+        frame.markHelpDirty();
         if (frame.getGamePanel() != null) {
+            frame.getGamePanel().forceControlPanelMenuRefresh();
             frame.getGamePanel().refreshAllGUIData();
         }
         
         engine.setScreenSize(resolveSelectedScreenSize());
         engine.setFullScreen(fullScreenCheck.isSelected());
+        engine.setBorderless(borderlessCheck.isSelected());
         engine.setDaylightColorOverlayEnabled(daylightColorOverlayCheck.isSelected());
-        engine.setWeatherColorOverlayEnabled(weatherColorOverlayCheck.isSelected());
         engine.setDarkMode(darkModeCheck.isSelected());
         FrameRateOption selectedFrameRate = (FrameRateOption) frameRateCombo.getSelectedItem();
         if (selectedFrameRate != null) {
@@ -1470,9 +1610,9 @@ public class SettingsPanel extends JPanel {
         if (inDialog) {
             frame.applyRuntimeSettings();
             if (chromeChanged) {
-                Window window = SwingUtilities.getWindowAncestor(this);
-                if (window != null) {
-                    window.dispose();
+                InWindowDialog host = InWindowDialog.findAncestor(this);
+                if (host != null) {
+                    host.dispose();
                 }
                 SwingUtilities.invokeLater(() -> {
                     frame.applyEngineSettings();
@@ -1480,6 +1620,7 @@ public class SettingsPanel extends JPanel {
                         frame.getGamePanel().applyOverworldRecenterSetting();
                     }
                     loadedFullScreen = engine.isFullScreen();
+                    loadedBorderless = engine.isBorderless();
                     loadedScreenSize = engine.getScreenSize();
                     showSavedMessage();
                 });
@@ -1495,6 +1636,7 @@ public class SettingsPanel extends JPanel {
         }
 
         loadedFullScreen = engine.isFullScreen();
+        loadedBorderless = engine.isBorderless();
         loadedScreenSize = engine.getScreenSize();
         showSavedMessage();
     }

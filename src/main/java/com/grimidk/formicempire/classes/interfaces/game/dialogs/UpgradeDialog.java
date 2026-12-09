@@ -6,6 +6,8 @@ import com.grimidk.formicempire.classes.constants.unlocks.Upgrade;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.services.dynasty.DynastySynergyService;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
@@ -79,6 +81,16 @@ public class UpgradeDialog extends ZeroDialog {
     public void showDialog(int preferredType) {
         this.targetTab = preferredType;
         super.showDialog();
+    }
+
+    @Override
+    protected List<DialogTutorialPage> buildTutorialPages() {
+        return DialogTutorialCatalog.forUpgrades(colony, engine, () -> tabbedPane, this::setTab);
+    }
+
+    @Override
+    protected Engine resolveTutorialEngine() {
+        return engine != null ? engine : super.resolveTutorialEngine();
     }
 
     public void setTab(int tabType) {
@@ -374,6 +386,7 @@ public class UpgradeDialog extends ZeroDialog {
         private final JLabel geneticIntegrityLabel;
         private final JLabel rpPauseNoteLabel;
         private final Map<JButton, Assimilation> buttonMap = new HashMap<>();
+        private boolean showingActiveAssimilation = false;
 
         public AssimilationPanel(Colony colony) {
             super(new BorderLayout());
@@ -428,8 +441,10 @@ public class UpgradeDialog extends ZeroDialog {
             updateStatusLabel();
 
             if (dynasty.getCurrentAssimilation() != null) {
+                showingActiveAssimilation = true;
                 listPanel.add(createProgressPanel(dynasty.getCurrentAssimilation()));
             } else {
+                showingActiveAssimilation = false;
                 List<Assimilation> available = new ArrayList<>();
 
                 for (Assimilation a : GameUnlocks.getAssimilations()) {
@@ -575,11 +590,8 @@ public class UpgradeDialog extends ZeroDialog {
             }
             updateGeneticIntegrityDisplay(d);
             if (d.getCurrentAssimilation() == null) {
-                if (listPanel.getComponentCount() > 0 && listPanel.getComponent(0) instanceof JPanel) {
-                    JPanel p = (JPanel) listPanel.getComponent(0);
-                    if (p.getBorder() instanceof TitledBorder && ((TitledBorder)p.getBorder()).getTitle().contains("Assimilating:")) {
-                        updateData();
-                    }
+                if (showingActiveAssimilation) {
+                    updateData();
                 }
                 return;
             }

@@ -5,6 +5,7 @@ import com.grimidk.formicempire.classes.constants.misc.ResourceType;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
 import com.grimidk.formicempire.classes.entities.dynasty.War;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
@@ -227,6 +228,12 @@ public class DynastyStatService {
             if (colony == null) {
                 continue;
             }
+            ColonyPopulationSummary summary = colony.getPopulationSummary();
+            if (summary != null) {
+                sum += summary.getAgeSum(antClass);
+                count += summary.getCount(antClass);
+                continue;
+            }
             List<Ant> ants = colony.getAntsByClass(antClass);
             if (ants == null) {
                 continue;
@@ -248,7 +255,18 @@ public class DynastyStatService {
         long sum = 0;
         int count = 0;
         for (Colony colony : dynasty.getColonies()) {
-            if (colony == null || colony.getAntGroups() == null) {
+            if (colony == null) {
+                continue;
+            }
+            ColonyPopulationSummary summary = colony.getPopulationSummary();
+            if (summary != null) {
+                for (int i = 0; i < 9; i++) {
+                    sum += summary.getAgeSum(ColonyPopulationSummary.classAt(i));
+                }
+                count += summary.getTotalLiving();
+                continue;
+            }
+            if (colony.getAntGroups() == null) {
                 continue;
             }
             for (Map.Entry<AntClass, List<Ant>> entry : colony.getAntGroups().entrySet()) {

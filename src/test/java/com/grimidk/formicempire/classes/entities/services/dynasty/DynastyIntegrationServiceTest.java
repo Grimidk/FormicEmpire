@@ -301,6 +301,36 @@ class DynastyIntegrationServiceTest {
         assertTrue(overlord.isIntegrationDiplomatsManual());
     }
 
+    @Test
+    void supercolonyHalvesMilitaryRequirementAndAllowsBorderlessIntegration() {
+        Hex overlordHex = new Hex();
+        Hex targetHex = new Hex();
+        overlordHex.setQ(0);
+        overlordHex.setR(0);
+        targetHex.setQ(3);
+        targetHex.setR(0);
+        overlordHex.setColony(overlord.getCapital());
+        targetHex.setColony(target.getColonies().get(0));
+        world.setHexes(new ArrayList<>(List.of(overlordHex, targetHex)));
+        overlord.initKnownHexes(world);
+        target.initKnownHexes(world);
+        overlord.learnHexesFrom(target);
+
+        target.setMilitaryPower(100);
+        overlord.setMilitaryPower(Math.round(100 * GameNumbers.INTEGRATION_MILITARY_RATIO_REQUIRED * 0.5f));
+
+        assertFalse(overlord.getDiplomacyService().sharesBorderWith(target, world));
+        assertFalse(DynastyIntegrationService.meetsMilitaryRequirement(overlord, target));
+        assertFalse(DynastyIntegrationService.canStartIntegration(overlord, target, world, tradeManager));
+
+        overlord.unlockUpgrade(GameUnlocks.ASSIMILATED_SUPERCOLONY);
+
+        assertTrue(DynastyIntegrationService.meetsMilitaryRequirement(overlord, target));
+        assertTrue(DynastyIntegrationService.canStartIntegration(overlord, target, world, tradeManager));
+        assertTrue(DynastyIntegrationService.startIntegration(world, overlord, target, tradeManager));
+        assertTrue(DynastyIntegrationService.maintainsIntegration(overlord, target, world));
+    }
+
     private static void ensureWarPopulation(Dynasty dynasty, Colony colony) {
         dynasty.unlockUpgrade(GameUnlocks.TYPE_SOLDIER);
         int needed = GameNumbers.WAR_DECLARATION_MIN_POPULATION

@@ -12,22 +12,34 @@ import java.awt.Paint;
 import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
-import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
 public final class HexGridMesh {
-    public static final float DIVIDER_STROKE = 2f;
-    public static final int RIVAL_BORDER_SEGMENTS = 10;
+    private static final double[] UNIT_CORNER_COS = new double[6];
+    private static final double[] UNIT_CORNER_SIN = new double[6];
+    private static final int MAX_ROW_SPAN = 4096;
+
+    static {
+        for (int i = 0; i < 6; i++) {
+            double angleRad = Math.PI / 180.0 * (60 * i - 30);
+            UNIT_CORNER_COS[i] = Math.cos(angleRad);
+            UNIT_CORNER_SIN[i] = Math.sin(angleRad);
+        }
+    }
 
     public static final class Vertex {
         public final double x;
@@ -156,15 +168,20 @@ public final class HexGridMesh {
 
         public Polygon toPolygon() {
             if (cachedPolygon == null) {
-                Polygon poly = new Polygon();
-                for (Vertex corner : corners) {
-                    poly.addPoint((int) Math.round(corner.x), (int) Math.round(corner.y));
+                int[] xs = new int[6];
+                int[] ys = new int[6];
+                for (int i = 0; i < 6; i++) {
+                    xs[i] = (int) Math.round(corners[i].x);
+                    ys[i] = (int) Math.round(corners[i].y);
                 }
-                cachedPolygon = poly;
+                cachedPolygon = new Polygon(xs, ys, 6);
             }
             return cachedPolygon;
         }
     }
+
+    public static final float DIVIDER_STROKE = 2f;
+    public static final int RIVAL_BORDER_SEGMENTS = 10;
 
     private final List<Face> faces;
     private final Map<Long, Face> facesByKey;
@@ -178,6 +195,10 @@ public final class HexGridMesh {
     private final int boundsMaxX;
     private final int boundsMinY;
     private final int boundsMaxY;
+    private final int rowMinR;
+    private final int rowMaxR;
+    private final Face[][] facesByRow;
+    private final Edge[][] edgesByRow;
 
     private HexGridMesh(
             List<Face> faces,
@@ -191,12 +212,16 @@ public final class HexGridMesh {
             int boundsMinX,
             int boundsMaxX,
             int boundsMinY,
-            int boundsMaxY) {
-        this.faces = List.copyOf(faces);
-        this.facesByKey = Map.copyOf(facesByKey);
-        this.edges = List.copyOf(edges);
-        this.riverEdges = List.copyOf(riverEdges);
-        this.vertices = List.copyOf(vertices);
+            int boundsMaxY,
+            int rowMinR,
+            int rowMaxR,
+            Face[][] facesByRow,
+            Edge[][] edgesByRow) {
+        this.faces = Collections.unmodifiableList(faces);
+        this.facesByKey = Collections.unmodifiableMap(facesByKey);
+        this.edges = Collections.unmodifiableList(edges);
+        this.riverEdges = Collections.unmodifiableList(riverEdges);
+        this.vertices = Collections.unmodifiableList(vertices);
         this.layoutSize = layoutSize;
         this.mapCenterX = mapCenterX;
         this.mapCenterY = mapCenterY;
@@ -204,6 +229,10 @@ public final class HexGridMesh {
         this.boundsMaxX = boundsMaxX;
         this.boundsMinY = boundsMinY;
         this.boundsMaxY = boundsMaxY;
+        this.rowMinR = rowMinR;
+        this.rowMaxR = rowMaxR;
+        this.facesByRow = facesByRow;
+        this.edgesByRow = edgesByRow;
     }
 
     public List<Face> faces() {
@@ -250,6 +279,111 @@ public final class HexGridMesh {
         return facesByKey.get(packFaceKey(q, r));
     }
 
+    public void forEachFaceInClip(Rectangle clip, Consumer<Face> consumer) {
+        Objects.requireNonNull(consumer, "consumer");
+        if (clip == null || facesByRow == null || layoutSize <= 0.0) {
+            for (Face face : faces) {
+                if (clip == null || face.intersects(clip)) {
+                    consumer.accept(face);
+                }
+            }
+            return;
+        }
+        double rowStep = 1.5 * layoutSize;
+        int rStart = (int) Math.floor((clip.y - mapCenterY - layoutSize - 1.0) / rowStep) - 1;
+        int rEnd = (int) Math.ceil((clip.y + clip.height - mapCenterY + layoutSize + 1.0) / rowStep) + 1;
+        if (rStart < rowMinR) rStart = rowMinR;
+        if (rEnd > rowMaxR) rEnd = rowMaxR;
+        if (rStart > rEnd) {
+            return;
+        }
+        double minCx = clip.x - layoutSize - 1.0;
+        double maxCx = clip.x + (double) clip.width + layoutSize + 1.0;
+        for (int r = rStart; r <= rEnd; r++) {
+            Face[] row = facesByRow[r - rowMinR];
+            if (row == null || row.length == 0) {
+                continue;
+            }
+            int idx = lowerBoundFace(row, minCx);
+            for (; idx < row.length; idx++) {
+                Face face = row[idx];
+                if (face.centerX > maxCx) {
+                    break;
+                }
+                if (face.intersects(clip)) {
+                    consumer.accept(face);
+                }
+            }
+        }
+    }
+
+    public void forEachEdgeInClip(Rectangle clip, Consumer<Edge> consumer) {
+        Objects.requireNonNull(consumer, "consumer");
+        if (clip == null || edgesByRow == null || layoutSize <= 0.0) {
+            for (Edge edge : edges) {
+                if (clip == null || edgeIntersects(edge, clip)) {
+                    consumer.accept(edge);
+                }
+            }
+            return;
+        }
+        double rowStep = 1.5 * layoutSize;
+        int rStart = (int) Math.floor((clip.y - mapCenterY - layoutSize - 1.0) / rowStep) - 1;
+        int rEnd = (int) Math.ceil((clip.y + clip.height - mapCenterY + layoutSize + 1.0) / rowStep) + 1;
+        if (rStart < rowMinR) rStart = rowMinR;
+        if (rEnd > rowMaxR) rEnd = rowMaxR;
+        if (rStart > rEnd) {
+            return;
+        }
+        double minCx = clip.x - layoutSize - 2.0;
+        double maxCx = clip.x + (double) clip.width + layoutSize + 2.0;
+        for (int r = rStart; r <= rEnd; r++) {
+            Edge[] row = edgesByRow[r - rowMinR];
+            if (row == null || row.length == 0) {
+                continue;
+            }
+            int idx = lowerBoundEdge(row, minCx);
+            for (; idx < row.length; idx++) {
+                Edge edge = row[idx];
+                if (edge.faceA != null && edge.faceA.centerX > maxCx) {
+                    break;
+                }
+                if (edgeIntersects(edge, clip)) {
+                    consumer.accept(edge);
+                }
+            }
+        }
+    }
+
+    private static int lowerBoundFace(Face[] row, double minCx) {
+        int lo = 0;
+        int hi = row.length;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (row[mid].centerX < minCx) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+
+    private static int lowerBoundEdge(Edge[] row, double minCx) {
+        int lo = 0;
+        int hi = row.length;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            double cx = row[mid].faceA != null ? row[mid].faceA.centerX : 0.0;
+            if (cx < minCx) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+
     public static HexGridMesh build(
             Collection<Hex> hexes,
             double originX,
@@ -259,38 +393,56 @@ public final class HexGridMesh {
         Objects.requireNonNull(hexes, "hexes");
         Objects.requireNonNull(neighborAt, "neighborAt");
 
-        Map<Long, Face> facesByKey = new HashMap<>();
-        Map<Long, Vertex> verticesByKey = new HashMap<>();
-        List<Face> faces = new ArrayList<>();
-        List<Edge> edges = new ArrayList<>();
-        List<Edge> riverEdges = new ArrayList<>();
+        int expected = hexes.size();
+        Map<Long, Face> facesByKey = new HashMap<>(Math.max(16, (int) (expected / 0.75f) + 1));
+        Map<Long, Vertex> verticesByKey = new HashMap<>(Math.max(32, (int) (expected * 2.2 / 0.75f) + 1));
+        List<Face> faces = new ArrayList<>(expected);
+        List<Edge> edges = new ArrayList<>(Math.max(16, expected * 3 + 64));
+        List<Edge> riverEdges = new ArrayList<>(Math.max(16, expected / 8));
         int minX = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE;
         int minY = Integer.MAX_VALUE;
         int maxY = Integer.MIN_VALUE;
+        int minR = Integer.MAX_VALUE;
+        int maxR = Integer.MIN_VALUE;
+
+        double[] cornerDx = new double[6];
+        double[] cornerDy = new double[6];
+        for (int i = 0; i < 6; i++) {
+            cornerDx[i] = layoutSize * UNIT_CORNER_COS[i];
+            cornerDy[i] = layoutSize * UNIT_CORNER_SIN[i];
+        }
+        final double sqrt3Layout = Math.sqrt(3.0) * layoutSize;
+        final double halfSqrt3Layout = (Math.sqrt(3.0) * 0.5) * layoutSize;
+        final double rowStepLayout = 1.5 * layoutSize;
 
         for (Hex hex : hexes) {
             if (hex == null) {
                 continue;
             }
-            double cx = HexMapGeometry.flatTopCenterXAbs(hex.getQ(), hex.getR(), originX, layoutSize);
-            double cy = HexMapGeometry.flatTopCenterYAbs(hex.getQ(), hex.getR(), originY, layoutSize);
+            int q = hex.getQ();
+            int r = hex.getR();
+            if (r < minR) minR = r;
+            if (r > maxR) maxR = r;
+            double cx = originX + sqrt3Layout * q + halfSqrt3Layout * r;
+            double cy = originY + rowStepLayout * r;
             Face face = new Face(hex, cx, cy, layoutSize);
             if (face.minX < minX) minX = face.minX;
             if (face.maxX > maxX) maxX = face.maxX;
             if (face.minY < minY) minY = face.minY;
             if (face.maxY > maxY) maxY = face.maxY;
-            Polygon poly = new Polygon();
+            int[] xs = new int[6];
+            int[] ys = new int[6];
             for (int i = 0; i < 6; i++) {
-                double angleRad = Math.PI / 180.0 * (60 * i - 30);
-                double vx = cx + layoutSize * Math.cos(angleRad);
-                double vy = cy + layoutSize * Math.sin(angleRad);
+                double vx = cx + cornerDx[i];
+                double vy = cy + cornerDy[i];
                 face.corners[i] = getOrCreateVertex(verticesByKey, vx, vy);
-                poly.addPoint((int) Math.round(vx), (int) Math.round(vy));
+                xs[i] = (int) Math.round(vx);
+                ys[i] = (int) Math.round(vy);
             }
-            face.cachedPolygon = poly;
+            face.cachedPolygon = new Polygon(xs, ys, 6);
             faces.add(face);
-            facesByKey.put(packFaceKey(hex.getQ(), hex.getR()), face);
+            facesByKey.put(packFaceKey(q, r), face);
         }
 
         if (faces.isEmpty()) {
@@ -298,6 +450,8 @@ public final class HexGridMesh {
             maxX = 0;
             minY = 0;
             maxY = 0;
+            minR = 0;
+            maxR = -1;
         }
 
         for (Face face : faces) {
@@ -305,11 +459,11 @@ public final class HexGridMesh {
                 int[] offset = FLAT_TOP_NEIGHBOR_OFFSET_FOR(i);
                 int nq = face.q + offset[0];
                 int nr = face.r + offset[1];
-                Hex neighborHex = neighborAt.apply(nq, nr);
-                if (!HexMapGeometry.ownsSharedEdge(face.q, face.r, neighborHex != null ? nq : null, neighborHex != null ? nr : null)) {
+                Face neighborFace = facesByKey.get(packFaceKey(nq, nr));
+                boolean hasNeighbor = neighborFace != null || neighborAt.apply(nq, nr) != null;
+                if (!HexMapGeometry.ownsSharedEdge(face.q, face.r, hasNeighbor ? nq : null, hasNeighbor ? nr : null)) {
                     continue;
                 }
-                Face neighborFace = neighborHex != null ? facesByKey.get(packFaceKey(nq, nr)) : null;
                 Vertex a = face.corners[i];
                 Vertex b = face.corners[(i + 1) % 6];
                 Edge edge = new Edge(a, b, face, neighborFace, i);
@@ -320,7 +474,76 @@ public final class HexGridMesh {
             }
         }
 
-        return new HexGridMesh(faces, facesByKey, edges, riverEdges, new ArrayList<>(verticesByKey.values()), layoutSize, originX, originY, minX, maxX, minY, maxY);
+        Face[][] facesByRow = null;
+        Edge[][] edgesByRow = null;
+        int rowSpan = (maxR >= minR) ? (maxR - minR + 1) : 0;
+        if (rowSpan > 0 && rowSpan <= MAX_ROW_SPAN) {
+            int[] faceCounts = new int[rowSpan];
+            for (Face face : faces) {
+                faceCounts[face.r - minR]++;
+            }
+            facesByRow = new Face[rowSpan][];
+            for (int ri = 0; ri < rowSpan; ri++) {
+                if (faceCounts[ri] > 0) {
+                    facesByRow[ri] = new Face[faceCounts[ri]];
+                    faceCounts[ri] = 0;
+                }
+            }
+            for (Face face : faces) {
+                int ri = face.r - minR;
+                facesByRow[ri][faceCounts[ri]++] = face;
+            }
+            Comparator<Face> faceXComp = Comparator.comparingDouble(f -> f.centerX);
+            for (int ri = 0; ri < rowSpan; ri++) {
+                if (facesByRow[ri] != null && facesByRow[ri].length > 1) {
+                    Arrays.sort(facesByRow[ri], faceXComp);
+                }
+            }
+
+            int[] edgeCounts = new int[rowSpan];
+            for (Edge edge : edges) {
+                if (edge.faceA != null) {
+                    edgeCounts[edge.faceA.r - minR]++;
+                }
+            }
+            edgesByRow = new Edge[rowSpan][];
+            for (int ri = 0; ri < rowSpan; ri++) {
+                if (edgeCounts[ri] > 0) {
+                    edgesByRow[ri] = new Edge[edgeCounts[ri]];
+                    edgeCounts[ri] = 0;
+                }
+            }
+            for (Edge edge : edges) {
+                if (edge.faceA != null) {
+                    int ri = edge.faceA.r - minR;
+                    edgesByRow[ri][edgeCounts[ri]++] = edge;
+                }
+            }
+            Comparator<Edge> edgeXComp = Comparator.comparingDouble(e -> e.faceA != null ? e.faceA.centerX : 0.0);
+            for (int ri = 0; ri < rowSpan; ri++) {
+                if (edgesByRow[ri] != null && edgesByRow[ri].length > 1) {
+                    Arrays.sort(edgesByRow[ri], edgeXComp);
+                }
+            }
+        }
+
+        return new HexGridMesh(
+                faces,
+                facesByKey,
+                edges,
+                riverEdges,
+                new ArrayList<>(verticesByKey.values()),
+                layoutSize,
+                originX,
+                originY,
+                minX,
+                maxX,
+                minY,
+                maxY,
+                minR,
+                maxR,
+                facesByRow,
+                edgesByRow);
     }
 
     private static int[] FLAT_TOP_NEIGHBOR_OFFSET_FOR(int i) {
@@ -333,17 +556,13 @@ public final class HexGridMesh {
         Object previousAa = g2d.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
         g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
         Rectangle clip = g2d.getClipBounds();
-        for (Face face : faces) {
-            if (clip != null && !face.intersects(clip)) {
-                continue;
-            }
+        forEachFaceInClip(clip, face -> {
             Color color = fillColor.apply(face);
-            if (color == null) {
-                continue;
+            if (color != null) {
+                g2d.setColor(color);
+                g2d.fillPolygon(face.toPolygon());
             }
-            g2d.setColor(color);
-            g2d.fillPolygon(face.toPolygon());
-        }
+        });
         g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, previousAa);
     }
 
@@ -359,37 +578,47 @@ public final class HexGridMesh {
             return;
         }
         Rectangle clip = g2d.getClipBounds();
-        Path2D.Double fogShape = new Path2D.Double();
-        boolean hasAny = false;
-        for (Face face : faces) {
-            if (face == null || face.hex == null) {
-                continue;
+        if (clip == null) {
+            Object previousAa = g2d.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+            Paint oldPaint = g2d.getPaint();
+            g2d.setPaint(fogPaint);
+            for (Face face : faces) {
+                if (face != null && face.hex != null && !isHexDiscovered.test(face.hex)) {
+                    g2d.fillPolygon(face.toPolygon());
+                }
             }
-            if (isHexDiscovered.test(face.hex)) {
-                continue;
-            }
-            if (clip != null && !face.intersects(clip)) {
-                continue;
-            }
-            appendFacePath(fogShape, face);
-            hasAny = true;
-        }
-        if (!hasAny) {
+            g2d.setPaint(oldPaint);
+            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, previousAa);
             return;
         }
+        Path2D.Float fogShape = new Path2D.Float(Path2D.WIND_NON_ZERO, 4096);
+        boolean[] hasAny = { false };
+        forEachFaceInClip(clip, face -> {
+            if (face != null && face.hex != null && !isHexDiscovered.test(face.hex)) {
+                appendFacePath(fogShape, face);
+                hasAny[0] = true;
+            }
+        });
+        if (!hasAny[0]) {
+            return;
+        }
+        Object previousAa = g2d.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
         Paint oldPaint = g2d.getPaint();
         g2d.setPaint(fogPaint);
         g2d.fill(fogShape);
         g2d.setPaint(oldPaint);
+        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, previousAa);
     }
 
-    private static void appendFacePath(Path2D.Double path, Face face) {
+    private static void appendFacePath(Path2D.Float path, Face face) {
         if (face == null || face.corners == null || face.corners.length < 6) {
             return;
         }
-        path.moveTo(face.corners[0].x, face.corners[0].y);
+        path.moveTo((float) face.corners[0].x, (float) face.corners[0].y);
         for (int i = 1; i < 6; i++) {
-            path.lineTo(face.corners[i].x, face.corners[i].y);
+            path.lineTo((float) face.corners[i].x, (float) face.corners[i].y);
         }
         path.closePath();
     }
@@ -406,19 +635,19 @@ public final class HexGridMesh {
         g2d.setStroke(stroke);
         Line2D.Double edgeLine = new Line2D.Double();
         Rectangle clip = g2d.getClipBounds();
-        for (Edge edge : edges) {
-            if (clip != null && !edgeIntersects(edge, clip)) {
-                continue;
-            }
-            if (faceVisible != null && edge.faceA != null && edge.faceB != null
-                    && !faceVisible.test(edge.faceA) && !faceVisible.test(edge.faceB)) {
-                continue;
+        forEachEdgeInClip(clip, edge -> {
+            if (faceVisible != null) {
+                boolean aVisible = edge.faceA != null && faceVisible.test(edge.faceA);
+                boolean bVisible = edge.faceB != null && faceVisible.test(edge.faceB);
+                if (!aVisible && !bVisible) {
+                    return;
+                }
             }
             Color color = null;
             Color plain = plainColor(edge, plainEdgeColor);
             if (dynastyBorderMode && edge.isRivalDynastyFrontier()) {
                 paintAlternatingRivalEdge(g2d, edge, dynastyFallback != null ? dynastyFallback : plain, edgeLine);
-                continue;
+                return;
             }
             if (dynastyBorderMode && edge.isDynastyFrontier()) {
                 color = edge.dynastyBorderColor(mapCenterX, mapCenterY, dynastyFallback != null ? dynastyFallback : plain);
@@ -427,12 +656,12 @@ public final class HexGridMesh {
                 color = ocean != null ? ocean : plain;
             }
             if (color == null) {
-                continue;
+                return;
             }
             g2d.setColor(color);
             edgeLine.setLine(edge.a.x, edge.a.y, edge.b.x, edge.b.y);
             g2d.draw(edgeLine);
-        }
+        });
     }
 
     private static boolean edgeIntersects(Edge edge, Rectangle clip) {
@@ -471,23 +700,21 @@ public final class HexGridMesh {
         Rectangle clip = g2d.getClipBounds();
 
         for (int pass = 1; pass <= 2; pass++) {
-            g2d.setStroke(pass == 1 ? baseStroke : strongStroke);
-            for (Edge edge : edges) {
-                if (clip != null && !edgeIntersects(edge, clip)) {
-                    continue;
-                }
+            final int currentPass = pass;
+            g2d.setStroke(currentPass == 1 ? baseStroke : strongStroke);
+            forEachEdgeInClip(clip, edge -> {
                 FaultStyle style = faultStyleProvider.apply(edge);
                 if (style == null || style.color == null) {
-                    continue;
+                    return;
                 }
                 int intn = Math.max(1, Math.min(2, style.intensity));
-                if (intn != pass) {
-                    continue;
+                if (intn != currentPass) {
+                    return;
                 }
                 g2d.setColor(style.color);
                 edgeLine.setLine(edge.a.x, edge.a.y, edge.b.x, edge.b.y);
                 g2d.draw(edgeLine);
-            }
+            });
         }
     }
 

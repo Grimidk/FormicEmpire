@@ -39,13 +39,15 @@ class GlobeWorldGenerationTest {
 
     @Test
     void allBiomesHavePropertiesAssigned() {
-        assertEquals(24, GameConstants.getBiomes().size());
+        assertEquals(25, GameConstants.getBiomes().size());
         for (Biome b : GameConstants.getBiomes()) {
             assertNotNull(b.getRarity(), "Biome " + b.getId() + " has null rarity");
             assertNotNull(b.getClimateZone(), "Biome " + b.getId() + " has null climateZone");
             assertNotNull(b.getHydrologyLevel(), "Biome " + b.getId() + " has null hydrologyLevel");
         }
-        assertEquals(15, GameConstants.getStartingBiomes().size());
+        assertEquals(16, GameConstants.getStartingBiomes().size());
+        assertTrue(GameConstants.getStartingBiomes().contains(GameConstants.BIOME_SAVANNA));
+        assertTrue(GameConstants.isHuntBiome(GameConstants.BIOME_SAVANNA));
         assertFalse(GameConstants.getStartingBiomes().contains(GameConstants.BIOME_ICE_FIELD));
         assertFalse(GameConstants.getStartingBiomes().contains(GameConstants.BIOME_BURNT_FOREST));
         assertFalse(GameConstants.getStartingBiomes().contains(GameConstants.BIOME_OCEAN));
@@ -281,7 +283,7 @@ class GlobeWorldGenerationTest {
             }
         }
 
-        assertEquals(24, counts.size(), "All 24 biomes must be present on the globe");
+        assertEquals(25, counts.size(), "All 25 biomes must be present on the globe");
         for (Biome b : GameConstants.getBiomes()) {
             int count = counts.getOrDefault(b, 0);
             assertTrue(count >= 20, "Biome " + b.getId() + " count (" + count + ") should be at least 20");
@@ -624,6 +626,40 @@ class GlobeWorldGenerationTest {
         for (Dynasty d : worldFromMap.getDynastys()) {
             assertFalse(d.isPlayer());
             assertNotEquals(GameConstants.SPECIES_OMNI, d.getSpecies());
+        }
+    }
+
+    @Test
+    void hugeWorldSpawnsAtLeastTwoDynastiesPerSpeciesInPreferredBiomes() {
+        Savefile save = new Savefile(0, "HugeWorld");
+        save.setWorldWidth(GameNumbers.worldWidthForHeight(GameNumbers.WORLD_HEIGHT_HUGE));
+        save.setWorldHeight(GameNumbers.WORLD_HEIGHT_HUGE);
+
+        World world = new World();
+        world.loadWorld(save);
+
+        assertEquals(256, world.getWorldWidth());
+        assertEquals(128, world.getWorldHeight());
+        assertEquals(32768, world.getHexes().size());
+
+        Map<AntSpecies, Integer> totalBySpecies = new HashMap<>();
+        Map<AntSpecies, Integer> favBiomeBySpecies = new HashMap<>();
+        for (Dynasty d : world.getDynastys()) {
+            if (d == null || d.isPlayer() || d.getSpecies() == null) {
+                continue;
+            }
+            totalBySpecies.merge(d.getSpecies(), 1, Integer::sum);
+            Colony cap = d.getCapital();
+            Hex capHex = cap != null ? world.getHexOfColony(cap) : null;
+            if (capHex != null && capHex.getBiome() == d.getSpecies().getPreferredBiome()) {
+                favBiomeBySpecies.merge(d.getSpecies(), 1, Integer::sum);
+            }
+        }
+        for (AntSpecies s : GameConstants.getWorldSpawnableNpcSpecies()) {
+            assertTrue(totalBySpecies.getOrDefault(s, 0) >= 2,
+                    "Huge procedural world must spawn at least 2 dynasties for " + s.getName());
+            assertTrue(favBiomeBySpecies.getOrDefault(s, 0) >= 2,
+                    "Huge procedural world must spawn at least 2 preferred-biome dynasties for " + s.getName());
         }
     }
 

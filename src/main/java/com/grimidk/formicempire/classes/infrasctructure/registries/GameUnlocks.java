@@ -1,6 +1,7 @@
 package com.grimidk.formicempire.classes.infrasctructure.registries;
 
 import com.grimidk.formicempire.classes.constants.unlocks.*;
+import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntSpecies;
 import com.grimidk.formicempire.classes.constants.misc.ResourceType;
 import com.grimidk.formicempire.classes.constants.misc.Tier;
@@ -381,7 +382,7 @@ public final class GameUnlocks {
                 static { upgrades.add(ASSIMILATED_SILKWEAVE); }
         public static final Upgrade ASSIMILATED_RAFTING = new Upgrade(1008, "ASSIMILATED_RAFTING", "ASSIMILATED_RAFTING_FLAVOR", "ASSIMILATED_RAFTING_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedRafting.png"), 0, -6, -6);
                 static { upgrades.add(ASSIMILATED_RAFTING); }
-        public static final Upgrade ABILITY_BRIDGES = new Upgrade(515, "ABILITY_BRIDGES", "ABILITY_BRIDGES_FLAVOR", "ABILITY_BRIDGES_DESC", ASSIMILATED_RAFTING, 50000, loadIcon("icons/upgrades/AbilityTunnels.png"), 4, -6, -7);
+        public static final Upgrade ABILITY_BRIDGES = new Upgrade(532, "ABILITY_BRIDGES", "ABILITY_BRIDGES_FLAVOR", "ABILITY_BRIDGES_DESC", ASSIMILATED_RAFTING, 50000, loadIcon("icons/upgrades/AbilityBridges.png"), 4, -6, -7);
                 static { upgrades.add(ABILITY_BRIDGES); }
         public static final Upgrade STAT_RAFTING_1 = new Upgrade(528, "STAT_RAFTING_1", "STAT_RAFTING_1_FLAVOR", "STAT_RAFTING_1_DESC", ASSIMILATED_RAFTING, 2500, loadIcon("icons/upgrades/StatRafting1.png"), 4, -5, -7);
                 static { upgrades.add(STAT_RAFTING_1); }
@@ -419,6 +420,16 @@ public final class GameUnlocks {
                 static { upgrades.add(ASSIMILATED_ACIDSPIT); }
         public static final Upgrade ASSIMILATED_ASSIMILATION = new Upgrade(1023, "ASSIMILATED_ASSIMILATION", "ASSIMILATED_ASSIMILATION_FLAVOR", "ASSIMILATED_ASSIMILATION_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedAssimilation.png"), 0, -5, -4);
                 static { upgrades.add(ASSIMILATED_ASSIMILATION); }
+        public static final Upgrade ASSIMILATED_MEDIC = new Upgrade(1024, "ASSIMILATED_MEDIC", "ASSIMILATED_MEDIC_FLAVOR", "ASSIMILATED_MEDIC_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedMedic.png"), 0, -11, -1);
+                static { upgrades.add(ASSIMILATED_MEDIC); }
+        public static final Upgrade ASSIMILATED_SYMBIOSIS = new Upgrade(1025, "ASSIMILATED_SYMBIOSIS", "ASSIMILATED_SYMBIOSIS_FLAVOR", "ASSIMILATED_SYMBIOSIS_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedSymbiosis.png"), 0, -10, -1);
+                static { upgrades.add(ASSIMILATED_SYMBIOSIS); }
+        public static final Upgrade ASSIMILATED_COLDRESIST = new Upgrade(1026, "ASSIMILATED_COLDRESIST", "ASSIMILATED_COLDRESIST_FLAVOR", "ASSIMILATED_COLDRESIST_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedColdresist.png"), 0, -9, -1);
+                static { upgrades.add(ASSIMILATED_COLDRESIST); }
+        public static final Upgrade ASSIMILATED_GRANARY = new Upgrade(1027, "ASSIMILATED_GRANARY", "ASSIMILATED_GRANARY_FLAVOR", "ASSIMILATED_GRANARY_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedGranary.png"), 0, -8, -1);
+                static { upgrades.add(ASSIMILATED_GRANARY); }
+        public static final Upgrade ASSIMILATED_SUPERCOLONY = new Upgrade(1028, "ASSIMILATED_SUPERCOLONY", "ASSIMILATED_SUPERCOLONY_FLAVOR", "ASSIMILATED_SUPERCOLONY_DESC", ABILITY_ASSIMILATION, 0, loadIcon("icons/upgrades/AssimilatedSupercolony.png"), 0, -7, -1);
+                static { upgrades.add(ASSIMILATED_SUPERCOLONY); }
 
         public static final Upgrade SYNERGY_SUPER_VENOM = new Upgrade(10001, "SYNERGY_SUPER_VENOM", "SYNERGY_SUPER_VENOM_FLAVOR", "SYNERGY_SUPER_VENOM_DESC", STAT_ACID, 0, loadIcon("icons/upgrades/SynergySuperVenom.png"), 0, 4, -2);
                 static { upgrades.add(SYNERGY_SUPER_VENOM); }
@@ -661,9 +672,17 @@ public final class GameUnlocks {
         public static final Assimilation ASSIMILATION_OMNI = new Assimilation(12, "ASSIMILATION_OMNI", "ASSIMILATION_OMNI_DESC", ASSIMILATED_ASSIMILATION, ASSIMILATION_COST, loadIcon("icons/assimilations/Omni.png"));
         static { assimilations.add(ASSIMILATION_OMNI); }
 
+        public static boolean isAllowNonOmniAssimilationEnabled(Dynasty dynasty) {
+                return dynasty != null
+                        && dynasty.getOwningWorld() != null
+                        && dynasty.getOwningWorld().getEngine() != null
+                        && dynasty.getOwningWorld().getEngine().isAllowNonOmniAssimilation();
+        }
+
         public static boolean canAssimilateForeignSpecies(Dynasty dynasty) {
                 return dynasty != null && (dynasty.hasUpgrade(ASSIMILATED_ASSIMILATION)
-                        || dynasty.isAssimilationCompleted(ASSIMILATION_OMNI));
+                        || dynasty.isAssimilationCompleted(ASSIMILATION_OMNI)
+                        || isAllowNonOmniAssimilationEnabled(dynasty));
         }
 
         public static boolean isAssimilationAvailable(Dynasty dynasty, Assimilation assimilation) {
@@ -755,6 +774,16 @@ public final class GameUnlocks {
         static { assimilations.add(ASSIMILATION_LOCSENSE); }
         public static final Assimilation ASSIMILATION_ACIDSPIT = new Assimilation(23, "ASSIMILATION_ACIDSPIT", "ASSIMILATION_ACIDSPIT_DESC", ASSIMILATED_ACIDSPIT, ASSIMILATION_COST, loadIcon("icons/assimilations/Green.png"));
         static { assimilations.add(ASSIMILATION_ACIDSPIT); }
+        public static final Assimilation ASSIMILATION_MEDIC = new Assimilation(24, "ASSIMILATION_MEDIC", "ASSIMILATION_MEDIC_DESC", ASSIMILATED_MEDIC, ASSIMILATION_COST, loadIcon("icons/assimilations/Matabele.png"));
+        static { assimilations.add(ASSIMILATION_MEDIC); }
+        public static final Assimilation ASSIMILATION_SYMBIOSIS = new Assimilation(25, "ASSIMILATION_SYMBIOSIS", "ASSIMILATION_SYMBIOSIS_DESC", ASSIMILATED_SYMBIOSIS, ASSIMILATION_COST, loadIcon("icons/assimilations/Acacia.png"));
+        static { assimilations.add(ASSIMILATION_SYMBIOSIS); }
+        public static final Assimilation ASSIMILATION_COLDRESIST = new Assimilation(26, "ASSIMILATION_COLDRESIST", "ASSIMILATION_COLDRESIST_DESC", ASSIMILATED_COLDRESIST, ASSIMILATION_COST, loadIcon("icons/assimilations/Siberian.png"));
+        static { assimilations.add(ASSIMILATION_COLDRESIST); }
+        public static final Assimilation ASSIMILATION_GRANARY = new Assimilation(27, "ASSIMILATION_GRANARY", "ASSIMILATION_GRANARY_DESC", ASSIMILATED_GRANARY, ASSIMILATION_COST, loadIcon("icons/assimilations/Harvester.png"));
+        static { assimilations.add(ASSIMILATION_GRANARY); }
+        public static final Assimilation ASSIMILATION_SUPERCOLONY = new Assimilation(28, "ASSIMILATION_SUPERCOLONY", "ASSIMILATION_SUPERCOLONY_DESC", ASSIMILATED_SUPERCOLONY, ASSIMILATION_COST, loadIcon("icons/assimilations/Argentine.png"));
+        static { assimilations.add(ASSIMILATION_SUPERCOLONY); }
 
         // --- Synergies ---
         public static final Synergy SUPER_VENOM_SYNERGY = new Synergy(1, "SYNERGY_SUPER_VENOM", "SYNERGY_SUPER_VENOM_DESC",
@@ -810,6 +839,61 @@ public final class GameUnlocks {
                 }
                 if (upgrade == ROLE_DEFENDER) {
                         return ASSIMILATION_DOORHEAD;
+                }
+                return null;
+        }
+
+        public static Upgrade getUpgradeForRole(AntRole role) {
+                if (role == GameConstants.ROLE_FORAGER) return ROLE_FORAGER;
+                if (role == GameConstants.ROLE_SCOUT) return ROLE_SCOUT;
+                if (role == GameConstants.ROLE_NURSE) return ROLE_NURSE;
+                if (role == GameConstants.ROLE_FARMER) return ROLE_FARMER;
+                if (role == GameConstants.ROLE_GRAVER) return ROLE_GRAVER;
+                if (role == GameConstants.ROLE_HUNTER) return ROLE_HUNTER;
+                if (role == GameConstants.ROLE_LAYER) return ROLE_LAYER;
+                if (role == GameConstants.ROLE_RANCHER) return ROLE_RANCHER;
+                if (role == GameConstants.ROLE_BUILDER) return ROLE_BUILDER;
+                if (role == GameConstants.ROLE_BREEDER) return ROLE_BREEDER;
+                if (role == GameConstants.ROLE_RESEARCHER) return ROLE_RESEARCHER;
+                if (role == GameConstants.ROLE_ASSISTANT) return ROLE_ASSISTANT;
+                if (role == GameConstants.ROLE_POLICE) return ROLE_POLICE;
+                if (role == GameConstants.ROLE_MINER) return ROLE_MINER;
+                if (role == GameConstants.ROLE_POTTER) return ROLE_POTTER;
+                if (role == GameConstants.ROLE_MILITIA) return ROLE_MILITIA;
+                if (role == GameConstants.ROLE_COURIER) return ROLE_COURIER;
+                if (role == GameConstants.ROLE_ENGINEER) return ROLE_ENGINEER;
+                if (role == GameConstants.ROLE_WARRIOR) return ROLE_WARRIOR;
+                if (role == GameConstants.ROLE_DEFENDER) return ROLE_DEFENDER;
+                if (role == GameConstants.ROLE_BOMBER) return ROLE_BOMBER;
+                if (role == GameConstants.ROLE_CATCHER) return ROLE_CATCHER;
+                if (role == GameConstants.ROLE_ESCORT) return ROLE_ESCORT;
+                if (role == GameConstants.ROLE_BRUTE) return ROLE_BRUTE;
+                if (role == GameConstants.ROLE_CARRIER) return ROLE_CARRIER;
+                if (role == GameConstants.ROLE_ARTILLERY) return ROLE_ARTILLERY;
+                if (role == GameConstants.ROLE_SIEGE) return ROLE_SIEGE;
+                if (role == GameConstants.ROLE_BORER) return ROLE_BORER;
+                if (role == GameConstants.ROLE_CRANE) return ROLE_CRANE;
+                if (role == GameConstants.ROLE_TRANSPORT) return ROLE_TRANSPORT;
+                if (role == GameConstants.ROLE_DIPLOMAT) return ROLE_DIPLOMAT;
+                if (role == GameConstants.ROLE_SPY) return ROLE_SPY;
+                if (role == GameConstants.ROLE_SKYTRANS) return ROLE_SKYTRANS;
+                if (role == GameConstants.ROLE_EXPLORER) return ROLE_EXPLORER;
+                if (role == GameConstants.ROLE_COMMANDER) return ROLE_COMMANDER;
+                if (role == GameConstants.ROLE_CAPTAIN) return ROLE_CAPTAIN;
+                if (role == GameConstants.ROLE_AIR_SUPPORT) return ROLE_AIR_SUPPORT;
+                if (role == GameConstants.ROLE_AIR_BOMBER) return ROLE_AIR_BOMBER;
+                if (role == GameConstants.ROLE_DRONE) return TYPE_PRINCESS;
+                return null;
+        }
+
+        public static AntRole getRoleForUpgrade(Upgrade upgrade) {
+                if (upgrade == null) {
+                        return null;
+                }
+                for (AntRole role : GameConstants.getAntRoles()) {
+                        if (upgrade.equals(getUpgradeForRole(role))) {
+                                return role;
+                        }
                 }
                 return null;
         }

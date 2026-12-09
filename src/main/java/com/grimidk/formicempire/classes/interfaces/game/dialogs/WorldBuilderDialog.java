@@ -2,11 +2,14 @@ package com.grimidk.formicempire.classes.interfaces.game.dialogs;
 
 import com.grimidk.formicempire.classes.constants.critter.ant.AntSpecies;
 import com.grimidk.formicempire.classes.constants.critter.ant.SpeciesDiet;
+import com.grimidk.formicempire.classes.constants.dynasty.DynastyTitle;
 import com.grimidk.formicempire.classes.constants.world.Biome;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyStarterService;
+import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyNamingService;
 import com.grimidk.formicempire.classes.entities.world.FaultLine;
+import com.grimidk.formicempire.classes.entities.world.GeographicFeature;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.world.TectonicPlate;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
@@ -24,6 +27,7 @@ import com.grimidk.formicempire.classes.interfaces.game.rendering.HexGridMesh;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.HexMapGeometry;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiResourceLoader;
@@ -35,13 +39,15 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.InputMap;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
@@ -49,6 +55,7 @@ import javax.swing.JToggleButton;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.WindowConstants;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.BasicStroke;
@@ -98,7 +105,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-public class WorldBuilderDialog extends JDialog {
+public class WorldBuilderDialog extends InWindowDialog {
 
     private enum Tool {
         BRUSH, LINE, FILL, ERASER, PICKER
@@ -108,7 +115,9 @@ public class WorldBuilderDialog extends JDialog {
     private static final int STAGE_PLATES = 1;
     private static final int STAGE_LAND = 2;
     private static final int STAGE_BIOMES = 3;
-    private static final int STAGE_DYNASTIES = 4;
+    private static final int STAGE_LABELS = 4;
+    private static final int STAGE_DYNASTIES = 5;
+    private static final int STAGE_COUNT = 6;
     private static final int TOOLBAR_BTN_HEIGHT = 28;
     private static final Dimension ICON_BTN_SIZE = new Dimension(32, TOOLBAR_BTN_HEIGHT);
 
@@ -119,11 +128,11 @@ public class WorldBuilderDialog extends JDialog {
             new Color(140, 140, 160), new Color(195, 195, 80), new Color(105, 205, 155)
     };
 
-    private static final String[] BIOME_CATEGORY_NAMES = new String[] {
-            "Aquatic & Coastal",
-            "Temperate & Lush",
-            "Cold & Highland",
-            "Arid & Extreme"
+    private static final String[] BIOME_CATEGORY_KEYS = new String[] {
+            LanguageStrings.WORLD_BUILDER_CAT_AQUATIC,
+            LanguageStrings.WORLD_BUILDER_CAT_TEMPERATE,
+            LanguageStrings.WORLD_BUILDER_CAT_COLD,
+            LanguageStrings.WORLD_BUILDER_CAT_ARID
     };
 
     private static final Biome[][] BIOME_CATEGORIES = new Biome[][] {
@@ -154,6 +163,7 @@ public class WorldBuilderDialog extends JDialog {
                     GameConstants.BIOME_PEAK
             },
             {
+                    GameConstants.BIOME_SAVANNA,
                     GameConstants.BIOME_DESERT,
                     GameConstants.BIOME_BARREN,
                     GameConstants.BIOME_BURNT_FOREST,
@@ -179,6 +189,23 @@ public class WorldBuilderDialog extends JDialog {
         final Map<Dynasty, Colony> dynastyCapitals;
         final List<TectonicPlate> plates;
         final List<FaultLine> faults;
+        final List<SavedFeatureState> features;
+
+        static class SavedFeatureState {
+            final int id;
+            final GeographicFeature.FeatureType type;
+            final String name;
+            final String nameKey;
+            final List<Hex> hexes;
+
+            SavedFeatureState(GeographicFeature gf) {
+                this.id = gf.getId();
+                this.type = gf.getType();
+                this.name = gf.getName();
+                this.nameKey = gf.getNameKey();
+                this.hexes = new ArrayList<>(gf.getHexes());
+            }
+        }
 
         WorldSnapshot(int stage, World world) {
             this.stage = stage;
@@ -224,6 +251,14 @@ public class WorldBuilderDialog extends JDialog {
             }
             this.plates = new ArrayList<>(world.getTectonicPlates());
             this.faults = new ArrayList<>(world.getFaultLines());
+            this.features = new ArrayList<>();
+            if (world.getGeographicFeatures() != null) {
+                for (GeographicFeature gf : world.getGeographicFeatures()) {
+                    if (gf != null) {
+                        this.features.add(new SavedFeatureState(gf));
+                    }
+                }
+            }
         }
 
         void restore(World world) {
@@ -286,14 +321,24 @@ public class WorldBuilderDialog extends JDialog {
             }
             world.markColonizedHexIndexDirty();
             world.classifyLandmasses();
+            world.clearGeographicFeatures();
+            for (SavedFeatureState sfs : features) {
+                GeographicFeature gf = new GeographicFeature(sfs.id, sfs.type, sfs.name, sfs.nameKey);
+                for (Hex h : sfs.hexes) {
+                    gf.addHex(h);
+                }
+                world.addGeographicFeature(gf);
+            }
         }
     }
 
     private final MainFrame mainFrame;
     private final Engine engine;
+    private final boolean newGameMode;
+    private SavedMapData completedMapData;
 
     private World world;
-    private String mapName = "Custom World";
+    private String mapName = LanguageStrings.get(LanguageStrings.WORLD_BUILDER_DEFAULT_NAME);
     private int currentStage = STAGE_SETUP;
 
     private Tool currentTool = Tool.BRUSH;
@@ -310,9 +355,13 @@ public class WorldBuilderDialog extends JDialog {
     private SpeciesDiet selectedDynastyDiet = GameConstants.DIET_FUNGIVOROUS;
     private AntSpecies selectedDynastySpecies = GameConstants.SPECIES_OMNI;
     private int dynastyAction = 0;
+    private final DynastyNamingService dynastyNamingService = new DynastyNamingService();
+
+    private GeographicFeature selectedLabelFeature = null;
+    private GeographicFeature.FeatureType selectedLabelType = GeographicFeature.FeatureType.CONTINENT;
 
     private final Deque<WorldSnapshot> undoStack = new ArrayDeque<>();
-    private final WorldSnapshot[] stageBaselineSnapshots = new WorldSnapshot[5];
+    private final WorldSnapshot[] stageBaselineSnapshots = new WorldSnapshot[STAGE_COUNT];
     private final Set<Hex> currentStrokeHexes = new HashSet<>();
     private boolean currentStrokeSnapshotPushed = false;
     private boolean strokeModifiedPlates = false;
@@ -323,7 +372,7 @@ public class WorldBuilderDialog extends JDialog {
     private final JPanel setupPanel = new JPanel(new GridBagLayout());
     private final WorldCanvas canvas = new WorldCanvas();
 
-    private final JButton[] stageNavButtons = new JButton[5];
+    private final JButton[] stageNavButtons = new JButton[STAGE_COUNT];
     private final JToggleButton[] toolButtons = new JToggleButton[5];
     private final JButton[] brushSizeButtons = new JButton[3];
     private final JButton backButton = new JButton();
@@ -339,20 +388,37 @@ public class WorldBuilderDialog extends JDialog {
 
     private final JTextField nameField = new JTextField(16);
     private final JTextField heightField = new JTextField(String.valueOf(GameNumbers.WORLD_RECT_HEIGHT), 16);
-    private final JLabel dimensionsDisplay = new JLabel("Dimensions: 128 x 64 (8,192 hexes)");
+    private final JLabel dimensionsDisplay = new JLabel(LanguageStrings.format(
+            LanguageStrings.WORLD_BUILDER_DIMENSIONS_FMT,
+            GameNumbers.WORLD_RECT_WIDTH,
+            GameNumbers.WORLD_RECT_HEIGHT,
+            AssetStyles.formatNumber(GameNumbers.WORLD_RECT_WIDTH * GameNumbers.WORLD_RECT_HEIGHT)));
     private final JTextField iceCapMarginField = new JTextField("18", 16);
     private final JLabel statusMessageLabel = new JLabel(" ");
 
     public WorldBuilderDialog(MainFrame owner, Engine engine) {
-        this(owner, engine, null);
+        this(owner, engine, null, null, false);
     }
 
     public WorldBuilderDialog(MainFrame owner, Engine engine, SavedMapData initialMapData) {
+        this(owner, engine, initialMapData, null, false);
+    }
+
+    public WorldBuilderDialog(MainFrame owner, Engine engine, String initialMapName, boolean newGameMode) {
+        this(owner, engine, null, initialMapName, newGameMode);
+    }
+
+    private WorldBuilderDialog(MainFrame owner, Engine engine, SavedMapData initialMapData, String initialMapName, boolean newGameMode) {
         super(owner, LanguageStrings.get(LanguageStrings.UI_WORLD_BUILDER), true);
         this.mainFrame = owner;
         this.engine = engine;
+        this.newGameMode = newGameMode;
+        if (initialMapName != null && !initialMapName.trim().isEmpty()) {
+            this.mapName = initialMapName.trim();
+        }
 
-        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        setFillParent(true);
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
@@ -458,7 +524,7 @@ public class WorldBuilderDialog extends JDialog {
 
     private void performUndo() {
         if (undoStack.isEmpty()) {
-            statusMessageLabel.setText("No actions to undo.");
+            statusMessageLabel.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_STATUS_NO_UNDO));
             return;
         }
         WorldSnapshot snapshot = undoStack.removeLast();
@@ -466,9 +532,12 @@ public class WorldBuilderDialog extends JDialog {
         if (currentStage == STAGE_PLATES) {
             recalculatePlatesFromFaults();
         }
+        syncSelectedLabelFeature();
+        refreshPalette();
         canvas.invalidateStageImages();
         canvas.repaint();
-        statusMessageLabel.setText("Undid action. (" + undoStack.size() + " undo steps remaining)");
+        statusMessageLabel.setText(LanguageStrings.format(
+                LanguageStrings.WORLD_BUILDER_STATUS_UNDID_FMT, undoStack.size()));
     }
 
     private void resetCurrentStageToBaseline() {
@@ -477,7 +546,7 @@ public class WorldBuilderDialog extends JDialog {
         }
         WorldSnapshot baseline = stageBaselineSnapshots[currentStage];
         if (baseline == null) {
-            statusMessageLabel.setText("No baseline state recorded for this step.");
+            statusMessageLabel.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_STATUS_NO_BASELINE));
             return;
         }
         pushUndoSnapshot();
@@ -490,16 +559,18 @@ public class WorldBuilderDialog extends JDialog {
         if (currentStage == STAGE_PLATES) {
             recalculatePlatesFromFaults();
         }
+        syncSelectedLabelFeature();
+        refreshPalette();
         canvas.invalidateStageImages();
         canvas.repaint();
-        statusMessageLabel.setText("Reset current step to baseline state.");
+        statusMessageLabel.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_STATUS_RESET_BASELINE));
     }
 
     private void initUI() {
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(AssetStyles.UI_BG_PRIMARY);
 
-        JPanel navHeader = new JPanel(new GridLayout(1, 5, -1, 0));
+        JPanel navHeader = new JPanel(new GridLayout(1, STAGE_COUNT, -1, 0));
         navHeader.setBackground(AssetStyles.BACKGROUND_DARK);
 
         String[] stageLabels = new String[] {
@@ -507,10 +578,11 @@ public class WorldBuilderDialog extends JDialog {
                 LanguageStrings.get(LanguageStrings.UI_WORLD_STAGE_FAULTS),
                 LanguageStrings.get(LanguageStrings.UI_WORLD_STAGE_LAND),
                 LanguageStrings.get(LanguageStrings.UI_WORLD_STAGE_BIOMES),
+                LanguageStrings.get(LanguageStrings.UI_WORLD_STAGE_LABELS),
                 LanguageStrings.get(LanguageStrings.UI_WORLD_STAGE_DYNASTIES)
         };
 
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < STAGE_COUNT; i++) {
             final int s = i;
             JButton btn = new JButton(stageLabels[i]);
             AssetStyles.styleSectionTabButton(btn);
@@ -666,10 +738,9 @@ public class WorldBuilderDialog extends JDialog {
         c.fill = GridBagConstraints.NONE;
         JPanel presetsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         presetsRow.setOpaque(false);
-        addPresetButton(presetsRow, "16 (Tiny, 32x16)", 16);
-        addPresetButton(presetsRow, "32 (Small, 64x32)", 32);
-        addPresetButton(presetsRow, "48 (Medium, 96x48)", 48);
-        addPresetButton(presetsRow, "64 (Large, 128x64)", 64);
+        for (GameConstants.WorldSizePreset preset : GameConstants.getWorldSizePresets()) {
+            addPresetButton(presetsRow, preset.getLabel(), preset.height());
+        }
         setupPanel.add(presetsRow, c);
 
         c.gridx = 0;
@@ -694,7 +765,7 @@ public class WorldBuilderDialog extends JDialog {
         c.fill = GridBagConstraints.NONE;
         JPanel actionsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         actionsRow.setOpaque(false);
-        JButton initGridBtn = new JButton("Apply Dimensions & Generate Grid");
+        JButton initGridBtn = new JButton(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_APPLY_GRID));
         AssetStyles.styleButton(initGridBtn);
         initGridBtn.addActionListener(e -> applyGridSetup());
         actionsRow.add(initGridBtn);
@@ -714,9 +785,11 @@ public class WorldBuilderDialog extends JDialog {
     }
 
     private void updateDimensionsPreview() {
-        int h = parseBoundedInt(heightField.getText(), GameNumbers.WORLD_RECT_HEIGHT, 6, 128);
-        int w = 2 * h;
-        dimensionsDisplay.setText("Dimensions: " + w + " x " + h + " (" + AssetStyles.formatNumber(w * h) + " hexes)");
+        int h = parseBoundedInt(heightField.getText(), GameNumbers.WORLD_RECT_HEIGHT, GameNumbers.WORLD_MIN_HEIGHT, GameNumbers.WORLD_MAX_HEIGHT);
+        int w = GameNumbers.worldWidthForHeight(h);
+        dimensionsDisplay.setText(LanguageStrings.format(
+                LanguageStrings.WORLD_BUILDER_DIMENSIONS_FMT,
+                w, h, AssetStyles.formatNumber(w * h)));
     }
 
     private void addPresetButton(JPanel parent, String title, int h) {
@@ -742,8 +815,8 @@ public class WorldBuilderDialog extends JDialog {
     }
 
     private void applyGridSetup() {
-        int h = parseBoundedInt(heightField.getText(), GameNumbers.WORLD_RECT_HEIGHT, 6, 128);
-        int w = 2 * h;
+        int h = parseBoundedInt(heightField.getText(), GameNumbers.WORLD_RECT_HEIGHT, GameNumbers.WORLD_MIN_HEIGHT, GameNumbers.WORLD_MAX_HEIGHT);
+        int w = GameNumbers.worldWidthForHeight(h);
         int icePct = parseBoundedInt(iceCapMarginField.getText(), 18, 0, 50);
         boolean caps = icePct > 0;
         double capMargin = caps ? (1.0 - (icePct / 100.0)) : 1.0;
@@ -760,7 +833,7 @@ public class WorldBuilderDialog extends JDialog {
         stageBaselineSnapshots[STAGE_PLATES] = new WorldSnapshot(STAGE_PLATES, world);
         canvas.invalidateCaches();
         canvas.resetCamera();
-        statusMessageLabel.setText("Initialized " + w + "x" + h + " world grid.");
+        statusMessageLabel.setText(LanguageStrings.format(LanguageStrings.WORLD_BUILDER_STATUS_INIT_GRID_FMT, w, h));
         setStage(STAGE_PLATES);
     }
 
@@ -884,7 +957,7 @@ public class WorldBuilderDialog extends JDialog {
     }
 
     private void updateStageView() {
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < STAGE_COUNT; i++) {
             AssetStyles.styleSectionTabButton(stageNavButtons[i]);
             AssetStyles.applyTabSelection(stageNavButtons[i], i == currentStage);
         }
@@ -903,10 +976,36 @@ public class WorldBuilderDialog extends JDialog {
         }
     }
 
+    private void syncSelectedLabelFeature() {
+        if (world == null) {
+            selectedLabelFeature = null;
+            return;
+        }
+        List<GeographicFeature> features = world.getGeographicFeatures();
+        if (features == null || features.isEmpty()) {
+            selectedLabelFeature = null;
+            return;
+        }
+        if (selectedLabelFeature != null) {
+            int targetId = selectedLabelFeature.getId();
+            for (GeographicFeature gf : features) {
+                if (gf != null && gf.getId() == targetId) {
+                    selectedLabelFeature = gf;
+                    selectedLabelType = gf.getType();
+                    return;
+                }
+            }
+        }
+        selectedLabelFeature = features.get(0);
+        if (selectedLabelFeature != null) {
+            selectedLabelType = selectedLabelFeature.getType();
+        }
+    }
+
     private void refreshPalette() {
         dynamicPalettePanel.removeAll();
         if (currentStage == STAGE_PLATES) {
-            JLabel faultLbl = new JLabel("Fault Type: ");
+            JLabel faultLbl = new JLabel(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_FAULT_TYPE_LABEL));
             faultLbl.setFont(AssetStyles.FONT_BOLD);
             dynamicPalettePanel.add(faultLbl);
 
@@ -968,7 +1067,7 @@ public class WorldBuilderDialog extends JDialog {
             }
 
             dynamicPalettePanel.add(Box.createHorizontalStrut(10));
-            JButton clearFaultsBtn = new JButton("Clear Faults");
+            JButton clearFaultsBtn = new JButton(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_CLEAR_FAULTS));
             AssetStyles.styleCompactButton(clearFaultsBtn);
             applyUniformTextButtonHeight(clearFaultsBtn);
             clearFaultsBtn.addActionListener(e -> {
@@ -1057,13 +1156,13 @@ public class WorldBuilderDialog extends JDialog {
             JPanel catRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
             catRow.setOpaque(false);
             catRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-            JLabel biomeLbl = new JLabel("Biomes: ");
+            JLabel biomeLbl = new JLabel(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_BIOMES_LABEL));
             biomeLbl.setFont(AssetStyles.FONT_BOLD);
             catRow.add(biomeLbl);
 
-            for (int cIdx = 0; cIdx < BIOME_CATEGORY_NAMES.length; cIdx++) {
+            for (int cIdx = 0; cIdx < BIOME_CATEGORY_KEYS.length; cIdx++) {
                 final int categoryIdx = cIdx;
-                JButton catBtn = new JButton(BIOME_CATEGORY_NAMES[cIdx]);
+                JButton catBtn = new JButton(LanguageStrings.get(BIOME_CATEGORY_KEYS[cIdx]));
                 AssetStyles.styleCompactButton(catBtn);
                 applyUniformTextButtonHeight(catBtn);
                 if (cIdx == selectedBiomeCategory) {
@@ -1099,15 +1198,168 @@ public class WorldBuilderDialog extends JDialog {
             JPanel riverRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
             riverRow.setOpaque(false);
             riverRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-            JButton refreshRiversBtn = new JButton("Refresh Rivers");
+            JButton refreshRiversBtn = new JButton(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_REFRESH_RIVERS));
             AssetStyles.styleCompactButton(refreshRiversBtn);
             applyUniformTextButtonHeight(refreshRiversBtn);
-            refreshRiversBtn.setToolTipText("Generate or refresh algorithmic rivers and geographic features from current biomes");
+            refreshRiversBtn.setToolTipText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_REFRESH_RIVERS_TT));
             refreshRiversBtn.addActionListener(e -> refreshRiversAndFeatures());
             riverRow.add(refreshRiversBtn);
             biomeContainer.add(riverRow);
 
             dynamicPalettePanel.add(biomeContainer);
+
+        } else if (currentStage == STAGE_LABELS) {
+            syncSelectedLabelFeature();
+            JPanel labelRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+            labelRow.setOpaque(false);
+
+            JLabel lbl = new JLabel(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_LABELS_LABEL));
+            lbl.setFont(AssetStyles.FONT_BOLD);
+            labelRow.add(lbl);
+
+            List<GeographicFeature> features = world != null ? world.getGeographicFeatures() : Collections.emptyList();
+            JComboBox<GeographicFeature> featureCombo = new JComboBox<>();
+            AssetStyles.styleComboBox(featureCombo);
+            featureCombo.setPreferredSize(new Dimension(240, TOOLBAR_BTN_HEIGHT));
+            featureCombo.setMinimumSize(new Dimension(180, AssetStyles.MIN_CONTROL_HIT_SIZE));
+            if (features.isEmpty()) {
+                featureCombo.addItem(null);
+            } else {
+                for (GeographicFeature gf : features) {
+                    featureCombo.addItem(gf);
+                }
+            }
+            featureCombo.setSelectedItem(selectedLabelFeature);
+            featureCombo.setRenderer(new DefaultListCellRenderer() {
+                @Override
+                public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                        boolean isSelected, boolean cellHasFocus) {
+                    JLabel l = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                    if (value instanceof GeographicFeature gf) {
+                        l.setText(gf.getName() + " [" + LanguageStrings.get(gf.getType().getLabelKey()) + "] (" + gf.size() + ")");
+                    } else {
+                        l.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_LABEL_NONE));
+                    }
+                    return l;
+                }
+            });
+            featureCombo.addActionListener(e -> {
+                GeographicFeature chosen = (GeographicFeature) featureCombo.getSelectedItem();
+                if (chosen != selectedLabelFeature) {
+                    selectedLabelFeature = chosen;
+                    if (chosen != null) {
+                        selectedLabelType = chosen.getType();
+                    }
+                    refreshPalette();
+                    canvas.invalidateStageImages();
+                    canvas.repaint();
+                }
+            });
+            labelRow.add(featureCombo);
+
+            JComboBox<GeographicFeature.FeatureType> typeCombo = new JComboBox<>(GeographicFeature.FeatureType.values());
+            AssetStyles.styleComboBox(typeCombo);
+            typeCombo.setPreferredSize(new Dimension(150, TOOLBAR_BTN_HEIGHT));
+            typeCombo.setMinimumSize(new Dimension(120, AssetStyles.MIN_CONTROL_HIT_SIZE));
+            typeCombo.setSelectedItem(selectedLabelType != null ? selectedLabelType : GeographicFeature.FeatureType.CONTINENT);
+            typeCombo.setRenderer(new DefaultListCellRenderer() {
+                @Override
+                public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                        boolean isSelected, boolean cellHasFocus) {
+                    JLabel l = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                    if (value instanceof GeographicFeature.FeatureType ft) {
+                        l.setText(LanguageStrings.get(ft.getLabelKey()));
+                    }
+                    return l;
+                }
+            });
+            typeCombo.addActionListener(e -> {
+                GeographicFeature.FeatureType chosen = (GeographicFeature.FeatureType) typeCombo.getSelectedItem();
+                if (chosen == null) {
+                    return;
+                }
+                selectedLabelType = chosen;
+                if (selectedLabelFeature != null && selectedLabelFeature.getType() != chosen) {
+                    pushUndoSnapshot();
+                    selectedLabelFeature.setType(chosen);
+                    world.rebuildGeographicFeatureIndices();
+                    refreshPalette();
+                    canvas.invalidateStageImages();
+                    canvas.repaint();
+                }
+            });
+            labelRow.add(typeCombo);
+
+            JButton newBtn = new JButton(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_LABEL_NEW));
+            AssetStyles.styleCompactButton(newBtn);
+            applyUniformTextButtonHeight(newBtn);
+            newBtn.addActionListener(e -> {
+                String entered = UiOptionPane.showInputDialog(
+                        this,
+                        LanguageStrings.get(LanguageStrings.WORLD_BUILDER_LABEL_NAME_PROMPT),
+                        LanguageStrings.get(LanguageStrings.WORLD_BUILDER_LABEL_NEW),
+                        JOptionPane.PLAIN_MESSAGE,
+                        "");
+                if (entered != null && !entered.trim().isEmpty()) {
+                    pushUndoSnapshot();
+                    GeographicFeature.FeatureType ft = selectedLabelType != null
+                            ? selectedLabelType
+                            : GeographicFeature.FeatureType.CONTINENT;
+                    GeographicFeature created = new GeographicFeature(
+                            world.allocateGeographicFeatureId(), ft, entered.trim());
+                    world.addGeographicFeature(created);
+                    selectedLabelFeature = created;
+                    refreshPalette();
+                    canvas.invalidateStageImages();
+                    canvas.repaint();
+                }
+            });
+            labelRow.add(newBtn);
+
+            JButton renameBtn = new JButton(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_LABEL_RENAME));
+            AssetStyles.styleCompactButton(renameBtn);
+            applyUniformTextButtonHeight(renameBtn);
+            renameBtn.setEnabled(selectedLabelFeature != null);
+            renameBtn.addActionListener(e -> {
+                if (selectedLabelFeature == null) {
+                    return;
+                }
+                String entered = UiOptionPane.showInputDialog(
+                        this,
+                        LanguageStrings.get(LanguageStrings.WORLD_BUILDER_LABEL_NAME_PROMPT),
+                        LanguageStrings.get(LanguageStrings.WORLD_BUILDER_LABEL_RENAME),
+                        JOptionPane.PLAIN_MESSAGE,
+                        selectedLabelFeature.getName());
+                if (entered != null && !entered.trim().isEmpty()) {
+                    pushUndoSnapshot();
+                    selectedLabelFeature.setNameKey(null);
+                    selectedLabelFeature.setName(entered.trim());
+                    refreshPalette();
+                    canvas.invalidateStageImages();
+                    canvas.repaint();
+                }
+            });
+            labelRow.add(renameBtn);
+
+            JButton deleteBtn = new JButton(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_LABEL_DELETE));
+            AssetStyles.styleCompactButton(deleteBtn);
+            applyUniformTextButtonHeight(deleteBtn);
+            deleteBtn.setEnabled(selectedLabelFeature != null);
+            deleteBtn.addActionListener(e -> {
+                if (selectedLabelFeature == null) {
+                    return;
+                }
+                pushUndoSnapshot();
+                world.removeGeographicFeature(selectedLabelFeature);
+                selectedLabelFeature = null;
+                syncSelectedLabelFeature();
+                refreshPalette();
+                canvas.invalidateStageImages();
+                canvas.repaint();
+            });
+            labelRow.add(deleteBtn);
+
+            dynamicPalettePanel.add(labelRow);
 
         } else if (currentStage == STAGE_DYNASTIES) {
             SpeciesDiet[] diets = new SpeciesDiet[] {
@@ -1134,7 +1386,7 @@ public class WorldBuilderDialog extends JDialog {
             JPanel topRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
             topRow.setOpaque(false);
             topRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-            JLabel dynLbl = new JLabel("Dynasties: ");
+            JLabel dynLbl = new JLabel(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_DYNASTIES_LABEL));
             dynLbl.setFont(AssetStyles.FONT_BOLD);
             topRow.add(dynLbl);
 
@@ -1172,7 +1424,7 @@ public class WorldBuilderDialog extends JDialog {
                             ? GameConstants.ROLE_COMMANDER.getIcon()
                             : UiResourceLoader.loadDialogIcon(getClass(), "/icons/roles/Commander.png", 16),
                     16);
-            JButton placeCapBtn = new JButton("Place Capital", capIcon);
+            JButton placeCapBtn = new JButton(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_PLACE_CAPITAL), capIcon);
             AssetStyles.styleCompactButton(placeCapBtn);
             applyUniformTextButtonHeight(placeCapBtn);
             if (dynastyAction == 0) {
@@ -1184,7 +1436,7 @@ public class WorldBuilderDialog extends JDialog {
                 refreshPalette();
             });
 
-            JButton claimBtn = new JButton("Claim Territory");
+            JButton claimBtn = new JButton(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_CLAIM_TERRITORY));
             AssetStyles.styleCompactButton(claimBtn);
             applyUniformTextButtonHeight(claimBtn);
             if (dynastyAction == 1) {
@@ -1196,7 +1448,7 @@ public class WorldBuilderDialog extends JDialog {
                 refreshPalette();
             });
 
-            JButton removeBtn = new JButton("Remove");
+            JButton removeBtn = new JButton(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_REMOVE));
             AssetStyles.styleCompactButton(removeBtn);
             applyUniformTextButtonHeight(removeBtn);
             if (dynastyAction == 2) {
@@ -1456,17 +1708,23 @@ public class WorldBuilderDialog extends JDialog {
         if (currentStage == STAGE_PLATES) {
             world.generateTectonicPlates();
             world.generateFaultLinesFromPlates();
-            statusMessageLabel.setText("Auto-generated tectonic plates & fault lines.");
+            statusMessageLabel.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_STATUS_GEN_PLATES));
         } else if (currentStage == STAGE_LAND) {
             if (world.getTectonicPlates().isEmpty()) {
                 world.generateTectonicPlates();
                 world.generateFaultLinesFromPlates();
             }
             world.generateAlgorithmicLandmasses();
-            statusMessageLabel.setText("Auto-generated landmasses & elevation.");
+            statusMessageLabel.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_STATUS_GEN_LAND));
         } else if (currentStage == STAGE_BIOMES) {
             world.generateAlgorithmicBiomesAndFeatures();
-            statusMessageLabel.setText("Auto-assigned biomes, rivers & features.");
+            statusMessageLabel.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_STATUS_GEN_BIOMES));
+        } else if (currentStage == STAGE_LABELS) {
+            world.generateGeographicFeatures();
+            selectedLabelFeature = null;
+            syncSelectedLabelFeature();
+            refreshPalette();
+            statusMessageLabel.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_STATUS_GEN_LABELS));
         } else if (currentStage == STAGE_DYNASTIES) {
             world.getDynastys().clear();
             for (Hex h : world.getHexes()) {
@@ -1476,8 +1734,9 @@ public class WorldBuilderDialog extends JDialog {
             }
             world.markColonizedHexIndexDirty();
             world.classifyLandmasses();
-            world.populateDynasties(GameConstants.BIOME_PLAINS, null, "Player", GameConstants.DYNASTY_TITLE_DYNASTY.getNameKey());
-            statusMessageLabel.setText("Auto-generated dynasties on landmasses.");
+            DynastyTitle playerTitle = dynastyNamingService.pickRandomTitle();
+            world.populateDynasties(GameConstants.BIOME_PLAINS, null, "Player", playerTitle.getNameKey());
+            statusMessageLabel.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_STATUS_GEN_DYNASTIES));
         }
         canvas.invalidateStageImages();
         canvas.repaint();
@@ -1489,7 +1748,7 @@ public class WorldBuilderDialog extends JDialog {
         }
         pushUndoSnapshot();
         world.generateAlgorithmicRiversAndFeatures();
-        statusMessageLabel.setText("Generated / refreshed rivers & geographic features.");
+        statusMessageLabel.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_STATUS_REFRESH_RIVERS));
         canvas.invalidateStageImages();
         canvas.repaint();
     }
@@ -1504,9 +1763,15 @@ public class WorldBuilderDialog extends JDialog {
         if (name.isEmpty()) {
             name = mapName;
         }
+        this.mapName = name;
         try {
             File savedFile = SavedMapService.saveMap(world, name, currentStage);
-            statusMessageLabel.setText("Saved to " + savedFile.getName());
+            if (mainFrame != null && mainFrame.getEngine() != null) {
+                mainFrame.getEngine().getGlobalStatsService().recordMapCreated();
+                mainFrame.getEngine().flushGlobalStats();
+            }
+            statusMessageLabel.setText(LanguageStrings.format(
+                    LanguageStrings.WORLD_BUILDER_STATUS_SAVED_FMT, savedFile.getName()));
             if (showDialog) {
                 UiOptionPane.showMessageDialog(this,
                         LanguageStrings.get(LanguageStrings.UI_WORLD_SAVE_SUCCESS) + "\n" + savedFile.getAbsolutePath(),
@@ -1516,29 +1781,51 @@ public class WorldBuilderDialog extends JDialog {
             return true;
         } catch (Exception ex) {
             UiOptionPane.showMessageDialog(this,
-                    "Failed to save map: " + ex.getMessage(),
+                    LanguageStrings.format(LanguageStrings.WORLD_BUILDER_ERR_SAVE_FMT, ex.getMessage()),
                     LanguageStrings.get(LanguageStrings.UI_ERROR),
                     JOptionPane.ERROR_MESSAGE);
             return false;
         }
     }
 
+    public SavedMapData getCompletedMapData() {
+        return completedMapData;
+    }
+
     private void playCurrentWorld() {
-        saveCurrentWorld(false);
+        if (!saveCurrentWorld(false)) {
+            return;
+        }
         try {
             SavedMapData data = SavedMapService.createSavedMapData(world, mapName, currentStage);
+            if (newGameMode) {
+                this.completedMapData = data;
+                dispose();
+                return;
+            }
             Savefile save = new Savefile(1, mapName);
-            save.setPlayerDynastyTitleId(1);
+            int playerTitleId = GameConstants.DYNASTY_TITLE_DYNASTY.getId();
+            for (Dynasty d : world.getDynastys()) {
+                if (d != null && d.isPlayer()) {
+                    playerTitleId = d.getTitleId();
+                    break;
+                }
+            }
+            save.setPlayerDynastyTitleId(playerTitleId);
             save.setStarterBiomeId(1);
             save.setStarterDietId(1);
             save.setSpectatorMode(false);
             save.setVersion(SaveManager.getAppVersion());
             SavedMapService.populateSavefileFromMapData(save, data);
             dispose();
+            if (mainFrame != null && mainFrame.getEngine() != null) {
+                mainFrame.getEngine().getGlobalStatsService().recordGameStarted();
+                mainFrame.getEngine().flushGlobalStats();
+            }
             mainFrame.openGameWithSave(save);
         } catch (Exception ex) {
             UiOptionPane.showMessageDialog(this,
-                    "Error launching game: " + ex.getMessage(),
+                    LanguageStrings.format(LanguageStrings.WORLD_BUILDER_ERR_LAUNCH_FMT, ex.getMessage()),
                     LanguageStrings.get(LanguageStrings.UI_ERROR),
                     JOptionPane.ERROR_MESSAGE);
         }
@@ -1589,6 +1876,9 @@ public class WorldBuilderDialog extends JDialog {
         if (currentStage == STAGE_PLATES) {
             strokeModifiedPlates = true;
         }
+        if (currentStage == STAGE_LABELS) {
+            refreshPalette();
+        }
         if (currentStage == STAGE_DYNASTIES && dynastyAction == 0) {
             canvas.invalidateStageImages();
         } else {
@@ -1614,6 +1904,20 @@ public class WorldBuilderDialog extends JDialog {
                         break;
                     }
                 }
+            }
+        } else if (currentStage == STAGE_LABELS && world.getGeographicFeatures() != null) {
+            GeographicFeature smallest = null;
+            for (GeographicFeature gf : world.getGeographicFeatures()) {
+                if (gf != null && gf.containsHex(hex)) {
+                    if (smallest == null || gf.size() < smallest.size()) {
+                        smallest = gf;
+                    }
+                }
+            }
+            if (smallest != null) {
+                selectedLabelFeature = smallest;
+                selectedLabelType = smallest.getType();
+                canvas.invalidateStageImages();
             }
         } else if (currentStage == STAGE_DYNASTIES && hex.getColony() != null && hex.getColony().getDynasty() != null) {
             AntSpecies sampled = hex.getColony().getDynasty().getSpecies();
@@ -1642,6 +1946,14 @@ public class WorldBuilderDialog extends JDialog {
             updateHexBiomeForElevation(hex, nextElev);
         } else if (currentStage == STAGE_BIOMES) {
             hex.setBiome(selectedBiome);
+        } else if (currentStage == STAGE_LABELS) {
+            if (selectedLabelFeature == null) {
+                statusMessageLabel.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_STATUS_SELECT_LABEL));
+            } else {
+                selectedLabelFeature.addHex(hex);
+                selectedLabelFeature.recalculateCentroid(world.getWorldWidth());
+                world.rebuildGeographicFeatureIndices();
+            }
         } else if (currentStage == STAGE_DYNASTIES) {
             applyDynastyAction(hex);
         }
@@ -1657,6 +1969,24 @@ public class WorldBuilderDialog extends JDialog {
             updateHexBiomeForElevation(hex, 0);
         } else if (currentStage == STAGE_BIOMES) {
             hex.setBiome(GameConstants.BIOME_PLAINS);
+        } else if (currentStage == STAGE_LABELS) {
+            if (selectedLabelFeature != null) {
+                if (selectedLabelFeature.removeHex(hex)) {
+                    selectedLabelFeature.recalculateCentroid(world.getWorldWidth());
+                    world.rebuildGeographicFeatureIndices();
+                }
+            } else if (world.getGeographicFeatures() != null) {
+                boolean changed = false;
+                for (GeographicFeature gf : world.getGeographicFeatures()) {
+                    if (gf != null && gf.removeHex(hex)) {
+                        gf.recalculateCentroid(world.getWorldWidth());
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    world.rebuildGeographicFeatureIndices();
+                }
+            }
         } else if (currentStage == STAGE_DYNASTIES) {
             Colony oldCol = hex.getColony();
             if (oldCol != null) {
@@ -1692,6 +2022,17 @@ public class WorldBuilderDialog extends JDialog {
             Biome originalBiome = startHex.getBiome();
             if (originalBiome == selectedBiome) return;
             floodFill(startHex, h -> h.getBiome() == originalBiome, h -> h.setBiome(selectedBiome));
+        } else if (currentStage == STAGE_LABELS) {
+            if (selectedLabelFeature == null) {
+                statusMessageLabel.setText(LanguageStrings.get(LanguageStrings.WORLD_BUILDER_STATUS_SELECT_LABEL));
+                return;
+            }
+            Biome originalBiome = startHex.getBiome();
+            floodFill(startHex, h -> h.getBiome() == originalBiome && !selectedLabelFeature.containsHex(h),
+                    h -> selectedLabelFeature.addHex(h));
+            selectedLabelFeature.recalculateCentroid(world.getWorldWidth());
+            world.rebuildGeographicFeatureIndices();
+            refreshPalette();
         }
     }
 
@@ -1735,7 +2076,10 @@ public class WorldBuilderDialog extends JDialog {
             if (oldCol != null && oldCol.getDynasty() != null) {
                 oldCol.getDynasty().removeColony(oldCol);
             }
-            Colony cap = new Colony(world.getNextColonyId(), targetDyn.getName() + " Capital", targetDyn.isPlayer());
+            Colony cap = new Colony(
+                    world.getNextColonyId(),
+                    LanguageStrings.format(LanguageStrings.WORLD_BUILDER_CAPITAL_FMT, targetDyn.getName()),
+                    targetDyn.isPlayer());
             cap.setDynasty(targetDyn);
             targetDyn.addColony(cap);
             ColonyStarterService.shared().initializeNewColony(cap);
@@ -1744,7 +2088,10 @@ public class WorldBuilderDialog extends JDialog {
             world.markColonizedHexIndexDirty();
         } else if (dynastyAction == 1) {
             if (hex.getColony() == null) {
-                Colony outpost = new Colony(world.getNextColonyId(), targetDyn.getName() + " Outpost", targetDyn.isPlayer());
+                Colony outpost = new Colony(
+                        world.getNextColonyId(),
+                        LanguageStrings.format(LanguageStrings.WORLD_BUILDER_OUTPOST_FMT, targetDyn.getName()),
+                        targetDyn.isPlayer());
                 outpost.setDynasty(targetDyn);
                 targetDyn.addColony(outpost);
                 ColonyStarterService.shared().initializeNewColony(outpost);
@@ -1771,8 +2118,27 @@ public class WorldBuilderDialog extends JDialog {
             }
         }
         boolean isPlayer = !hasPlayer && species.getId() == GameConstants.SPECIES_OMNI.getId();
-        Dynasty dyn = new Dynasty(world.allocateDynastyId(), species.getName(), LanguageStrings.DYNASTY_TITLE_DYNASTY, isPlayer, species);
+        for (Dynasty d : world.getDynastys()) {
+            if (d != null) {
+                dynastyNamingService.registerUsedThemeKey(d.getThemeBase());
+                dynastyNamingService.registerUsedName(d.getName());
+            }
+        }
+        Dynasty dyn = createEditorDynasty(world, species, isPlayer, dynastyNamingService);
         world.registerDynasty(dyn);
+        return dyn;
+    }
+
+    public static Dynasty createEditorDynasty(
+            World world,
+            AntSpecies species,
+            boolean isPlayer,
+            DynastyNamingService namingService) {
+        DynastyTitle title = namingService.pickRandomTitle();
+        String themeBase = isPlayer ? "Player" : namingService.claimThemeKey(species);
+        String dynName = LanguageStrings.formatDynastyName(themeBase, title);
+        Dynasty dyn = new Dynasty(world.allocateDynastyId(), dynName, title.getNameKey(), isPlayer, species);
+        dyn.setThemeBase(themeBase);
         return dyn;
     }
 
@@ -1838,6 +2204,9 @@ public class WorldBuilderDialog extends JDialog {
         if (currentStage == STAGE_PLATES) {
             recalculatePlatesFromFaults();
             canvas.invalidateStageImages();
+        } else if (currentStage == STAGE_LABELS) {
+            refreshPalette();
+            canvas.patchDirtyHexes(new ArrayList<>(targets));
         } else if (currentStage == STAGE_DYNASTIES && dynastyAction == 0) {
             canvas.invalidateStageImages();
         } else {
@@ -1913,6 +2282,8 @@ public class WorldBuilderDialog extends JDialog {
         private final Icon overviewIcon = UiResourceLoader.loadDialogIcon(getClass(), "/icons/tools/MinimapOverview.png", 12);
         private HexGridMesh cachedMesh;
         private int cachedMeshHexCount = -1;
+        private int cachedMeshWorldWidth = -1;
+        private double activeBakeHexSize = BASE_BAKE_HEX_SIZE;
         private BufferedImage cachedMapImage;
         private int cachedMapMinX;
         private int cachedMapMinY;
@@ -2080,11 +2451,15 @@ public class WorldBuilderDialog extends JDialog {
         private HexGridMesh ensureMesh() {
             List<Hex> hexes = world.getHexes();
             int count = hexes != null ? hexes.size() : 0;
-            if (cachedMesh != null && cachedMeshHexCount == count) {
+            int worldWidth = world.getWorldWidth();
+            double targetBakeSize = (worldWidth > 160) ? 9.0 : BASE_BAKE_HEX_SIZE;
+            if (cachedMesh != null && cachedMeshHexCount == count && cachedMeshWorldWidth == worldWidth) {
                 return cachedMesh;
             }
-            cachedMesh = HexGridMesh.build(hexes, 0.0, 0.0, BASE_BAKE_HEX_SIZE, world::getHexAt);
+            activeBakeHexSize = targetBakeSize;
+            cachedMesh = HexGridMesh.build(hexes, 0.0, 0.0, activeBakeHexSize, world::getHexAt);
             cachedMeshHexCount = count;
+            cachedMeshWorldWidth = worldWidth;
             cachedMapImage = null;
             return cachedMesh;
         }
@@ -2127,7 +2502,7 @@ public class WorldBuilderDialog extends JDialog {
                     face.toPolygon(),
                     (int) Math.round(face.centerX),
                     (int) Math.round(face.centerY),
-                    BASE_BAKE_HEX_SIZE);
+                    activeBakeHexSize);
         }
 
         private void paintHexShape(Graphics2D g2d, Hex h, Polygon poly, int cx, int cy, double renderHexSize) {
@@ -2258,7 +2633,7 @@ public class WorldBuilderDialog extends JDialog {
             ensureBakedMapImage(mesh);
 
             if (cachedMapImage != null && hexSize <= 18.0) {
-                double scale = hexSize / BASE_BAKE_HEX_SIZE;
+                double scale = hexSize / activeBakeHexSize;
                 g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
                 g2d.drawImage(
                         cachedMapImage,
@@ -2275,14 +2650,20 @@ public class WorldBuilderDialog extends JDialog {
                 double maxVisX = -originX + getWidth() + hexSize * 2.0;
                 double minVisY = -originY - hexSize * 2.0;
                 double maxVisY = -originY + getHeight() + hexSize * 2.0;
+                int minVisR = (int) Math.floor(minVisY / (1.5 * hexSize)) - 1;
+                int maxVisR = (int) Math.ceil(maxVisY / (1.5 * hexSize)) + 1;
                 for (Hex h : world.getHexes()) {
                     if (h == null) continue;
-                    double cx = HexMapGeometry.flatTopCenterX(h.getQ(), h.getR(), hexSize);
-                    double cy = HexMapGeometry.flatTopCenterY(h.getQ(), h.getR(), hexSize);
-                    if (cx < minVisX || cx > maxVisX || cy < minVisY || cy > maxVisY) {
+                    int r = h.getR();
+                    if (r < minVisR || r > maxVisR) {
                         continue;
                     }
-                    Polygon poly = HexMapGeometry.flatTopPolygon(h.getQ(), h.getR(), 0.0, 0.0, hexSize);
+                    double cx = HexMapGeometry.flatTopCenterX(h.getQ(), r, hexSize);
+                    if (cx < minVisX || cx > maxVisX) {
+                        continue;
+                    }
+                    double cy = HexMapGeometry.flatTopCenterY(h.getQ(), r, hexSize);
+                    Polygon poly = HexMapGeometry.flatTopPolygon(h.getQ(), r, 0.0, 0.0, hexSize);
                     paintHexShape(hg, h, poly, (int) Math.round(cx), (int) Math.round(cy), hexSize);
                 }
                 hg.dispose();
@@ -2292,7 +2673,7 @@ public class WorldBuilderDialog extends JDialog {
             og.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             og.translate(originX, originY);
             if (mesh != null) {
-                double scale = hexSize / BASE_BAKE_HEX_SIZE;
+                double scale = hexSize / activeBakeHexSize;
                 Graphics2D rg = (Graphics2D) og.create();
                 rg.scale(scale, scale);
                 mesh.paintRivers(rg);
@@ -2335,7 +2716,57 @@ public class WorldBuilderDialog extends JDialog {
             }
 
             paintMinimap(g2d);
+            if (currentStage == STAGE_LABELS || currentStage == STAGE_DYNASTIES) {
+                paintGeographicLabelsOverlay(g2d, originX, originY);
+            }
             g2d.dispose();
+        }
+
+        private void paintGeographicLabelsOverlay(Graphics2D g2d, double originX, double originY) {
+            List<GeographicFeature> features = world.getGeographicFeatures();
+            if (features == null || features.isEmpty()) {
+                return;
+            }
+            Graphics2D lg = (Graphics2D) g2d.create();
+            try {
+                lg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                lg.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                lg.setFont(AssetStyles.FONT_SMALL);
+                FontMetrics fm = lg.getFontMetrics();
+                for (GeographicFeature gf : features) {
+                    if (gf == null || gf.size() == 0) {
+                        continue;
+                    }
+                    String text = gf.getName();
+                    if (text == null || text.isEmpty()) {
+                        continue;
+                    }
+                    Hex center = gf.getCentroidHex();
+                    if (center == null) {
+                        continue;
+                    }
+                    double cx = originX + HexMapGeometry.flatTopCenterX(center.getQ(), center.getR(), hexSize);
+                    double cy = originY + HexMapGeometry.flatTopCenterY(center.getQ(), center.getR(), hexSize);
+                    if (cx < -120 || cx > getWidth() + 120 || cy < -60 || cy > getHeight() + 60) {
+                        continue;
+                    }
+                    boolean active = currentStage == STAGE_LABELS && gf == selectedLabelFeature;
+                    int tw = fm.stringWidth(text);
+                    int pw = tw + 12;
+                    int ph = fm.getHeight() + 4;
+                    int px = (int) Math.round(cx) - pw / 2;
+                    int py = (int) Math.round(cy) - ph / 2;
+                    lg.setColor(active ? new Color(26, 32, 42, 235) : new Color(18, 22, 28, 195));
+                    lg.fillRoundRect(px, py, pw, ph, 6, 6);
+                    lg.setColor(active ? new Color(255, 220, 80) : new Color(205, 195, 145, 210));
+                    lg.setStroke(new BasicStroke(active ? 2.0f : 1.0f));
+                    lg.drawRoundRect(px, py, pw, ph, 6, 6);
+                    lg.setColor(active ? new Color(255, 240, 150) : Color.WHITE);
+                    lg.drawString(text, px + 6, py + fm.getAscent() + 2);
+                }
+            } finally {
+                lg.dispose();
+            }
         }
 
         private void paintFaultIndicator(Graphics2D g2d, int cx, int cy, FaultLine.FaultType type, int intensity, double renderHexSize) {
@@ -2468,6 +2899,16 @@ public class WorldBuilderDialog extends JDialog {
             }
             if (currentStage == STAGE_BIOMES) {
                 return (h.getBiome() != null) ? h.getBiome().getMapColor() : new Color(33, 75, 112);
+            }
+            if (currentStage == STAGE_LABELS) {
+                Color base = (h.getBiome() != null) ? h.getBiome().getMapColor() : new Color(33, 75, 112);
+                if (selectedLabelFeature != null && selectedLabelFeature.containsHex(h)) {
+                    int r = Math.min(255, (int) Math.round(base.getRed() * 0.55 + 255 * 0.45));
+                    int g = Math.min(255, (int) Math.round(base.getGreen() * 0.55 + 220 * 0.45));
+                    int b = Math.min(255, (int) Math.round(base.getBlue() * 0.55 + 80 * 0.45));
+                    return new Color(r, g, b);
+                }
+                return base;
             }
             if (currentStage == STAGE_DYNASTIES) {
                 if (h.getColony() != null && h.getColony().getDynasty() != null) {

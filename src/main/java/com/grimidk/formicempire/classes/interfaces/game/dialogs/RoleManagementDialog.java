@@ -15,6 +15,8 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
 
@@ -44,6 +46,7 @@ public class RoleManagementDialog extends ZeroDialog {
     private final JTabbedPane tabbedPane = new JTabbedPane();
     private final JCheckBox warEconomyCheck;
     private final JButton copyPeaceToWarButton;
+    private final JPanel headerPanel;
     private boolean editingWarRoles;
     private final List<RolePanel> rolePanels = new ArrayList<>();
     private final Set<AntClass> initializedTypes = new HashSet<>();
@@ -70,7 +73,7 @@ public class RoleManagementDialog extends ZeroDialog {
         copyPeaceToWarButton.setEnabled(false);
         copyPeaceToWarButton.addActionListener(e -> onCopyPeaceToWar());
 
-        JPanel headerPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        headerPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
         headerPanel.setBackground(AssetStyles.BACKGROUND_COLOR);
         headerPanel.add(warEconomyCheck);
         headerPanel.add(copyPeaceToWarButton);
@@ -162,9 +165,23 @@ public class RoleManagementDialog extends ZeroDialog {
     }
     
     public void showDialog(int tabType) {
-        refreshDialog(); 
+        refreshDialog();
         selectTab(tabType);
         super.showDialog();
+    }
+
+    @Override
+    protected List<DialogTutorialPage> buildTutorialPages() {
+        return DialogTutorialCatalog.forRoleManagement(
+                colony,
+                () -> tabbedPane,
+                () -> headerPanel,
+                this::isWarEconomyUnlocked);
+    }
+
+    @Override
+    protected Engine resolveTutorialEngine() {
+        return engine != null ? engine : super.resolveTutorialEngine();
     }
     
     public boolean isTabOpen(int tabType) {
@@ -252,46 +269,7 @@ public class RoleManagementDialog extends ZeroDialog {
     }
 
     private static Upgrade getUpgradeForRole(AntRole role) {
-        if (role == GameConstants.ROLE_FORAGER) return GameUnlocks.ROLE_FORAGER;
-        if (role == GameConstants.ROLE_SCOUT) return GameUnlocks.ROLE_SCOUT;
-        if (role == GameConstants.ROLE_NURSE) return GameUnlocks.ROLE_NURSE;
-        if (role == GameConstants.ROLE_FARMER) return GameUnlocks.ROLE_FARMER;
-        if (role == GameConstants.ROLE_GRAVER) return GameUnlocks.ROLE_GRAVER;
-        if (role == GameConstants.ROLE_HUNTER) return GameUnlocks.ROLE_HUNTER;
-        if (role == GameConstants.ROLE_LAYER) return GameUnlocks.ROLE_LAYER;
-        if (role == GameConstants.ROLE_RANCHER) return GameUnlocks.ROLE_RANCHER;
-        if (role == GameConstants.ROLE_BUILDER) return GameUnlocks.ROLE_BUILDER;
-        if (role == GameConstants.ROLE_BREEDER) return GameUnlocks.ROLE_BREEDER;
-        if (role == GameConstants.ROLE_RESEARCHER) return GameUnlocks.ROLE_RESEARCHER;
-        if (role == GameConstants.ROLE_ASSISTANT) return GameUnlocks.ROLE_ASSISTANT;
-        if (role == GameConstants.ROLE_POLICE) return GameUnlocks.ROLE_POLICE;
-        if (role == GameConstants.ROLE_MINER) return GameUnlocks.ROLE_MINER;
-        if (role == GameConstants.ROLE_POTTER) return GameUnlocks.ROLE_POTTER;
-        if (role == GameConstants.ROLE_MILITIA) return GameUnlocks.ROLE_MILITIA;
-        if (role == GameConstants.ROLE_COURIER) return GameUnlocks.ROLE_COURIER;
-        if (role == GameConstants.ROLE_ENGINEER) return GameUnlocks.ROLE_ENGINEER;
-        if (role == GameConstants.ROLE_WARRIOR) return GameUnlocks.ROLE_WARRIOR;
-        if (role == GameConstants.ROLE_DEFENDER) return GameUnlocks.ROLE_DEFENDER;
-        if (role == GameConstants.ROLE_BOMBER) return GameUnlocks.ROLE_BOMBER;
-        if (role == GameConstants.ROLE_CATCHER) return GameUnlocks.ROLE_CATCHER;
-        if (role == GameConstants.ROLE_ESCORT) return GameUnlocks.ROLE_ESCORT;
-        if (role == GameConstants.ROLE_BRUTE) return GameUnlocks.ROLE_BRUTE;
-        if (role == GameConstants.ROLE_CARRIER) return GameUnlocks.ROLE_CARRIER;
-        if (role == GameConstants.ROLE_ARTILLERY) return GameUnlocks.ROLE_ARTILLERY;
-        if (role == GameConstants.ROLE_SIEGE) return GameUnlocks.ROLE_SIEGE;
-        if (role == GameConstants.ROLE_BORER) return GameUnlocks.ROLE_BORER;
-        if (role == GameConstants.ROLE_CRANE) return GameUnlocks.ROLE_CRANE;
-        if (role == GameConstants.ROLE_TRANSPORT) return GameUnlocks.ROLE_TRANSPORT;
-        if (role == GameConstants.ROLE_DIPLOMAT) return GameUnlocks.ROLE_DIPLOMAT;
-        if (role == GameConstants.ROLE_SPY) return GameUnlocks.ROLE_SPY;
-        if (role == GameConstants.ROLE_SKYTRANS) return GameUnlocks.ROLE_SKYTRANS;
-        if (role == GameConstants.ROLE_EXPLORER) return GameUnlocks.ROLE_EXPLORER;
-        if (role == GameConstants.ROLE_COMMANDER) return GameUnlocks.ROLE_COMMANDER;
-        if (role == GameConstants.ROLE_CAPTAIN) return GameUnlocks.ROLE_CAPTAIN;
-        if (role == GameConstants.ROLE_AIR_SUPPORT) return GameUnlocks.ROLE_AIR_SUPPORT;
-        if (role == GameConstants.ROLE_AIR_BOMBER) return GameUnlocks.ROLE_AIR_BOMBER;
-
-        return null; 
+        return GameUnlocks.getUpgradeForRole(role);
     }
 
     @Override

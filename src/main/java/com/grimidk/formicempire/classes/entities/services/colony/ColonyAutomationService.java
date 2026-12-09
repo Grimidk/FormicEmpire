@@ -8,15 +8,17 @@ import com.grimidk.formicempire.classes.constants.world.Season;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
+import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyAiPriorities;
+import com.grimidk.formicempire.classes.entities.services.shared.HexWaterCrossing;
+import com.grimidk.formicempire.classes.entities.world.Bridge;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.world.Tunnel;
-import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyAiPriorities;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
+import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
-import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -35,6 +37,11 @@ public class ColonyAutomationService {
     private static final double SATELLITE_DIPLOMAT_SHARE = 0.30;
     private static final double SATELLITE_RESEARCHER_SHARE = 0.30;
     private static final double SATELLITE_SKYTRANS_SHARE = 0.10;
+    private static final int NPC_CAPITAL_SOFT_POP_CAP_PEACE = 10000;
+    private static final int NPC_CAPITAL_SOFT_POP_CAP_WAR = 12000;
+    private static final int NPC_SATELLITE_SOFT_POP_CAP_PEACE = 6000;
+    private static final int NPC_SATELLITE_SOFT_POP_CAP_WAR = 8000;
+    private static final int NPC_STRESS_PAUSE_MIN_POP = 1200;
 
     private static final AntRole[] PEACE_EXTRA_WORKER_ROLES = {
             GameConstants.ROLE_POTTER, GameConstants.ROLE_MILITIA
@@ -62,6 +69,8 @@ public class ColonyAutomationService {
             GameConstants.ROLE_CAPTAIN, GameConstants.ROLE_AIR_SUPPORT, GameConstants.ROLE_AIR_BOMBER
     };
 
+    private final Map<AntRole, Integer> scratchQuotas = new HashMap<>();
+
     public void runAutomation(Colony colony) {
         runAutomation(colony, null, null);
     }
@@ -69,10 +78,23 @@ public class ColonyAutomationService {
     public void runAutomation(Colony colony, Biome biome, Season season) {
         if (!colony.isAutomationEnabled()) return;
 
-        Map<AntRole, Integer> roleQuotas = usesWarEconomy(colony)
-                ? calculateWarEconomyQuotas(colony, biome, season)
-                : calculateNeedsBasedQuotas(colony, biome, season);
-        applyQuotas(colony, roleQuotas);
+        for (AntRole role : GameConstants.getAntRoles()) {
+            scratchQuotas.put(role, 0);
+        }
+        if (usesWarEconomy(colony)) {
+            calculateWarWorkerQuotas(colony, scratchQuotas);
+            calculateWarSoldierQuotas(colony, scratchQuotas, biome, season);
+            calculateWarMajorQuotas(colony, scratchQuotas);
+            calculateWarPrincessQuotas(colony, scratchQuotas);
+            calculateWarQueenQuotas(colony, scratchQuotas);
+        } else {
+            calculateWorkerQuotas(colony, scratchQuotas);
+            calculateSoldierQuotas(colony, scratchQuotas, biome, season);
+            calculateMajorQuotas(colony, scratchQuotas);
+            calculatePrincessQuotas(colony, scratchQuotas);
+            calculateQueenQuotas(colony, scratchQuotas);
+        }
+        applyQuotas(colony, scratchQuotas);
     }
 
     public void applyWarEconomyQuotas(Colony colony) {
@@ -108,6 +130,7 @@ public class ColonyAutomationService {
 
         checkAndConstructBuildings(colony);
         checkAndStartTunnel(colony, currentHex);
+        checkAndStartBridge(colony, currentHex);
     }
 
     public void runAutoBuild(Colony colony) {
@@ -140,13 +163,15 @@ public class ColonyAutomationService {
 
         if (!candidates.isEmpty()) {
             candidates.sort(Comparator
-                    .comparingInt(DynastyAiPriorities::buildingPriorityScore)
+                    .comparingInt((Building b) -> DynastyAiPriorities.buildingPriorityScore(colony, b))
                     .thenComparingInt(b -> b.getMineralCost() + b.getResinCost() + b.getPlantCost()));
             Building target = candidates.get(0);
 
             colony.startBuildingProject(target);
-            colony.logEvent(ColonyLogPrefixes.AUTOMATION + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_AUTOMATION_BUILD_FMT), target.getName()));
+            if (colony.isPlayerLoggingTarget()) {
+                colony.logHistoryOnly(ColonyLogPrefixes.AUTOMATION + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_AUTOMATION_BUILD_FMT, target.getName()));
+            }
         }
     }
 
@@ -171,9 +196,11 @@ public class ColonyAutomationService {
         Tunnel tunnel = new Tunnel(currentHex, targetHex, ColonyStatsService.getTunnelWorkRequired(dynasty));
         dynasty.addTunnel(tunnel);
         colony.setCurrentTunnelProject(tunnel);
-        colony.logEvent(ColonyLogPrefixes.AUTOMATION + " "
-            + String.format(LanguageStrings.get(LanguageStrings.LOG_AUTOMATION_TUNNEL_FMT),
-                targetHex.getColony() != null ? targetHex.getColony().getName() : "?"));
+        if (colony.isPlayerLoggingTarget()) {
+            colony.logHistoryOnly(ColonyLogPrefixes.AUTOMATION + " "
+                + LanguageStrings.format(LanguageStrings.LOG_AUTOMATION_TUNNEL_FMT,
+                    targetHex.getColony() != null ? targetHex.getColony().getName() : "?"));
+        }
     }
 
     private Hex findTunnelTarget(Dynasty dynasty, Hex currentHex) {
@@ -194,17 +221,40 @@ public class ColonyAutomationService {
         return sameDynastyTarget;
     }
 
-    private Map<AntRole, Integer> calculateNeedsBasedQuotas(Colony colony, Biome biome, Season season) {
-        Map<AntRole, Integer> targets = new HashMap<>();
-        for (AntRole role : GameConstants.getAntRoles()) targets.put(role, 0);
+    public void checkAndStartBridge(Colony colony, Hex currentHex) {
+        if (colony.getCurrentBridgeProject() != null) return;
+        if (!colony.isAutomationEnabled()) return;
+        if (!usesAggressiveTunnelAutomation(colony)) return;
+        if (!colony.hasUpgrade(GameUnlocks.ABILITY_BRIDGES)) return;
+        if (!colony.hasUpgrade(GameUnlocks.ROLE_BORER) && !colony.hasUpgrade(GameUnlocks.ROLE_ENGINEER)) return;
 
-        calculateWorkerQuotas(colony, targets);
-        calculateSoldierQuotas(colony, targets, biome, season);
-        calculateMajorQuotas(colony, targets);
-        calculatePrincessQuotas(colony, targets);
-        calculateQueenQuotas(colony, targets);
+        int diggers = colony.getAssignedRoleCount(GameConstants.ROLE_BORER)
+                + colony.getAssignedRoleCount(GameConstants.ROLE_ENGINEER);
+        if (diggers <= 0) return;
 
-        return targets;
+        Dynasty dynasty = colony.getDynasty();
+        if (dynasty == null || currentHex == null) return;
+        if (dynasty.hasIncompleteBridgeAt(currentHex)) return;
+
+        Hex targetHex = findBridgeTarget(dynasty, currentHex);
+        if (targetHex == null) return;
+
+        int distance = Math.max(2, GameNumbers.axialHexDistance(
+                currentHex.getQ(), currentHex.getR(), targetHex.getQ(), targetHex.getR()));
+        Bridge bridge = new Bridge(currentHex, targetHex, ColonyStatsService.getBridgeWorkRequired(dynasty, distance));
+        dynasty.addBridge(bridge);
+        colony.setCurrentBridgeProject(bridge);
+    }
+
+    private Hex findBridgeTarget(Dynasty dynasty, Hex currentHex) {
+        for (Hex candidate : HexWaterCrossing.bridgeableLandHexes(currentHex, dynasty)) {
+            if (candidate == null || candidate.getColony() == null) continue;
+            if (candidate.getColony().getDynasty() != dynasty) continue;
+            if (dynasty.getBridgeBetween(currentHex, candidate) != null) continue;
+            if (dynasty.hasIncompleteBridgeAt(candidate)) continue;
+            return candidate;
+        }
+        return null;
     }
 
     private void calculateWorkerQuotas(Colony colony, Map<AntRole, Integer> targets) {
@@ -257,7 +307,6 @@ public class ColonyAutomationService {
         if (remaining > 0 && colony.hasUpgrade(GameUnlocks.ROLE_SCOUT)) {
             int scoutTarget = Math.max(1, (int) (totalWorkers * 0.02));
             boolean missingCriticalSource = colony.getLocationService() != null
-                    && !colony.getLocationService().getDiscoveredSources().isEmpty()
                     && (colony.getLocationService().getTotalQuantityAvailable(GameConstants.RESOURCE_WATER) <= 0
                     || (colony.canEatFungi() && colony.getLocationService().getTotalQuantityAvailable(GameConstants.RESOURCE_PLANT) <= 0)
                     || (!colony.canEatFungi() && colony.getLocationService().getTotalQuantityAvailable(GameConstants.RESOURCE_MEAT) <= 0));
@@ -289,9 +338,9 @@ public class ColonyAutomationService {
         }
 
         if (remaining > 0) {
-            int foragerMin = (int) (totalWorkers * 0.10);
-            if (foragers < foragerMin) {
-                int toAdd = Math.min(remaining, foragerMin - foragers);
+            int sustainableForagers = calculateSustainableForagerFloor(colony, stats, farmers, hasFarmerRole, totalWorkers);
+            if (foragers < sustainableForagers) {
+                int toAdd = Math.min(remaining, sustainableForagers - foragers);
                 foragers += toAdd;
                 remaining -= toAdd;
             }
@@ -403,7 +452,7 @@ public class ColonyAutomationService {
 
     private int calculateExtraFarmerNeeds(Colony colony, int available, int currentFarmers, ColonyStatsService stats) {
         if (available <= 0) return 0;
-        int totalConsumption = stats.getTotalConsumption(colony);
+        int totalConsumption = colony.getTotalConsumption();
         float conversionRate = stats.getConversionRate(colony);
         double productionPerFarmer = conversionRate * 1440.0;
 
@@ -413,14 +462,34 @@ public class ColonyAutomationService {
         boolean needsFood = currentProduction < totalConsumption || colony.getMushrooms() < stats.getMushroomsCapacity(colony) * 0.2;
 
         if (needsFood) {
-            int deficit = totalConsumption - currentProduction;
-            int baseNeeded = (int) Math.ceil(deficit / productionPerFarmer);
-            if (colony.getMushrooms() < stats.getMushroomsCapacity(colony) * 0.1) baseNeeded++;
+            int deficit = Math.max(0, totalConsumption - currentProduction);
+            int baseNeeded = deficit > 0 ? (int) Math.ceil(deficit / productionPerFarmer) : 0;
+            if (colony.getMushrooms() < stats.getMushroomsCapacity(colony) * 0.1) {
+                baseNeeded += Math.max(1, (int) Math.ceil((totalConsumption * 0.5) / productionPerFarmer));
+            } else if (baseNeeded == 0) {
+                baseNeeded = 1;
+            }
 
-            int extraNeeded = baseNeeded * 3;
+            int extraNeeded = Math.max(0, baseNeeded * 2);
             return Math.min(extraNeeded, available);
         }
         return 0;
+    }
+
+    private int calculateSustainableForagerFloor(
+            Colony colony, ColonyStatsService stats, int farmers, boolean hasFarmerRole, int totalWorkers) {
+        int foragerMin = (int) (totalWorkers * 0.10);
+        int passiveWater = 0;
+        if (colony.hasBuilding(GameUnlocks.PASSIVE_WATER)) {
+            double dailyPct = colony.hasUpgrade(GameUnlocks.STAT_PASSIVE_1) ? 0.20 : 0.10;
+            passiveWater = (int) (stats.getWaterCapacity(colony) * dailyPct);
+        }
+        int waterNeed = Math.max(0, stats.getWaterConsumption(colony) - passiveWater);
+        int farmerPlantNeed = hasFarmerRole ? (int) (farmers * stats.getConversionRate(colony) * 1440.0) : 0;
+        double perForagerDaily = Math.max(1.0, stats.getCollectingRate(colony) * 12.0);
+        int needed = (int) Math.ceil((waterNeed + farmerPlantNeed) / perForagerDaily);
+        int cap = Math.max(MIN_FORAGERS, totalWorkers / 2);
+        return Math.min(cap, Math.max(foragerMin, needed));
     }
 
     private void calculateSoldierQuotas(Colony colony, Map<AntRole, Integer> targets, Biome biome, Season season) {
@@ -489,13 +558,14 @@ public class ColonyAutomationService {
             return 0;
         }
         ColonyStatsService stats = colony.getStatsService();
-        int totalConsumption = stats.getTotalConsumption(colony);
+        int totalConsumption = colony.getTotalConsumption();
         double dailyPerHunter = stats.getHuntingRate(colony) * 24.0 * stats.getMeatEatingEfficiency(colony);
         if (dailyPerHunter <= 0) {
             return Math.min(availableSoldiers, 3);
         }
-        int needed = (int) Math.ceil((totalConsumption * 1.2) / dailyPerHunter);
-        if (colony.getProtein() < stats.getProteinCapacity(colony) * 0.2) {
+        double safetyMult = colony.getProtein() < stats.getProteinCapacity(colony) * 0.4 ? 1.5 : 1.35;
+        int needed = (int) Math.ceil((totalConsumption * safetyMult) / dailyPerHunter);
+        if (colony.getProtein() < stats.getProteinCapacity(colony) * 0.25) {
             needed += 2;
         }
         return Math.min(availableSoldiers, Math.max(3, needed));
@@ -556,8 +626,9 @@ public class ColonyAutomationService {
         if (remainingPool == 0) return;
 
         int assignedBorers = 0;
-        if (colony.hasUpgrade(GameUnlocks.ROLE_BORER) && colony.hasUpgrade(GameUnlocks.ABILITY_TUNNELS)) {
-            boolean digging = colony.getCurrentTunnelProject() != null;
+        if (colony.hasUpgrade(GameUnlocks.ROLE_BORER)
+                && (colony.hasUpgrade(GameUnlocks.ABILITY_TUNNELS) || colony.getCurrentBridgeProject() != null)) {
+            boolean digging = colony.getCurrentTunnelProject() != null || colony.getCurrentBridgeProject() != null;
             boolean aggressive = usesAggressiveTunnelAutomation(colony);
             boolean preparing = !digging && aggressive && needsTunnelDigging(colony);
             if (digging || preparing) {
@@ -638,6 +709,38 @@ public class ColonyAutomationService {
             remaining -= extraFarmers;
         }
         targets.put(GameConstants.ROLE_FARMER, farmers);
+
+        if (remaining > 0) {
+            int sustainableForagers = calculateSustainableForagerFloor(colony, stats, farmers, hasFarmerRole, totalWorkers);
+            if (foragers < sustainableForagers) {
+                int toAdd = Math.min(remaining, Math.min(sustainableForagers - foragers, Math.max(0, totalWorkers / 2 - foragers)));
+                if (toAdd > 0) {
+                    foragers += toAdd;
+                    remaining -= toAdd;
+                    targets.put(GameConstants.ROLE_FORAGER, foragers);
+                }
+            }
+        }
+
+        if (remaining > 0 && colony.getDeadAnts().size() >= 50) {
+            int graverCap = Math.max(1, totalWorkers / 10);
+            int emergencyGravers = Math.min(remaining, Math.min(calculateGraverNeeds(colony, remaining, stats), graverCap));
+            if (emergencyGravers > 0) {
+                targets.put(GameConstants.ROLE_GRAVER, emergencyGravers);
+                remaining -= emergencyGravers;
+            }
+        }
+
+        if (remaining > 0 && colony.hasUpgrade(GameUnlocks.ROLE_SCOUT) && colony.getLocationService() != null) {
+            boolean missingCritical = colony.getLocationService().getTotalQuantityAvailable(GameConstants.RESOURCE_WATER) <= 0
+                    || (colony.canEatFungi() && colony.getLocationService().getTotalQuantityAvailable(GameConstants.RESOURCE_PLANT) <= 0)
+                    || (!colony.canEatFungi() && colony.getLocationService().getTotalQuantityAvailable(GameConstants.RESOURCE_MEAT) <= 0);
+            if (missingCritical) {
+                int emergencyScouts = Math.min(remaining, Math.max(2, totalWorkers / 20));
+                targets.put(GameConstants.ROLE_SCOUT, emergencyScouts);
+                remaining -= emergencyScouts;
+            }
+        }
 
         if (remaining > 0) {
             if (isAutomationRoleUnlocked(colony, GameConstants.ROLE_MILITIA)) {
@@ -726,7 +829,13 @@ public class ColonyAutomationService {
             commanders = Math.min(colony.getMaxAssignableCommanders(), totalQueens - 1);
         }
         targets.put(GameConstants.ROLE_COMMANDER, commanders);
-        targets.put(GameConstants.ROLE_LAYER, totalQueens - commanders);
+        int leftover = totalQueens - commanders;
+        if (!colony.isPlayer() && leftover > 0 && shouldNpcPauseLaying(colony, true)) {
+            targets.put(GameConstants.ROLE_RESEARCHER, leftover);
+            targets.put(GameConstants.ROLE_LAYER, 0);
+        } else {
+            targets.put(GameConstants.ROLE_LAYER, leftover);
+        }
     }
 
     private void calculatePrincessQuotas(Colony colony, Map<AntRole, Integer> targets) {
@@ -828,6 +937,12 @@ public class ColonyAutomationService {
             return;
         }
 
+        if (!colony.isPlayer() && shouldNpcPauseLaying(colony, false)) {
+            targets.put(GameConstants.ROLE_RESEARCHER, remainingQueens);
+            targets.put(GameConstants.ROLE_LAYER, 0);
+            return;
+        }
+
         int waterCapacity = colony.getStatsService().getWaterCapacity(colony);
         int totalAnts = colony.getAntTotal();
         int eggsCount = colony.getEggs().size();
@@ -836,13 +951,16 @@ public class ColonyAutomationService {
                 || (colony.hasUpgrade(GameUnlocks.ROLE_ASSISTANT)
                         && colony.getAssignedRoleCount(GameConstants.ROLE_ASSISTANT) >= 4);
         boolean eggChamberFull = eggsCount >= eggsCap;
+        boolean assimilating = colony.getDynasty() != null && colony.getDynasty().getCurrentAssimilation() != null;
         boolean earlyResearchShare = !hasOtherResearch
                 && totalAnts >= GameNumbers.TRIGGER_NPC_RESEARCHER_MIN_ANTS
-                && eggsCount >= Math.min(eggsCap, 36);
+                && eggsCount >= Math.min(eggsCap, assimilating ? 24 : 36);
+        boolean waterConstrained = totalAnts >= waterCapacity
+                && (!hasOtherResearch || colony.getWater() < waterCapacity * 0.3);
 
-        if ((eggChamberFull || earlyResearchShare || totalAnts >= waterCapacity)
+        if ((eggChamberFull || earlyResearchShare || waterConstrained || (assimilating && remainingQueens > 1))
                 && colony.hasUpgrade(GameUnlocks.ROLE_RESEARCHER)
-                && colony.getAssignedRoleCount(GameConstants.ROLE_ASSISTANT) <= 25) {
+                && (colony.getAssignedRoleCount(GameConstants.ROLE_ASSISTANT) <= 25 || (assimilating && remainingQueens > 1))) {
             if (remainingQueens == 1) {
                 targets.put(GameConstants.ROLE_RESEARCHER, 1);
             } else {
@@ -857,6 +975,11 @@ public class ColonyAutomationService {
     }
 
     private void calculateSatelliteQueenQuotas(Colony colony, Map<AntRole, Integer> targets, int totalQueens) {
+        if (!colony.isPlayer() && shouldNpcPauseLaying(colony, false)) {
+            targets.put(GameConstants.ROLE_RESEARCHER, totalQueens);
+            targets.put(GameConstants.ROLE_LAYER, 0);
+            return;
+        }
         if (colony.hasUpgrade(GameUnlocks.ROLE_RESEARCHER)) {
             int researchers = Math.min(totalQueens, percentOf(totalQueens, SATELLITE_RESEARCHER_SHARE));
             targets.put(GameConstants.ROLE_RESEARCHER, researchers);
@@ -864,6 +987,42 @@ public class ColonyAutomationService {
         } else {
             targets.put(GameConstants.ROLE_LAYER, totalQueens);
         }
+    }
+
+    private boolean shouldNpcPauseLaying(Colony colony, boolean atWar) {
+        if (colony == null || colony.isPlayer() || !colony.hasUpgrade(GameUnlocks.ROLE_RESEARCHER)) {
+            return false;
+        }
+        if (colony.getQueens().isEmpty()) {
+            return false;
+        }
+        if (colony.hasUpgrade(GameUnlocks.TYPE_PRINCESS)
+                && colony.getQueens().size() == 1
+                && (colony.getDrones().isEmpty() || colony.getPrincesses().isEmpty())
+                && colony.getEggs().isEmpty()
+                && colony.getLarvae().isEmpty()
+                && colony.getPupae().isEmpty()) {
+            return false;
+        }
+        int totalAnts = colony.getAntTotal();
+        int softCap = colony.isCapital()
+                ? (atWar ? NPC_CAPITAL_SOFT_POP_CAP_WAR : NPC_CAPITAL_SOFT_POP_CAP_PEACE)
+                : (atWar ? NPC_SATELLITE_SOFT_POP_CAP_WAR : NPC_SATELLITE_SOFT_POP_CAP_PEACE);
+        if (totalAnts >= softCap) {
+            return true;
+        }
+        if (totalAnts >= NPC_STRESS_PAUSE_MIN_POP) {
+            ColonyStatsService stats = colony.getStatsService();
+            int waterCap = stats.getWaterCapacity(colony);
+            boolean waterStressed = waterCap > 0 && colony.getWater() < waterCap * 0.25;
+            boolean foodStressed = colony.canEatFungi()
+                    ? (stats.getMushroomsCapacity(colony) > 0 && colony.getMushrooms() < stats.getMushroomsCapacity(colony) * 0.20)
+                    : (stats.getProteinCapacity(colony) > 0 && colony.getProtein() < stats.getProteinCapacity(colony) * 0.25);
+            if (waterStressed || foodStressed) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void applyQuotas(Colony colony, Map<AntRole, Integer> quotas) {

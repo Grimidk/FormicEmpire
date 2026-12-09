@@ -12,10 +12,12 @@ import com.grimidk.formicempire.classes.entities.dynasty.Trade;
 import com.grimidk.formicempire.classes.entities.services.colony.AntModService;
 import com.grimidk.formicempire.classes.entities.services.colony.ConvoyScene;
 import com.grimidk.formicempire.classes.entities.services.colony.ConvoySceneBuilder;
+import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
+import com.grimidk.formicempire.classes.interfaces.game.rendering.OverworldAtmosphereRenderer;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.RouteViewVisuals;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.RouteViewVisuals.ConvoyResourceProp;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
@@ -154,14 +156,61 @@ public class ConvoyViewPanel extends JPanel {
         boolean travelingRight = !scene.isReturning();
         float scrollPixels = animationSeconds * SCROLL_SPEED_PX;
         int scrollOffset = computeScrollOffset(fieldW, travelingRight);
-        drawScrollingField(g2d, fieldX, fieldY, fieldW, fieldH, scrollOffset, scene);
-        RouteViewVisuals.paintConvoyResources(g2d, convoyResources, fieldX, fieldY, fieldW, fieldH, scrollPixels,
-                travelingRight, this);
+        World world = engine != null ? engine.getWorld() : null;
+        Hex convoyHex = resolveConvoyHex();
+        boolean isPaused = engine != null && engine.isPaused();
+        boolean outdoor = scene.getBackgroundKind() != ConvoyScene.BackgroundKind.TUNNEL;
+        boolean skyConvoy = scene.getBackgroundKind() == ConvoyScene.BackgroundKind.SKY;
+        boolean allowRumble = outdoor
+                || (convoyHex != null && convoyHex.getDisasterType() == GameConstants.DISASTER_EARTHQUAKE);
+        Graphics2D fieldG = (Graphics2D) g2d.create(fieldX, fieldY, fieldW, fieldH);
+        try {
+            fieldG.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            fieldG.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            Point rumble = (allowRumble && world != null && convoyHex != null)
+                    ? OverworldAtmosphereRenderer.computeViewportRumbleOffset(convoyHex, isPaused)
+                    : null;
+            int rx = rumble != null ? rumble.x : 0;
+            int ry = rumble != null ? rumble.y : 0;
+            if (rx != 0 || ry != 0) {
+                drawScrollingField(fieldG, 0, 0, fieldW, fieldH, scrollOffset, scene);
+                fieldG.translate(rx, ry);
+            }
+            drawScrollingField(fieldG, 0, 0, fieldW, fieldH, scrollOffset, scene);
+            if (outdoor && !skyConvoy && world != null && convoyHex != null) {
+                OverworldAtmosphereRenderer.renderGroundLayer(
+                        fieldG, fieldW, fieldH, fieldW / 2, fieldH / 2, world, convoyHex, isPaused);
+            }
+            RouteViewVisuals.paintConvoyResources(fieldG, convoyResources, 0, 0, fieldW, fieldH, scrollPixels,
+                    travelingRight, this);
 
-        Rectangle field = new Rectangle(fieldX, fieldY, fieldW, fieldH);
-        drawConvoyFormation(g2d, convoyAnts, field, travelingRight);
+            Rectangle field = new Rectangle(0, 0, fieldW, fieldH);
+            drawConvoyFormation(fieldG, convoyAnts, field, travelingRight);
+            if (outdoor && world != null && convoyHex != null) {
+                OverworldAtmosphereRenderer.renderOverlayLayer(
+                        fieldG, fieldW, fieldH, fieldW / 2, fieldH / 2, world, convoyHex, true, true, isPaused);
+            }
+        } finally {
+            fieldG.dispose();
+        }
 
         g2d.dispose();
+    }
+
+    private Hex resolveConvoyHex() {
+        if (trade == null) {
+            return null;
+        }
+        Hex origin = trade.getOrigin();
+        Hex destination = trade.getDestination();
+        Hex departure = (scene != null && scene.isReturning()) ? destination : origin;
+        Hex arrival = (scene != null && scene.isReturning()) ? origin : destination;
+        boolean firstHalf = scene == null || scene.getLegProgress() < 0.5f;
+        Hex primary = firstHalf ? departure : arrival;
+        if (primary != null) {
+            return primary;
+        }
+        return firstHalf ? arrival : departure;
     }
 
     private int computeScrollOffset(int fieldW, boolean travelingRight) {

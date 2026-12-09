@@ -162,4 +162,58 @@ class SaveCodecTest {
         assertNotNull(loaded.getWars().get(0).capturedColonyIds);
         assertNotNull(loaded.getWorldHistory().get(0).args);
     }
+
+    @Test
+    void savedHexAdapterSupportsLegacyAndCompactRiverBitmaskRoundTrip() throws Exception {
+        Savefile save = new Savefile(2, "HexCompat");
+        Savefile.SavedHex hx = new Savefile.SavedHex(2, -1, GameConstants.BIOME_FOREST.getId(), true, -3, 2);
+        hx.elevation = 6;
+        hx.hydrology = 3;
+        hx.continentId = 2;
+        hx.waterDistance = 4;
+        hx.coastal = true;
+        hx.island = false;
+        hx.plateId = 5;
+        hx.faultType = "DIVERGENT";
+        hx.faultIntensity = 2;
+        hx.disasterTypeId = 1;
+        hx.disasterAgeHours = 7;
+        hx.riverEdges[1] = true;
+        hx.riverEdges[4] = true;
+        save.getWorldHexes().add(hx);
+
+        File compressed = tempDir.resolve("hex_compact.json").toFile();
+        SaveCodec.writeCompressed(save, compressed);
+        Savefile reloaded = SaveCodec.read(compressed);
+        assertEquals(1, reloaded.getWorldHexes().size());
+        Savefile.SavedHex rh = reloaded.getWorldHexes().get(0);
+        assertEquals(2, rh.q);
+        assertEquals(-1, rh.r);
+        assertEquals(GameConstants.BIOME_FOREST.getId(), rh.biomeId);
+        assertTrue(rh.hasColony);
+        assertEquals(-3, rh.timeOffset);
+        assertEquals(2, rh.weatherId);
+        assertEquals(6, rh.elevation);
+        assertEquals("DIVERGENT", rh.faultType);
+        assertEquals(2, rh.faultIntensity);
+        assertEquals(1, rh.disasterTypeId);
+        assertEquals(7, rh.disasterAgeHours);
+        assertFalse(rh.riverEdges[0]);
+        assertTrue(rh.riverEdges[1]);
+        assertTrue(rh.riverEdges[4]);
+
+        String legacyJson = "{\"formatVersion\":2,\"id\":3,\"name\":\"LegacyHex\","
+                + "\"worldHexes\":[{\"q\":1,\"r\":2,\"biomeId\":1,\"hasColony\":true,"
+                + "\"riverEdges\":[true,false,false,true,false,false],\"faultType\":\"TRANSFORM\",\"faultIntensity\":1}]}";
+        File legacyFile = tempDir.resolve("hex_legacy.json").toFile();
+        Files.writeString(legacyFile.toPath(), legacyJson, StandardCharsets.UTF_8);
+        Savefile legacyLoaded = SaveCodec.read(legacyFile);
+        assertEquals(1, legacyLoaded.getWorldHexes().size());
+        Savefile.SavedHex lh = legacyLoaded.getWorldHexes().get(0);
+        assertTrue(lh.riverEdges[0]);
+        assertFalse(lh.riverEdges[1]);
+        assertTrue(lh.riverEdges[3]);
+        assertEquals("TRANSFORM", lh.faultType);
+        assertEquals(1, lh.faultIntensity);
+    }
 }

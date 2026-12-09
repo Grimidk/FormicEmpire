@@ -4,8 +4,30 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-case "$(uname -s)" in
+STRICT_ALL=0
+for arg in "$@"; do
+    case "$arg" in
+        --all|--strict)
+            STRICT_ALL=1
+            ;;
+        -h|--help)
+            echo "Usage: ./scripts/package.sh [--all]"
+            echo "  (default)  Build portable JAR + native bundle for this machine using only JDK 17+"
+            echo "  --all      Require and package all cross-platform release bundles (needs jre/, jre-linux/, Docker)"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg (use --help for usage)"
+            exit 1
+            ;;
+    esac
+done
+
+HOST_OS="$(uname -s)"
+IS_WINDOWS=0
+case "$HOST_OS" in
     CYGWIN*|MINGW*|MSYS*)
+        IS_WINDOWS=1
         MVN_EXEC="./mvnw.cmd"
         ;;
     *)
@@ -14,28 +36,87 @@ case "$(uname -s)" in
 esac
 
 if [ -f "$MVN_EXEC" ]; then
-    chmod +x "$MVN_EXEC"
+    chmod +x "$MVN_EXEC" 2>/dev/null || true
 else
     echo "Error: Could not find Maven Wrapper ($MVN_EXEC)"
     exit 1
 fi
 
-HOST_OS="$(uname -s)"
+resolve_jdk_tool() {
+    local tool="$1"
+    if [ -n "$JAVA_HOME" ]; then
+        if [ -x "$JAVA_HOME/bin/$tool.exe" ]; then
+            echo "$JAVA_HOME/bin/$tool.exe"
+            return 0
+        elif [ -x "$JAVA_HOME/bin/$tool" ]; then
+            echo "$JAVA_HOME/bin/$tool"
+            return 0
+        fi
+    fi
+    if command -v "$tool" >/dev/null 2>&1; then
+        command -v "$tool"
+        return 0
+    fi
+    return 1
+}
+
+JAVA_BIN="$(resolve_jdk_tool java)" || {
+    echo "Error: Java 17+ is required (set JAVA_HOME or install JDK 17+ on PATH)."
+    exit 1
+}
+JAVA_MAJOR="$("$JAVA_BIN" -version 2>&1 | awk -F'"' '/version/ {print $2; exit}' | sed -E 's/^1\.([0-9]+).*/\1/; s/^([0-9]+).*/\1/')"
+if ! [ "$JAVA_MAJOR" -ge 17 ] 2>/dev/null; then
+    echo "Error: Java 17+ is required (found Java ${JAVA_MAJOR:-unknown} at $JAVA_BIN)."
+    exit 1
+fi
+
+JPACKAGE_BIN="$(resolve_jdk_tool jpackage 2>/dev/null || true)"
+JAR_BIN="$(resolve_jdk_tool jar 2>/dev/null || true)"
+
+resolve_linux_jre_dir() {
+    if [ -x "jre-linux/bin/java" ]; then
+        echo "jre-linux"
+        return 0
+    fi
+    for candidate in jdk-*-jre; do
+        if [ -d "$candidate" ] && [ -x "$candidate/bin/java" ]; then
+            if command -v file >/dev/null 2>&1; then
+                if file "$candidate/bin/java" | grep -qE "ELF.*(x86-64|aarch64)"; then
+                    echo "$candidate"
+                    return 0
+                fi
+            else
+                echo "$candidate"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
+HAS_WIN_JRE=0
+HAS_LINUX_JRE=0
 
 echo "[Build] Checking bundled runtimes..."
-chmod +x scripts/setup_jre.sh scripts/setup_jre_linux.sh
+chmod +x scripts/setup_jre.sh scripts/setup_jre_linux.sh 2>/dev/null || true
 if [ -f "jre/bin/java.exe" ]; then
     ./scripts/setup_jre.sh
-elif [ "$HOST_OS" = "Darwin" ]; then
+    HAS_WIN_JRE=1
+elif [ "$STRICT_ALL" -eq 1 ] && [ "$HOST_OS" = "Darwin" ]; then
     ./scripts/setup_jre.sh
 fi
-# Native Linux pack, or macOS cross-pack via Docker, both need jre-linux/.
-if [ "$HOST_OS" = "Linux" ] || [ "$HOST_OS" = "Darwin" ]; then
+# Native Linux pack, or macOS cross-pack via Docker, can use jre-linux/ if provided.
+if resolve_linux_jre_dir >/dev/null 2>&1; then
+    if [ "$HOST_OS" = "Linux" ] || [ "$HOST_OS" = "Darwin" ]; then
+        ./scripts/setup_jre_linux.sh
+        HAS_LINUX_JRE=1
+    fi
+elif [ "$STRICT_ALL" -eq 1 ] && { [ "$HOST_OS" = "Linux" ] || [ "$HOST_OS" = "Darwin" ]; }; then
     ./scripts/setup_jre_linux.sh
 fi
 
 echo "[Build] Syncing music tracks..."
-java "$ROOT/tools/MusicTracksCodegen.java" \
+"$JAVA_BIN" "$ROOT/tools/MusicTracksCodegen.java" \
     "$ROOT/src/main/resources/audio/music" \
     "$ROOT/src/main/java/com/grimidk/formicempire/classes/infrasctructure/registries/MusicTracks.java"
 
@@ -58,8 +139,14 @@ APP_VERSION_NUMERIC="$(echo "$APP_VERSION_DISPLAY" | grep -oE '[0-9]+\.[0-9]+(\.
 
 APP_VERSION_QUAD="$(echo "$APP_VERSION_NUMERIC" | awk -F. '{printf "%d.%d.%d.%d\n", $1, $2, $3, $4}')"
 
+MVN_PROFILE_ARGS=()
+if [ "$HAS_WIN_JRE" -eq 1 ] || { [ "$STRICT_ALL" -eq 1 ] && { [ "$HOST_OS" = "Darwin" ] || [ "$IS_WINDOWS" -eq 1 ]; }; }; then
+    MVN_PROFILE_ARGS+=(-Pwindows-exe)
+fi
+
 echo "[Build] Building Formic Empire ($APP_VERSION_DISPLAY)..."
 $MVN_EXEC clean package -DskipTests \
+    "${MVN_PROFILE_ARGS[@]}" \
     -Dapp.version.display="$APP_VERSION_DISPLAY" \
     -Dapp.version.numeric="$APP_VERSION_NUMERIC" \
     -Dapp.version.quad="$APP_VERSION_QUAD"
@@ -80,20 +167,32 @@ ICON_ICO="src/main/resources/meta/icon.ico"
 ICON_ICNS="src/main/resources/meta/icon.icns"
 ICON_PNG="src/main/resources/meta/icon.iconset/icon_256x256.png"
 
-resolve_linux_jre_dir() {
-    if [ -x "jre-linux/bin/java" ]; then
-        echo "jre-linux"
-        return 0
+make_zip() {
+    local dest_zip="$1"
+    local src_dir="$2"
+    shift 2
+    local abs_zip
+    case "$dest_zip" in
+        /*) abs_zip="$dest_zip" ;;
+        *) abs_zip="$ROOT/$dest_zip" ;;
+    esac
+    rm -f "$abs_zip"
+    if command -v zip >/dev/null 2>&1; then
+        (
+            cd "$src_dir"
+            zip -r -X "$abs_zip" "$@" \
+                -x "*.DS_Store" \
+                -x "*/.*"
+        )
+    elif [ -n "$JAR_BIN" ]; then
+        (
+            cd "$src_dir"
+            "$JAR_BIN" cMf "$abs_zip" "$@"
+        )
+    else
+        echo "Error: Neither zip nor jar was found to create $dest_zip."
+        return 1
     fi
-    for candidate in jdk-*-jre; do
-        if [ -d "$candidate" ] && [ -x "$candidate/bin/java" ]; then
-            if file "$candidate/bin/java" | grep -qE "ELF.*(x86-64|aarch64)"; then
-                echo "$candidate"
-                return 0
-            fi
-        fi
-    done
-    return 1
 }
 
 if [ ! -f "$ICON_ICO" ]; then
@@ -151,41 +250,72 @@ case "\$(uname -s)" in
 esac
 exec "\$JAVA_BIN" "\${JAVA_OPTS[@]}" -jar "$JAR_NAME"
 EOF
+    cat > "$JAR_STAGING/FormicEmpire.bat" <<EOF
+@echo off
+cd /d "%~dp0"
+if exist "jre\bin\java.exe" (
+    "jre\bin\java.exe" -jar "$JAR_NAME"
+) else (
+    java -jar "$JAR_NAME"
+)
+EOF
     chmod +x "$JAR_STAGING/FormicEmpire.sh"
-    rm -f "$JAR_ZIP"
-    (
-        cd "$JAR_STAGING"
-        zip -r -X "../FormicEmpire.jar.zip" . \
-            -x "*.DS_Store" \
-            -x "*/.*"
-    )
+    make_zip "$JAR_ZIP" "$JAR_STAGING" "$JAR_NAME" "FormicEmpire.sh" "FormicEmpire.bat"
     rm -rf "$JAR_STAGING"
     HAS_JAR_ZIP=1
 }
 
 pack_windows_zip() {
-    echo "[Pack] Windows zip -> $WIN_ZIP (FormicEmpire.exe + jre/)..."
-    if [ ! -f "$BUILD_EXE" ]; then
-        echo "Error: $BUILD_EXE not found. launch4j output is missing."
-        return 1
-    fi
-    if [ ! -d "jre" ] || [ ! -f "jre/bin/java.exe" ]; then
-        echo "[Pack] Skipping Windows zip (Windows jre/ not found)."
+    if [ "$HAS_WIN_JRE" -eq 1 ]; then
+        echo "[Pack] Windows zip -> $WIN_ZIP (FormicEmpire.exe + jre/)..."
+        if [ ! -f "$BUILD_EXE" ]; then
+            echo "Error: $BUILD_EXE not found. launch4j output is missing."
+            return 1
+        fi
+        rm -rf "$WIN_STAGING"
+        mkdir -p "$WIN_STAGING"
+        cp "$BUILD_EXE" "$WIN_STAGING/FormicEmpire.exe"
+        cp -r "jre" "$WIN_STAGING/"
+        make_zip "$WIN_ZIP" "$WIN_STAGING" "FormicEmpire.exe" "jre"
+        rm -rf "$WIN_STAGING"
+        HAS_WIN_ZIP=1
         return 0
     fi
-    rm -rf "$WIN_STAGING"
-    mkdir -p "$WIN_STAGING"
-    cp "$BUILD_EXE" "$WIN_STAGING/FormicEmpire.exe"
-    cp -r "jre" "$WIN_STAGING/"
-    rm -f "$WIN_ZIP"
-    (
-        cd "$WIN_STAGING"
-        zip -r -X "../FormicEmpire.windows.zip" . \
-            -x "*.DS_Store" \
-            -x "*/.*"
-    )
-    rm -rf "$WIN_STAGING"
-    HAS_WIN_ZIP=1
+
+    if [ "$IS_WINDOWS" -eq 1 ] && [ -n "$JPACKAGE_BIN" ]; then
+        echo "[Pack] Windows app-image -> $WIN_ZIP (jpackage native runtime)..."
+        JPACKAGE_INPUT="$OUTPUT_DIR/.jpackage-input"
+        rm -rf "$JPACKAGE_INPUT" "$OUTPUT_DIR/FormicEmpire"
+        mkdir -p "$JPACKAGE_INPUT"
+        cp "$BUILD_JAR" "$JPACKAGE_INPUT/$JAR_NAME"
+        "$JPACKAGE_BIN" \
+            --input "$JPACKAGE_INPUT" \
+            --name FormicEmpire \
+            --main-jar "$JAR_NAME" \
+            --main-class "$MAIN_CLASS" \
+            --type app-image \
+            --dest "$OUTPUT_DIR" \
+            --icon "$ICON_ICO" \
+            --app-version "$APP_VERSION_NUMERIC" \
+            --vendor "GrimIDK" \
+            --copyright "Copyright (C) 2026 GrimIDK" \
+            --description "An open source strategy and simulation game about ants." \
+            --java-options "-Dawt.useSystemAAFontSettings=on" \
+            --java-options "-Dswing.aatext=true"
+        rm -rf "$JPACKAGE_INPUT"
+        make_zip "$WIN_ZIP" "$OUTPUT_DIR" "FormicEmpire"
+        rm -rf "$OUTPUT_DIR/FormicEmpire"
+        HAS_WIN_ZIP=1
+        return 0
+    fi
+
+    if [ "$STRICT_ALL" -eq 1 ] && { [ "$HOST_OS" = "Darwin" ] || [ "$IS_WINDOWS" -eq 1 ]; }; then
+        echo "Error: Windows jre/ not found (required under --all)."
+        return 1
+    fi
+
+    echo "[Pack] Skipping Windows zip (optional: add Windows jre/ and re-run with --all)."
+    return 0
 }
 
 pack_macos_app() {
@@ -194,7 +324,7 @@ pack_macos_app() {
         return 0
     fi
 
-    if ! command -v jpackage >/dev/null 2>&1; then
+    if [ -z "$JPACKAGE_BIN" ]; then
         echo "Error: jpackage not found (needs JDK 17+ on macOS to build FormicEmpire.app)."
         return 1
     fi
@@ -242,7 +372,7 @@ pack_macos_app() {
         echo "[Pack] Embedding JDK runtime via jpackage (optional: add jre-mac/ for a custom macOS JRE)"
     fi
 
-    jpackage "${JPACKAGE_ARGS[@]}"
+    "$JPACKAGE_BIN" "${JPACKAGE_ARGS[@]}"
     rm -rf "$JPACKAGE_INPUT"
 
     PLIST="$MAC_APP/Contents/Info.plist"
@@ -278,37 +408,40 @@ find_docker() {
 }
 
 pack_linux_app_native() {
-    if ! command -v jpackage >/dev/null 2>&1; then
+    if [ -z "$JPACKAGE_BIN" ]; then
         echo "Error: jpackage not found (needs JDK 17+ on Linux to build the Linux app-image)."
         return 1
     fi
 
-    LINUX_JRE="$(resolve_linux_jre_dir)" || {
-        echo "Error: Linux JRE not found (jre-linux/ or jdk-*-jre/)."
-        return 1
-    }
-
-    echo "[Pack] Linux app-image -> $LINUX_ZIP (runtime from $LINUX_JRE/)..."
+    LINUX_JRE="$(resolve_linux_jre_dir 2>/dev/null || true)"
     JPACKAGE_INPUT="$OUTPUT_DIR/.jpackage-input"
     rm -rf "$JPACKAGE_INPUT" "$LINUX_APP_DIR"
     mkdir -p "$JPACKAGE_INPUT"
     cp "$BUILD_JAR" "$JPACKAGE_INPUT/$JAR_NAME"
 
-    jpackage \
-        --input "$JPACKAGE_INPUT" \
-        --name FormicEmpire \
-        --main-jar "$JAR_NAME" \
-        --main-class "$MAIN_CLASS" \
-        --type app-image \
-        --dest "$OUTPUT_DIR" \
-        --runtime-image "$LINUX_JRE" \
-        --icon "$ICON_PNG" \
-        --app-version "$APP_VERSION_NUMERIC" \
-        --vendor "GrimIDK" \
-        --copyright "Copyright (C) 2026 GrimIDK" \
-        --description "An open source strategy and simulation game about ants." \
-        --java-options "-Dawt.useSystemAAFontSettings=on" \
+    LINUX_JPACKAGE_ARGS=(
+        --input "$JPACKAGE_INPUT"
+        --name FormicEmpire
+        --main-jar "$JAR_NAME"
+        --main-class "$MAIN_CLASS"
+        --type app-image
+        --dest "$OUTPUT_DIR"
+        --icon "$ICON_PNG"
+        --app-version "$APP_VERSION_NUMERIC"
+        --vendor "GrimIDK"
+        --copyright "Copyright (C) 2026 GrimIDK"
+        --description "An open source strategy and simulation game about ants."
+        --java-options "-Dawt.useSystemAAFontSettings=on"
         --java-options "-Dswing.aatext=true"
+    )
+    if [ -n "$LINUX_JRE" ]; then
+        echo "[Pack] Linux app-image -> $LINUX_ZIP (runtime from $LINUX_JRE/)..."
+        LINUX_JPACKAGE_ARGS+=(--runtime-image "$LINUX_JRE")
+    else
+        echo "[Pack] Linux app-image -> $LINUX_ZIP (embedding host JDK runtime via jpackage)..."
+    fi
+
+    "$JPACKAGE_BIN" "${LINUX_JPACKAGE_ARGS[@]}"
 
     rm -rf "$JPACKAGE_INPUT"
     if [ ! -x "$LINUX_APP_DIR/bin/FormicEmpire" ]; then
@@ -316,32 +449,38 @@ pack_linux_app_native() {
         return 1
     fi
 
-    rm -f "$LINUX_ZIP"
-    (
-        cd "$OUTPUT_DIR"
-        zip -r -X "FormicEmpire.linux.zip" FormicEmpire \
-            -x "*.DS_Store" \
-            -x "*/.*"
-    )
+    make_zip "$LINUX_ZIP" "$OUTPUT_DIR" "FormicEmpire"
     rm -rf "$LINUX_APP_DIR"
     HAS_LINUX_ZIP=1
 }
 
 pack_linux_app_docker() {
     DOCKER_BIN="$(find_docker)" || {
-        echo "Error: Docker not found (needed on macOS to build $LINUX_ZIP)."
-        echo "Install and start Docker Desktop, then re-run ./scripts/package.sh."
-        return 1
+        if [ "$STRICT_ALL" -eq 1 ]; then
+            echo "Error: Docker not found (needed on macOS to build $LINUX_ZIP)."
+            echo "Install and start Docker Desktop, then re-run ./scripts/package.sh --all."
+            return 1
+        fi
+        echo "[Pack] Skipping Linux cross-pack (Docker not found; pass --all when Docker + jre-linux/ are ready)."
+        return 0
     }
     if ! "$DOCKER_BIN" info >/dev/null 2>&1; then
-        echo "Error: Docker is installed but not running (needed to build $LINUX_ZIP)."
-        echo "Start Docker Desktop, then re-run ./scripts/package.sh."
-        return 1
+        if [ "$STRICT_ALL" -eq 1 ]; then
+            echo "Error: Docker is installed but not running (needed to build $LINUX_ZIP)."
+            echo "Start Docker Desktop, then re-run ./scripts/package.sh --all."
+            return 1
+        fi
+        echo "[Pack] Skipping Linux cross-pack (Docker daemon not running)."
+        return 0
     fi
 
     LINUX_JRE="$(resolve_linux_jre_dir)" || {
-        echo "Error: Linux JRE not found (jre-linux/ or jdk-*-jre/)."
-        return 1
+        if [ "$STRICT_ALL" -eq 1 ]; then
+            echo "Error: Linux JRE not found (jre-linux/ or jdk-*-jre/)."
+            return 1
+        fi
+        echo "[Pack] Skipping Linux cross-pack (jre-linux/ not found)."
+        return 0
     }
 
     echo "[Pack] Linux app-image via Docker (linux/amd64) -> $LINUX_ZIP (runtime from $LINUX_JRE/)..."
@@ -353,6 +492,7 @@ pack_linux_app_docker() {
 
     "$DOCKER_BIN" run --rm --platform linux/amd64 \
         -v "$ROOT:/work" \
+        -v "$ROOT/$BUILD_JAR:/tmp/jpackage-input/$JAR_NAME:ro" \
         -w /work \
         eclipse-temurin:17-jdk \
         bash -euo pipefail -c "
@@ -363,11 +503,9 @@ pack_linux_app_docker() {
             APP_VERSION_NUMERIC='$APP_VERSION_NUMERIC'
             LINUX_JRE='$LINUX_JRE'
             LINUX_APP_DIR=\"\$OUTPUT_DIR/FormicEmpire\"
-            JPACKAGE_INPUT=\"\$OUTPUT_DIR/.jpackage-input\"
+            JPACKAGE_INPUT=\"/tmp/jpackage-input\"
 
-            rm -rf \"\$JPACKAGE_INPUT\" \"\$LINUX_APP_DIR\"
-            mkdir -p \"\$JPACKAGE_INPUT\"
-            cp \"target/\$JAR_NAME\" \"\$JPACKAGE_INPUT/\$JAR_NAME\"
+            rm -rf \"\$LINUX_APP_DIR\"
 
             jpackage \\
                 --input \"\$JPACKAGE_INPUT\" \\
@@ -385,7 +523,6 @@ pack_linux_app_docker() {
                 --java-options \"-Dawt.useSystemAAFontSettings=on\" \\
                 --java-options \"-Dswing.aatext=true\"
 
-            rm -rf \"\$JPACKAGE_INPUT\"
             test -x \"\$LINUX_APP_DIR/bin/FormicEmpire\"
         "
 
@@ -394,13 +531,7 @@ pack_linux_app_docker() {
         return 1
     fi
 
-    rm -f "$LINUX_ZIP"
-    (
-        cd "$OUTPUT_DIR"
-        zip -r -X "FormicEmpire.linux.zip" FormicEmpire \
-            -x "*.DS_Store" \
-            -x "*/.*"
-    )
+    make_zip "$LINUX_ZIP" "$OUTPUT_DIR" "FormicEmpire"
     rm -rf "$LINUX_APP_DIR"
 
     if [ ! -f "$LINUX_ZIP" ]; then
@@ -454,46 +585,45 @@ if [ "$HAS_JAR_ZIP" -ne 1 ]; then
 fi
 
 if [ "$HOST_OS" = "Darwin" ]; then
-    if [ "$HAS_WIN_ZIP" -ne 1 ]; then
-        echo ""
-        echo "Error: Windows zip is required when packaging on macOS."
-        exit 1
-    fi
     if [ "$HAS_APP" -ne 1 ]; then
         echo ""
         echo "Error: FormicEmpire.app was not created."
         exit 1
     fi
-    if [ "$HAS_LINUX_ZIP" -ne 1 ]; then
-        echo ""
-        echo "Error: Linux zip is required when packaging on macOS (Docker + jre-linux/)."
-        exit 1
+    if [ "$STRICT_ALL" -eq 1 ]; then
+        if [ "$HAS_WIN_ZIP" -ne 1 ]; then
+            echo ""
+            echo "Error: Windows zip is required when packaging with --all on macOS."
+            exit 1
+        fi
+        if [ "$HAS_LINUX_ZIP" -ne 1 ]; then
+            echo ""
+            echo "Error: Linux zip is required when packaging with --all on macOS (Docker + jre-linux/)."
+            exit 1
+        fi
     fi
 elif [ "$HOST_OS" = "Linux" ]; then
-    if [ "$HAS_LINUX_ZIP" -ne 1 ]; then
+    if [ "$HAS_LINUX_ZIP" -ne 1 ] && { [ "$STRICT_ALL" -eq 1 ] || [ -n "$JPACKAGE_BIN" ]; }; then
         echo ""
         echo "Error: Linux zip was not created."
         exit 1
     fi
-elif [ "$HAS_WIN_ZIP" -ne 1 ]; then
-    echo ""
-    echo "Error: Windows zip is required."
-    exit 1
+elif [ "$IS_WINDOWS" -eq 1 ]; then
+    if [ "$HAS_WIN_ZIP" -ne 1 ] && { [ "$STRICT_ALL" -eq 1 ] || [ -n "$JPACKAGE_BIN" ] || [ "$HAS_WIN_JRE" -eq 1 ]; }; then
+        echo ""
+        echo "Error: Windows zip was not created."
+        exit 1
+    fi
 fi
 
-if [ "$HAS_APP" -ne 1 ] && [ "$HOST_OS" != "Darwin" ]; then
+if [ "$STRICT_ALL" -eq 0 ] && { [ "$HAS_WIN_ZIP" -eq 0 ] || [ "$HAS_LINUX_ZIP" -eq 0 ] || [ "$HAS_APP" -eq 0 ]; }; then
     echo ""
-    echo "Note: Run ./scripts/package.sh on macOS to also produce $MAC_APP."
-fi
-
-if [ "$HAS_LINUX_ZIP" -ne 1 ] && [ "$HOST_OS" != "Linux" ] && [ "$HOST_OS" != "Darwin" ]; then
-    echo ""
-    echo "Note: Run ./scripts/package.sh on macOS (Docker) or Linux to also produce $LINUX_ZIP."
+    echo "Tip: Run ./scripts/package.sh --all to enforce full cross-platform release bundles (requires jre/, jre-linux/, Docker)."
 fi
 
 echo ""
 echo "Run:"
 echo "  JAR:     unzip $JAR_ZIP && ./FormicEmpire.sh"
-echo "  Windows: unzip $WIN_ZIP && FormicEmpire.exe"
+[ "$HAS_WIN_ZIP" -eq 1 ] && echo "  Windows: unzip $WIN_ZIP && FormicEmpire.exe"
 [ "$HAS_LINUX_ZIP" -eq 1 ] && echo "  Linux:   unzip $LINUX_ZIP && FormicEmpire/bin/FormicEmpire"
 [ "$HAS_APP" -eq 1 ] && echo "  macOS:   open \"$MAC_APP\""

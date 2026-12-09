@@ -5,6 +5,7 @@ import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.EdgeTriggeredKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiDialogUtils;
 
 import javax.swing.BorderFactory;
@@ -12,34 +13,28 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
+import javax.swing.WindowConstants;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
 import java.util.function.Supplier;
 
-public class WorldMakingDialog extends JDialog {
+public class WorldMakingDialog extends InWindowDialog {
 
     private final MainFrame mainFrame;
     private final Engine engine;
-    private boolean launchingChild = false;
 
     public WorldMakingDialog(MainFrame owner, Engine engine) {
         super(owner, LanguageStrings.get(LanguageStrings.UI_WORLD_MAKING), true);
         this.mainFrame = owner;
         this.engine = engine;
-        if (this.mainFrame != null) {
-            this.mainFrame.setMainMenuLoaded(false);
-        }
 
-        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         setMinimumSize(new Dimension(540, 420));
         setPreferredSize(new Dimension(600, 480));
 
@@ -106,14 +101,6 @@ public class WorldMakingDialog extends JDialog {
         setSize(600, 480);
         UiDialogUtils.prepareDialog(this, owner);
         setLocationRelativeTo(owner);
-        addWindowListener(new WindowAdapter() {
-            @Override
-            public void windowClosed(WindowEvent e) {
-                if (!launchingChild && mainFrame != null && !MainFrame.CARD_GAME.equals(mainFrame.getCurrentCard())) {
-                    mainFrame.setMainMenuLoaded(true);
-                }
-            }
-        });
         EdgeTriggeredKeyBindings.bind(
                 getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW),
                 getRootPane().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT),
@@ -123,13 +110,11 @@ public class WorldMakingDialog extends JDialog {
                 this::dispose);
     }
 
-    private void openChildDialog(Supplier<JDialog> dialogFactory) {
-        launchingChild = true;
-        dispose();
-        JDialog child = dialogFactory.get();
+    private void openChildDialog(Supplier<InWindowDialog> dialogFactory) {
+        InWindowDialog child = dialogFactory.get();
         child.setVisible(true);
-        if (mainFrame == null || !MainFrame.CARD_GAME.equals(mainFrame.getCurrentCard())) {
-            new WorldMakingDialog(mainFrame, engine).setVisible(true);
+        if (mainFrame != null && MainFrame.CARD_GAME.equals(mainFrame.getCurrentCard())) {
+            dispose();
         }
     }
 

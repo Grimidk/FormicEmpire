@@ -44,6 +44,7 @@ class MenuChaoticDiagnosticsTest {
 
         MenuChaoticPanel panel = new MenuChaoticPanel();
         panel.setSize(FIELD_W, FIELD_H);
+        panel.loadScenarioForDiagnostics(heaviest);
         panel.setActive(true);
 
         BufferedImage buffer = new BufferedImage(FIELD_W, FIELD_H, BufferedImage.TYPE_INT_RGB);

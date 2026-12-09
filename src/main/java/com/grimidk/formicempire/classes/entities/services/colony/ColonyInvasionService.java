@@ -17,10 +17,13 @@ import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.invasion.InvasionAlert;
 import com.grimidk.formicempire.classes.entities.invasion.InvasionDefense;
+import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.Savefile;
+import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.registries.DeathCause;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
@@ -94,6 +97,10 @@ public final class ColonyInvasionService {
         return total;
     }
 
+    public static int maxPartyCapacity(Colony colony) {
+        return ColonyHuntService.maxPartyCapacity(colony);
+    }
+
     public static InvasionDispatchPreview previewDefense(Colony colony, InvasionAlert alert,
             Map<AntClass, Integer> partyCounts, int worldDay, int worldHour) {
         List<Ant> party = buildPartyFromCounts(colony, partyCounts);
@@ -101,7 +108,7 @@ public final class ColonyInvasionService {
         if (species == null) {
             species = GameConstants.TYPE_ANT_LION;
         }
-        float winChance = ColonyHuntService.estimateWinChance(species, party);
+        float winChance = ColonyHuntService.estimateWinChance(species, party, colony);
         int hoursRemaining = alert != null ? alert.hoursRemaining(worldDay, worldHour) : 0;
         return new InvasionDispatchPreview(party.size(), winChance, hoursRemaining);
     }
@@ -130,7 +137,7 @@ public final class ColonyInvasionService {
             return false;
         }
         List<Ant> party = buildPartyFromCounts(colony, partyCounts);
-        if (party.isEmpty()) {
+        if (party.isEmpty() || party.size() > maxPartyCapacity(colony)) {
             return false;
         }
         Map<AntClass, Integer> available = getAvailableDefenderCountsByClass(colony);
@@ -193,6 +200,10 @@ public final class ColonyInvasionService {
             cancelDefense(colony, defense.getAlertId());
             return;
         }
+        HuntBattleState state = HuntCreatureCombatService.getInvasionState(colony, defense.getAlertId());
+        World world = colony.getDynasty() != null ? colony.getDynasty().getOwningWorld() : null;
+        Hex hex = world != null ? world.getHexOfColony(colony) : null;
+        HuntCreatureCombatService.syncAtmosphere(state, world, hex);
         HuntCreatureCombatService.TickOutcome outcome =
                 HuntCreatureCombatService.tickInvasion(colony, defense.getAlertId());
         if (outcome == HuntCreatureCombatService.TickOutcome.HUNTERS_WIN) {
@@ -212,6 +223,12 @@ public final class ColonyInvasionService {
                 + LanguageStrings.format(LanguageStrings.LOG_INVASION_DEFENDED_FMT, defense.getParty().size(), bugName));
         removeAlert(colony, alert.getId());
         cancelDefense(colony, alert.getId());
+        if (colony.isPlayer() && colony.getDynasty() != null) {
+            World world = colony.getDynasty().getOwningWorld();
+            if (world != null && world.tracksGlobalStats()) {
+                world.getEngine().getGlobalStatsService().recordInvasionDefended();
+            }
+        }
     }
 
     private static void resolveDefenseLoss(Colony colony, InvasionAlert alert, InvasionDefense defense) {
@@ -232,12 +249,19 @@ public final class ColonyInvasionService {
         colony.removeInvasionDefense(alertId);
     }
 
+    static boolean isInvasionPeriodReached(World world) {
+        return world != null && (world.getYear() * 12 + world.getMonth()) >= GameNumbers.INVASION_MIN_MONTHS;
+    }
+
     private static void trySpawnRandomAlert(Colony colony, int worldDay, int worldHour) {
         if (colony == null || !colony.isPlayer() || !colony.runsFullSimulation()) {
             return;
         }
         Dynasty dynasty = colony.getDynasty();
         if (dynasty == null || dynasty.isAtWar()) {
+            return;
+        }
+        if (!isInvasionPeriodReached(dynasty.getOwningWorld())) {
             return;
         }
         if (hasPendingAlert(colony)) {
@@ -265,6 +289,11 @@ public final class ColonyInvasionService {
                 targetColonyId,
                 deadline);
         colony.getInvasionAlerts().add(alert);
+        World owningWorld = dynasty.getOwningWorld();
+        if (colony.isPlayerLoggingTarget() && owningWorld != null && owningWorld.getEngine() != null) {
+            owningWorld.getEngine().getGlossaryDiscoveryService().discover(
+                    GlossaryDiscoveryService.Category.CRITTER_SPECIES, chosen.getId());
+        }
         String scopeLabel = scope == InvasionAlert.Scope.DYNASTY
                 ? LanguageStrings.get(LanguageStrings.INVASION_SCOPE_DYNASTY)
                 : LanguageStrings.get(LanguageStrings.INVASION_SCOPE_COLONY);

@@ -23,7 +23,9 @@ public class GeographicFeature implements Serializable {
         ARCHIPELAGO(LanguageStrings.GEOGRAPHIC_FEATURE_ARCHIPELAGO),
         ICE_CAP(LanguageStrings.GEOGRAPHIC_FEATURE_ICE_CAP),
         CONTINENT(LanguageStrings.GEOGRAPHIC_FEATURE_CONTINENT),
-        TRENCH(LanguageStrings.GEOGRAPHIC_FEATURE_TRENCH);
+        TRENCH(LanguageStrings.GEOGRAPHIC_FEATURE_TRENCH),
+        SEA(LanguageStrings.GEOGRAPHIC_FEATURE_SEA),
+        REGION(LanguageStrings.GEOGRAPHIC_FEATURE_REGION);
 
         private final String labelKey;
 
@@ -37,7 +39,7 @@ public class GeographicFeature implements Serializable {
     }
 
     private final int id;
-    private final FeatureType type;
+    private FeatureType type;
     private String name;
     private String nameKey;
     private final List<Hex> hexes = new ArrayList<>();
@@ -62,6 +64,12 @@ public class GeographicFeature implements Serializable {
 
     public FeatureType getType() {
         return type;
+    }
+
+    public void setType(FeatureType type) {
+        if (type != null) {
+            this.type = type;
+        }
     }
 
     public String getName() {
@@ -91,6 +99,18 @@ public class GeographicFeature implements Serializable {
         if (hex != null && hexSet.add(hex)) {
             hexes.add(hex);
         }
+    }
+
+    public boolean removeHex(Hex hex) {
+        if (hex != null && hexSet.remove(hex)) {
+            return hexes.remove(hex);
+        }
+        return false;
+    }
+
+    public void clearHexes() {
+        hexes.clear();
+        hexSet.clear();
     }
 
     public boolean containsHex(Hex hex) {

@@ -18,6 +18,7 @@ import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.services.colony.HuntCreatureCombatService;
 import com.grimidk.formicempire.classes.entities.invasion.InvasionAlert;
+import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 
@@ -127,5 +128,72 @@ class ColonyInvasionServiceTest {
 
         assertTrue(largePreview.winChance >= smallPreview.winChance);
         assertFalse(largePreview.winChance <= 0f);
+    }
+
+    @Test
+    void invasionEnforcesSamePartyCapacityLimitAsHunts() {
+        assertEquals(ColonyHuntService.maxPartyCapacity(colony), ColonyInvasionService.maxPartyCapacity(colony));
+        int cap = ColonyInvasionService.maxPartyCapacity(colony);
+        assertEquals(100, cap);
+
+        InvasionAlert alert = new InvasionAlert(
+                1,
+                GameConstants.TYPE_ANT_LION.getId(),
+                InvasionAlert.Scope.COLONY,
+                colony.getId(),
+                InvasionAlert.toAbsoluteHour(0, 0) + GameNumbers.INVASION_RESPONSE_HOURS);
+        colony.getInvasionAlerts().add(alert);
+
+        for (int i = 0; i < cap + 5; i++) {
+            colony.getWorkers().add(new Ant(colony, GameConstants.CLASS_WORKER));
+        }
+        colony.runRoleAssignment(null);
+
+        Map<AntClass, Integer> overLimit = new HashMap<>();
+        overLimit.put(GameConstants.CLASS_WORKER, cap + 1);
+        assertFalse(ColonyInvasionService.dispatchDefense(colony, 1, overLimit, 0, 0));
+
+        Map<AntClass, Integer> atLimit = new HashMap<>();
+        atLimit.put(GameConstants.CLASS_WORKER, cap);
+        assertTrue(ColonyInvasionService.dispatchDefense(colony, 1, atLimit, 0, 0));
+    }
+
+    @Test
+    void invasionPeriodRequiresSixMonths() {
+        assertFalse(ColonyInvasionService.isInvasionPeriodReached(null));
+
+        World world = new World();
+        world.setYear(0);
+        for (int month = 1; month <= 5; month++) {
+            world.setMonth(month);
+            assertFalse(ColonyInvasionService.isInvasionPeriodReached(world));
+        }
+
+        world.setMonth(6);
+        assertTrue(ColonyInvasionService.isInvasionPeriodReached(world));
+
+        world.setYear(1);
+        world.setMonth(1);
+        assertTrue(ColonyInvasionService.isInvasionPeriodReached(world));
+    }
+
+    @Test
+    void randomInvasionsAreBlockedBeforeSixMonthsAndAllowedAtMonthSix() {
+        World world = new World();
+        colony.getDynasty().setOwningWorld(world);
+        colony.setActive(true);
+
+        world.setYear(0);
+        world.setMonth(5);
+        for (int i = 0; i < 5000; i++) {
+            ColonyInvasionService.tickInvasions(colony, 1, 0);
+        }
+        assertTrue(colony.getInvasionAlerts().isEmpty());
+
+        world.setMonth(6);
+        for (int i = 0; i < 10000 && colony.getInvasionAlerts().isEmpty(); i++) {
+            ColonyInvasionService.tickInvasions(colony, 1, 0);
+        }
+        assertFalse(colony.getInvasionAlerts().isEmpty());
     }
 }

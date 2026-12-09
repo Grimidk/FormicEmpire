@@ -19,23 +19,22 @@ This are instructions to modify or test the game, if you are instered in just pl
 Use 'production' branch for a stable version and 'development' branch for unstable beta features.
 
 Requirements:
-    Java 17 (for development on macOS/Linux)
-    64-bit system for the Windows release bundle
+    Java 17+ JDK (no extra tools or runtime downloads needed for local dev or host packaging)
     Electricity (optional)
 
-Running the game with Java installed (bash):
+Running the game from source:
 
-    ./scripts/run.sh
+    ./scripts/run.sh        (macOS / Linux / Git Bash; optional: --clean, --test)
+    scripts\run.bat         (Windows Command Prompt; optional: --clean, --test)
 
-Uses your system JDK and saves in `./saves/` (dev / project checkout).
+Uses your system JDK 17+ and saves in `./saves/` (dev / project checkout).
 
 Generating a release bundle (bash):
 
-    ./scripts/package.sh
+    ./scripts/package.sh          (portable JAR zip + native bundle for this machine using only JDK 17+)
+    ./scripts/package.sh --all    (strict cross-platform release set — requires jre/, jre-linux/, Docker)
 
-`scripts/package.sh` verifies bundled JREs, builds the shaded JAR, then packs platform bundles into **`outputs/`**.
-
-On **macOS** (with Docker Desktop running), one run produces **all four** release artifacts. On **Linux**, it produces the JAR + Linux zip (macOS `.app` still needs a Mac).
+`scripts/package.sh` builds the shaded JAR and packages available platform bundles into **`outputs/`** without requiring extra downloads on a fresh checkout. When optional bundled runtimes (`jre/`, `jre-linux/`) and Docker Desktop are present, **`--all`** produces and verifies **all four** release artifacts on macOS (or JAR + Linux zip on Linux; macOS `.app` still needs a Mac).
 
 | Path | Contents |
 |------|----------|

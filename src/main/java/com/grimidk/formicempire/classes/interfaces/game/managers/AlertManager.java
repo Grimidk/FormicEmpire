@@ -1,23 +1,30 @@
 package com.grimidk.formicempire.classes.interfaces.game.managers;
 
+import com.grimidk.formicempire.classes.constants.critter.Species;
 import com.grimidk.formicempire.classes.constants.unlocks.Building;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
+import com.grimidk.formicempire.classes.entities.invasion.InvasionAlert;
 import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyRebellionService;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
 import com.grimidk.formicempire.classes.interfaces.game.gamepanels.AlertPanel;
 import com.grimidk.formicempire.classes.interfaces.game.gamepanels.AlertPanel.Alert;
+import com.grimidk.formicempire.classes.interfaces.game.gamepanels.AlertPanel.Alert.Severity;
 import com.grimidk.formicempire.classes.interfaces.game.rendering.OverworldAtmosphereRenderer;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.swing.Icon;
@@ -30,6 +37,8 @@ public class AlertManager {
     private Dynasty dynasty;
     private final AlertPanel panel;
     private final List<Alert> activeAlerts = new ArrayList<>();
+    private final Set<String> dismissedPersistentKeys = new HashSet<>();
+    private boolean gamePaused;
 
     private final int durationDefault = 10000;
 
@@ -44,6 +53,74 @@ public class AlertManager {
 
     public void setDynasty(Dynasty dynasty) {
         this.dynasty = dynasty;
+    }
+
+    public void setGamePaused(boolean paused) {
+        this.gamePaused = paused;
+        for (Alert alert : activeAlerts) {
+            alert.setGamePaused(paused);
+        }
+    }
+
+    public void postUnlockAlert(String key, String message, String tooltip, Icon icon, boolean persistent) {
+        if (key == null || message == null || message.isBlank()) {
+            return;
+        }
+        dismissedPersistentKeys.remove(key);
+        Icon scaledIcon = (icon instanceof ImageIcon img) ? iconOf(img) : (icon != null ? icon : iconForKey("INFO"));
+        for (Alert existing : activeAlerts) {
+            if (key.equals(existing.key)) {
+                existing.message = message;
+                existing.tooltip = tooltip != null ? tooltip : message;
+                existing.icon = scaledIcon;
+                existing.severity = Severity.ACTIONABLE;
+                existing.persistent = persistent;
+                existing.clickable = true;
+                if (!persistent) {
+                    existing.bumpExpiry(15000L);
+                }
+                refreshPanel();
+                return;
+            }
+        }
+        Alert alert = new Alert(key, message, scaledIcon, tooltip != null ? tooltip : message, 15000L);
+        alert.severity = Severity.ACTIONABLE;
+        alert.persistent = persistent;
+        alert.clickable = true;
+        alert.setGamePaused(gamePaused);
+        activeAlerts.add(alert);
+        refreshPanel();
+    }
+
+    public void dismissAlert(String key) {
+        if (key == null) {
+            return;
+        }
+        boolean removedPersistent = false;
+        Iterator<Alert> it = activeAlerts.iterator();
+        while (it.hasNext()) {
+            Alert alert = it.next();
+            if (key.equals(alert.key)) {
+                if (alert.persistent) {
+                    removedPersistent = true;
+                }
+                it.remove();
+            }
+        }
+        if (removedPersistent) {
+            dismissedPersistentKeys.add(key);
+        }
+        refreshPanel();
+    }
+
+    private void refreshPanel() {
+        sortActiveAlerts();
+        SwingUtilities.invokeLater(() -> panel.updateAlerts(new ArrayList<>(activeAlerts)));
+    }
+
+    private void sortActiveAlerts() {
+        activeAlerts.sort(Comparator.comparingInt(
+                a -> a.severity != null ? a.severity.ordinal() : Severity.INFO.ordinal()));
     }
 
     private boolean isPlayerDynastyReady() {
@@ -175,7 +252,8 @@ public class AlertManager {
         }
         Iterator<Alert> it = activeAlerts.iterator();
         while (it.hasNext()) {
-            if (it.next().isExpired()) {
+            Alert alert = it.next();
+            if (!alert.persistent && alert.isExpired()) {
                 it.remove();
             }
         }
@@ -183,16 +261,17 @@ public class AlertManager {
         for (Colony colony : playerColonies()) {
             List<String> events = colony.consumeEvents();
             for (String msg : events) {
-                ingestLogEvent(msg);
+                ingestLogEvent(msg, colony);
             }
         }
 
+        checkPendingInvasions();
         checkResourceWarning();
         checkAvailableResearch();
         checkAvailableBuildings();
         checkBodyPile();
 
-        SwingUtilities.invokeLater(() -> panel.updateAlerts(new ArrayList<>(activeAlerts)));
+        refreshPanel();
     }
 
     public void checkRebellionRisk(World world, TradeManager tradeManager) {
@@ -205,68 +284,113 @@ public class AlertManager {
             }
             if (DynastyRebellionService.isRebellionRisk(candidate, tradeManager, world)) {
                 String name = candidate.getName();
-                addAlert("REBEL", name,
+                syncPersistentAlert(
+                        "REBEL",
+                        true,
+                        name,
                         LanguageStrings.format(LanguageStrings.ALERT_REBELLION_RISK_FMT, name),
-                        durationDefault);
+                        iconForKey("REBEL"),
+                        candidate.getId());
                 return;
             }
         }
+        syncPersistentAlert("REBEL", false, null, null, null, -1);
     }
 
     public void ingestLogEvent(String msg) {
+        ingestLogEvent(msg, null);
+    }
+
+    public void ingestLogEvent(String msg, Colony sourceColony) {
         if (msg == null || msg.isEmpty()) {
             return;
         }
+        int targetColonyId = sourceColony != null ? sourceColony.getId() : -1;
         if (msg.startsWith(ColonyLogPrefixes.DEATH)) {
             String body = stripPrefix(msg, ColonyLogPrefixes.DEATH);
             String count = firstNumberFormatted(body);
-            addAlert("DEATH", count != null ? count : body, body, durationDefault);
+            addTransientAlert("DEATH", count != null ? count : body, withColonyContext(body, sourceColony),
+                    iconForKey("DEATH"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.WARNING)) {
-            addAlert("WARN", stripPrefix(msg, ColonyLogPrefixes.WARNING), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.WARNING);
+            addTransientAlert("WARN", body, withColonyContext(body, sourceColony),
+                    iconForKey("WARN"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.SUCCESS)) {
             String body = stripPrefix(msg, ColonyLogPrefixes.SUCCESS);
-            addAlert("SUCC", body, durationDefault);
+            addTransientAlert("SUCC", body, withColonyContext(body, sourceColony),
+                    iconForKey("SUCC"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.COMPOST)) {
             String body = stripPrefix(msg, ColonyLogPrefixes.COMPOST);
             String count = firstNumberFormatted(body);
-            addAlert("COMP", count != null ? count : body, body, durationDefault);
+            addTransientAlert("COMP", count != null ? count : body, withColonyContext(body, sourceColony),
+                    iconForKey("COMP"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.NUPTIAL)) {
             String body = stripPrefix(msg, ColonyLogPrefixes.NUPTIAL);
             String count = firstNumberFormatted(body);
             String shortMsg = count != null
                     ? count
                     : LanguageStrings.get(LanguageStrings.ALERT_NUPTIAL_FLIGHT);
-            addAlert("NUPTIAL", shortMsg, body, durationDefault);
+            addTransientAlert("NUPTIAL", shortMsg, withColonyContext(body, sourceColony),
+                    iconForKey("NUPTIAL"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.TRADE)) {
-            addAlert("TRADE", stripPrefix(msg, ColonyLogPrefixes.TRADE), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.TRADE);
+            addTransientAlert("TRADE", body, withColonyContext(body, sourceColony),
+                    iconForKey("TRADE"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.DYNASTY)) {
-            addAlert("DYN", stripPrefix(msg, ColonyLogPrefixes.DYNASTY), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.DYNASTY);
+            addTransientAlert("DYN", body, withColonyContext(body, sourceColony),
+                    iconForKey("DYN"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.WAR)) {
-            addAlert("WAR", stripPrefix(msg, ColonyLogPrefixes.WAR), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.WAR);
+            addTransientAlert("WAR", body, withColonyContext(body, sourceColony),
+                    iconForKey("WAR"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.FAILURE)) {
-            addAlert("FAIL", stripPrefix(msg, ColonyLogPrefixes.FAILURE), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.FAILURE);
+            addTransientAlert("FAIL", body, withColonyContext(body, sourceColony),
+                    iconForKey("FAIL"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.AUTOMATION)) {
-            addAlert("AUTO", stripPrefix(msg, ColonyLogPrefixes.AUTOMATION), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.AUTOMATION);
+            addTransientAlert("AUTO", body, withColonyContext(body, sourceColony),
+                    iconForKey("AUTO"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.PROMOTION)) {
-            addAlert("PROMO", stripPrefix(msg, ColonyLogPrefixes.PROMOTION), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.PROMOTION);
+            addTransientAlert("PROMO", body, withColonyContext(body, sourceColony),
+                    iconForKey("PROMO"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.INVASION_SUCCESS)) {
-            addAlert("INVASION_OK", stripPrefix(msg, ColonyLogPrefixes.INVASION_SUCCESS), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.INVASION_SUCCESS);
+            addTransientAlert("INVASION_OK", body, withColonyContext(body, sourceColony),
+                    iconForKey("INVASION_OK"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.INVASION_FAILURE)) {
-            addAlert("INVASION_FAIL", stripPrefix(msg, ColonyLogPrefixes.INVASION_FAILURE), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.INVASION_FAILURE);
+            addTransientAlert("INVASION_FAIL", body, withColonyContext(body, sourceColony),
+                    iconForKey("INVASION_FAIL"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.INVASION)) {
-            addAlert("INVASION", stripPrefix(msg, ColonyLogPrefixes.INVASION), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.INVASION);
+            addTransientAlert("INVASION", body, withColonyContext(body, sourceColony),
+                    iconForKey("INVASION"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.HUNT_SUCCESS)) {
-            addAlert("HUNT_OK", stripPrefix(msg, ColonyLogPrefixes.HUNT_SUCCESS), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.HUNT_SUCCESS);
+            addTransientAlert("HUNT_OK", body, withColonyContext(body, sourceColony),
+                    iconForKey("HUNT_OK"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.HUNT_FAILURE)) {
-            addAlert("HUNT_FAIL", stripPrefix(msg, ColonyLogPrefixes.HUNT_FAILURE), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.HUNT_FAILURE);
+            addTransientAlert("HUNT_FAIL", body, withColonyContext(body, sourceColony),
+                    iconForKey("HUNT_FAIL"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.HUNT)) {
-            addAlert("HUNT", stripPrefix(msg, ColonyLogPrefixes.HUNT), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.HUNT);
+            addTransientAlert("HUNT", body, withColonyContext(body, sourceColony),
+                    iconForKey("HUNT"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.DISASTER)) {
-            addAlert("DISASTER", stripPrefix(msg, ColonyLogPrefixes.DISASTER), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.DISASTER);
+            addTransientAlert("DISASTER", body, withColonyContext(body, sourceColony),
+                    iconForKey("DISASTER"), durationDefault, targetColonyId);
         } else if (msg.startsWith(ColonyLogPrefixes.INFO)) {
-            addAlert("INFO", stripPrefix(msg, ColonyLogPrefixes.INFO), durationDefault);
+            String body = stripPrefix(msg, ColonyLogPrefixes.INFO);
+            addTransientAlert("INFO", body, withColonyContext(body, sourceColony),
+                    iconForKey("INFO"), durationDefault, targetColonyId);
         } else {
-            addAlert("INFO", msg, durationDefault);
+            addTransientAlert("INFO", msg, withColonyContext(msg, sourceColony),
+                    iconForKey("INFO"), durationDefault, targetColonyId);
         }
     }
 
@@ -334,25 +458,57 @@ public class AlertManager {
                 .replace(">", "&gt;");
     }
 
+    private static Severity severityForKey(String alertKey) {
+        if (alertKey == null) {
+            return Severity.INFO;
+        }
+        return switch (alertKey) {
+            case "INVASION", "STARVE", "REBEL", "DISASTER" -> Severity.CRITICAL;
+            case "WAR", "INVASION_FAIL", "HUNT_FAIL", "FAIL", "WARN", "DEAD", "DEATH" -> Severity.WARNING;
+            case "RESEARCH", "BUILD", "HUNT", "TRADE", "NUPTIAL" -> Severity.ACTIONABLE;
+            default -> Severity.INFO;
+        };
+    }
+
     private static String composeTooltip(String alertKey, String detail) {
         String category = LanguageStrings.get(detailKeyFor(alertKey));
         String cleanedDetail = detail == null ? "" : detail.trim();
+        String dismissHint = escapeHtml(LanguageStrings.get(LanguageStrings.ALERT_RIGHT_CLICK_DISMISS));
         if (cleanedDetail.isEmpty() || cleanedDetail.equals(category)) {
-            return "<html>" + escapeHtml(category) + "</html>";
+            return "<html>" + escapeHtml(category) + "<br><i>" + dismissHint + "</i></html>";
         }
-        return "<html>" + escapeHtml(category) + "<br>" + escapeHtml(cleanedDetail) + "</html>";
+        return "<html>" + escapeHtml(category) + "<br>" + escapeHtml(cleanedDetail)
+                + "<br><i>" + dismissHint + "</i></html>";
     }
 
-    private void addAlert(String key, String msg, long duration) {
-        addAlert(key, msg, msg, iconForKey(key), duration);
+    private void addTransientAlert(String key, String msg, String detail, Icon icon, long duration,
+            int targetColonyId) {
+        upsertAlert(key, msg, detail, icon, duration, false, targetColonyId);
     }
 
-    private void addAlert(String key, String msg, String detail, long duration) {
-        addAlert(key, msg, detail, iconForKey(key), duration);
+    private void syncPersistentAlert(String key, boolean active, String msg, String detail, Icon icon,
+            int targetColonyId) {
+        if (!active) {
+            dismissedPersistentKeys.remove(key);
+            Iterator<Alert> it = activeAlerts.iterator();
+            while (it.hasNext()) {
+                Alert existing = it.next();
+                if (existing.key.equals(key) && existing.persistent) {
+                    it.remove();
+                }
+            }
+            return;
+        }
+        if (dismissedPersistentKeys.contains(key)) {
+            return;
+        }
+        upsertAlert(key, msg, detail, icon, durationDefault, true, targetColonyId);
     }
 
-    private void addAlert(String key, String msg, String detail, Icon icon, long duration) {
+    private void upsertAlert(String key, String msg, String detail, Icon icon, long duration,
+            boolean persistent, int targetColonyId) {
         String tooltip = composeTooltip(key, detail);
+        Severity severity = severityForKey(key);
         for (int i = 0; i < activeAlerts.size(); i++) {
             Alert existing = activeAlerts.get(i);
             if (!existing.key.equals(key)) {
@@ -361,14 +517,23 @@ public class AlertManager {
             existing.message = msg;
             existing.tooltip = tooltip;
             existing.icon = icon;
+            existing.severity = severity;
+            existing.persistent = persistent;
+            existing.targetColonyId = targetColonyId;
+            existing.clickable = true;
             existing.bumpExpiry(duration);
-            if (i != 0) {
-                activeAlerts.remove(i);
-                activeAlerts.add(0, existing);
-            }
+            existing.setGamePaused(gamePaused);
+            sortActiveAlerts();
             return;
         }
-        activeAlerts.add(0, new Alert(key, msg, icon, tooltip, duration));
+        Alert created = new Alert(key, msg, icon, tooltip, duration);
+        created.severity = severity;
+        created.persistent = persistent;
+        created.targetColonyId = targetColonyId;
+        created.clickable = true;
+        created.setGamePaused(gamePaused);
+        activeAlerts.add(0, created);
+        sortActiveAlerts();
     }
 
     public boolean hasActiveAlert(String key) {
@@ -389,30 +554,67 @@ public class AlertManager {
         return null;
     }
 
+    List<Alert> getActiveAlertsSnapshot() {
+        return new ArrayList<>(activeAlerts);
+    }
+
     private static boolean isStarving(Colony colony) {
         int production = colony.getTotalProduction();
         int consumption = colony.getTotalConsumption();
         return consumption > production && colony.getMushrooms() < consumption * 24L;
     }
 
+    private void checkPendingInvasions() {
+        for (Colony colony : coloniesCapitalFirst()) {
+            for (InvasionAlert alert : colony.getInvasionAlerts()) {
+                if (alert == null || alert.isDefenseDispatched()) {
+                    continue;
+                }
+                Species species = alert.getSpecies();
+                String critterName = species != null
+                        ? species.getName()
+                        : LanguageStrings.get(LanguageStrings.BUG_ANT_LION);
+                Icon icon = (species != null && species.getIcon() != null)
+                        ? iconOf(species.getIcon())
+                        : iconForKey("INVASION");
+                String scopeLabel = alert.getScope() == InvasionAlert.Scope.DYNASTY
+                        ? LanguageStrings.get(LanguageStrings.INVASION_SCOPE_DYNASTY)
+                        : LanguageStrings.get(LanguageStrings.INVASION_SCOPE_COLONY);
+                String detail = withColonyContext(
+                        LanguageStrings.format(LanguageStrings.LOG_INVASION_ALERT_FMT,
+                                critterName,
+                                scopeLabel,
+                                GameNumbers.INVASION_RESPONSE_HOURS),
+                        colony);
+                syncPersistentAlert("INVASION", true, critterName, detail, icon, colony.getId());
+                return;
+            }
+        }
+        syncPersistentAlert("INVASION", false, null, null, null, -1);
+    }
+
     private void checkResourceWarning() {
         for (Colony colony : coloniesCapitalFirst()) {
             if (isStarving(colony)) {
                 String msg = LanguageStrings.get(LanguageStrings.ALERT_STARVATION_RISK);
-                addAlert("STARVE", msg, withColonyContext(msg, colony), durationDefault);
+                syncPersistentAlert("STARVE", true, msg, withColonyContext(msg, colony),
+                        iconForKey("STARVE"), colony.getId());
                 return;
             }
         }
+        syncPersistentAlert("STARVE", false, null, null, null, -1);
     }
 
     private void checkAvailableResearch() {
         for (Colony colony : coloniesCapitalFirst()) {
             if (colony.hasAffordableResearch()) {
                 String msg = LanguageStrings.get(LanguageStrings.ALERT_NEW_RESEARCH);
-                addAlert("RESEARCH", msg, withColonyContext(msg, colony), durationDefault);
+                syncPersistentAlert("RESEARCH", true, msg, withColonyContext(msg, colony),
+                        iconForKey("RESEARCH"), colony.getId());
                 return;
             }
         }
+        syncPersistentAlert("RESEARCH", false, null, null, null, -1);
     }
 
     private void checkAvailableBuildings() {
@@ -423,14 +625,15 @@ public class AlertManager {
                 Icon icon = building.getIcon() != null
                         ? iconOf(building.getIcon())
                         : iconForKey("BUILD");
-                addAlert("BUILD", name,
+                syncPersistentAlert("BUILD", true, name,
                         withColonyContext(
                                 LanguageStrings.format(LanguageStrings.ALERT_CAN_BUILD_FMT, name),
                                 colony),
-                        icon, durationDefault);
+                        icon, colony.getId());
                 return;
             }
         }
+        syncPersistentAlert("BUILD", false, null, null, null, -1);
     }
 
     private void checkBodyPile() {
@@ -438,13 +641,14 @@ public class AlertManager {
             int deadCount = colony.getDeadAnts().size();
             if (deadCount >= 500) {
                 String count = AssetStyles.formatNumber(deadCount);
-                addAlert("DEAD", count,
+                syncPersistentAlert("DEAD", true, count,
                         withColonyContext(
                                 LanguageStrings.format(LanguageStrings.ALERT_BODY_PILE_FMT, count),
                                 colony),
-                        durationDefault);
+                        iconForKey("DEAD"), colony.getId());
                 return;
             }
         }
+        syncPersistentAlert("DEAD", false, null, null, null, -1);
     }
 }

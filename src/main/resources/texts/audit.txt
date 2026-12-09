@@ -1,6 +1,6 @@
 FORMIC EMPIRE — MANUAL MECHANICS AUDIT
 ========================================
-Completion: 92% (82/89 checked)
+Completion: 71% (68/96 checked)
 Use this checklist to exercise every player-facing interaction.
 Enable "Show mechanics audit" in Settings > Sandbox to open this file from the main menu or in-game ESC menu.
 
@@ -10,7 +10,7 @@ Legend: [ ] = not tested yet   [X] = tested (reset to [ ] if the mechanic change
 1. LAUNCHER / MAIN MENU
 ================================================================================
 [X] Intro splash (warnings + license summary) auto-advances to main menu
-[X] Play, Roadmap, Credits, version text, License dialog
+[ ] Continue / Load Game (when saves exist) or Play (when empty), Roadmap, Credits, version text, License dialog
 [X] Side rail — Discord, Instagram, Help, Feedback, Settings (each opens correct target)
 [X] Mechanics Audit — this file (when enabled in Settings > Sandbox)
 [X] Quit — respects confirm-on-quit when a game session is active
@@ -19,7 +19,7 @@ Legend: [ ] = not tested yet   [X] = tested (reset to [ ] if the mechanic change
 2. SETTINGS (menu or in-game ESC > Settings)
 ================================================================================
 General:
-[X] Language, autosave frequency, arachnophobia mode, pause on focus loss, confirm on quit, ESC behavior, tooltips, overworld auto-recenter, fuzz parasite ant numbers
+[ ] Language, autosave frequency, arachnophobia mode, pause on focus loss, confirm on quit, ESC behavior, tooltips, overworld auto-recenter, fuzz parasite ant numbers, reset glossary discoveries
 [X] Disable popups (not recommended — unlocks still apply silently)
 [X] Reset tab to defaults
 
@@ -40,8 +40,11 @@ Roles (default hatch roles):
 Sandbox:
 [X] Turbo speed, show mechanics audit
 [X] Show FPS counter (top-right overlay)
+[ ] Allow non-Omni assimilation toggle (allows non-Omni species to assimilate defeated genomes without Genome Bridge)
+[ ] Skip tutorials on new games & brief alerts for seen unlocks toggle (Sandbox, never taints saves/achievements)
 [X] ★ Free abilities, infinite research, instant buildings, assimilate all, easy conquering, instant integration (each taints achievements when used)
-[X] ★ Random disaster cheat button sandbox option & spectator mode trigger
+[ ] ★ Random disaster, random war, and random weather cheat button sandbox options & world map triggers
+[ ] Reveal all Help glossaries option (Settings > Sandbox/Cheats and Main Menu UP/UP/DOWN/DOWN/LEFT/RIGHT/LEFT/RIGHT/SPACE/ENTER + jingle) without tainting saves/achievements
 [X] Save & Apply with new ★ options — Yes taints save; No clears ★ then applies
 [X] Reset tab to defaults
 [X] Save & Apply persists to settings.json and applies live
@@ -49,8 +52,8 @@ Sandbox:
 ================================================================================
 3. SAVE / LOAD FLOW
 ================================================================================
-[X] Three save slots (Create / Load / Delete); OS save path; dynasty preview on create; ★ taint marker; sandbox ★ warning
-[X] Tutorial auto-opens on first create; load re-reads disk; autosave during play
+[ ] Ten scrollable save slots with invisible scrollbar (Create / Load / Delete); OS save path; dynasty preview on create; Random default biome & Randomize All dice button; ★ taint marker; cheats ★ warning
+[ ] Tutorial auto-opens on first create (unless Skip Tutorials enabled); load re-reads disk and syncs glossary; autosave during play
 [X] Back to menu saves and refreshes slots; colony death — Reload or Main Menu
 
 ================================================================================
@@ -60,6 +63,7 @@ Sandbox:
 [X] Side panels — time, world, colony, resources, population, alerts, minimap (biome colors, dynasty frontiers, click opens map), music player
 [X] Resources panel — overworld mushroom/resin source availability (Scouting 2+/3+)
 [X] Menu music after intro; session music on load; volumes from Settings > Audio
+[ ] 7-step HUD Spotlight Tour (including Menu button highlight) and per-dialog-group incremental spotlight tutorials with Tutorial replay button and consistent card styling
 
 ================================================================================
 5. HOTKEYS & ESC MENU (see Help > Tutorials > Hotkeys)
@@ -67,7 +71,7 @@ Sandbox:
 [X] Space pause/resume; +/=/- speed; Z overworld/underworld; ESC game menu or close top dialog
 [X] Q–T role dialogs; P hatch rates; Y/U/I/O/C upgrade dialogs (when unlocked); A/S/D/F dynasty tabs; M world map; X statistics (repeat key closes)
 [X] Forager/hunter/miner carry icons in jaws only on return trip with cargo
-[X] ESC menu — back, view toggles, map/stats, Colony submenu (roles, hatch, Y/U/I/C when unlocked), Dynasty submenu (overview/trade/diplomacy/wars), Settings, Help, Tutorial, Audit, back to menu
+[ ] ESC menu — back, view toggles, map/stats, Colony submenu (roles, hatch, Y/U/I/C when unlocked), Dynasty submenu (overview/trade/diplomacy/wars), Settings, Help (G), Tutorial, Audit, back to menu
 
 ================================================================================
 6. VIEW & CAMERA
@@ -89,7 +93,7 @@ Sandbox:
 ================================================================================
 9. RESEARCH (Y)
 ================================================================================
-[X] Research tree UI — radial layout, detail card, buy gates, pan/zoom, hidden locked nodes, Help reveals full tree
+[ ] Research tree UI — radial layout, detail card, buy gates, pan/zoom, hidden locked nodes; Help keeps nodes with ICON_UNKNOWN / ??? when undiscovered
 [X] Ant types, worker/soldier/major/princess/queen roles, advanced logistics roles, colony abilities (through Auto-Diplomacy)
 [X] Pending unlocks — Miner, Bomber, Troop-Carrier/Siege detail, Spy, Air Bomber, Auto-Logistics; Scouting 2/3 overworld sources
 [X] Stat upgrade tiers (Skeleton through Worker Speed 2, Symbiotic Mite, Dermestid, Graving, Policing, Hex Sustain)
@@ -98,7 +102,7 @@ Sandbox:
 ================================================================================
 10. CONSTRUCTION (U)
 ================================================================================
-[X] Building tree UI — chains, tier dividers, detail card, progress bar, build/cancel, hidden locked nodes, Help reveals full tree
+[ ] Building tree UI — chains, tier dividers, detail card, progress bar, build/abort, hidden locked nodes; Help keeps nodes with ICON_UNKNOWN / ??? when undiscovered
 [X] Storage chains L0–L5 — Royal, Egg, Mushroom, Plant, Water, Meat, Syrup, Rock (Miner), Resin (Resin ability)
 [X] Passive rooms — Lab, Aphid, Nurse, Farm, Grave, Composter
 [X] Passive Water + Passive Web (Web Building synergy)
@@ -109,7 +113,7 @@ Sandbox:
 ================================================================================
 [X] Tab visibility rules; RP cost +25% per completion; no RP while assimilating; hatch subtype unlocks after body-part genomes
 [X] Completed — Leafcutter, Pharaoh, Marauder, Trapjaw, Honeypot, Doorhead, Selfdestruct, Farsight, Acidspit; Omni starts with Genome Bridge
-[ ] Pending — Woodburrow, Silkweave, Firevenom, Jumping, Rafting, Stinging, Swarming, Fastbite, Heatresist, Deadlyvenom, Stealth, Hivebuild, Locsense, Web Building synergy
+[ ] Pending — Woodburrow, Silkweave, Firevenom, Jumping, Rafting, Stinging, Swarming, Fastbite, Heatresist, Deadlyvenom, Stealth, Hivebuild, Locsense, Web Building synergy, Medic, Symbiosis, Coldresist, Granary, Supercolony
 
 ================================================================================
 12. SYNERGIES (O)
@@ -126,7 +130,7 @@ Sandbox:
 14. CRITTER MANAGEMENT (H)
 ================================================================================
 [X] Hunts — scout discovery, party from unassigned soldiers/majors/princesses, travel preview, hourly battle, rewards/loss, escape timer, blocked at war
-[ ] Invasions — alerts, 72h deadline, unassigned defense party, immediate hourly battle, raid on timeout/defeat
+[ ] Invasions — blocked before month 6, alerts, 72h deadline, unassigned defense party, immediate hourly battle, raid on timeout/defeat
 [X] Pets / Parasites tabs — counts, capacity, natives, outbreak info; role management unassigned % warning below 10%
 
 ================================================================================
@@ -146,9 +150,9 @@ Sandbox:
 ================================================================================
 17. DYNASTY — DIPLOMACY (D)
 ================================================================================
-[X] Sort/search; pact propose/accept/break; declare war; trade request/negotiation; send diplomats; genetic exchange; reputation modifiers; integration flow; convoy/diplomat auto-cancel alerts
+[ ] Sort (Reputation, Distance, Military Power asc/desc — discovered only) / exclude dead dynasties toggle (default on) / search; pact propose/accept/break; declare war; trade request/negotiation; send diplomats; genetic exchange; reputation modifiers; integration flow; convoy/diplomat auto-cancel alerts
 [X] Pact request policy (Ask / auto accept / auto decline); Send spies, intelligence dossier, caught-spying penalty
-[X] Share knowledge, Steal cartography subversive action, unknown dynasty interaction mask
+[ ] Share knowledge, Steal cartography subversive action, unknown dynasty interaction mask & diplomatic block
 
 ================================================================================
 18. DYNASTY — WARS (F)
@@ -158,11 +162,13 @@ Sandbox:
 ================================================================================
 19. WORLD MAP (M)
 ================================================================================
-[X] Hex select; dynasty legend (collapse, color jump, hover tooltip); war sidebar focus; tunnel/battle layers; Easy conquering; Go Home; randomized city titles
+[ ] Hex select; dynasty legend (collapse, exclude dead dynasties toggle default on, color jump, hover tooltip); war sidebar focus; tunnel/battle layers; Easy conquering; Go Home; randomized city titles
+[ ] Map modes — Biome, Height, Tectonic Plates, Dynastic, and Timezone modes (timezone bands, Date Line, labels, and local time tooltips)
+[ ] World Builder — 6-step map editor (Setup, Faults/Plates, Landmasses, Biomes, Manual Labels stage for Continents/Oceans/Seas/Regions, Dynasties) and Earth preset map with split labels & biogeographic species
 [X] Mouse wheel zoom + pan when zoomed; trade route layer animation on map
-[X] Fog of war layer on map and minimap (baked together), undiscovered hex mask, scout wandering discovery, cheat fog toggle
+[ ] Fog of war layer on map and minimap (baked together), undiscovered hex/dynasty mask, scout wandering discovery, cheat fog toggle
 [X] Ocean exploration limits — coastal waters only for standard scouts, open ocean reachable by Explorer princesses
-[X] Day/night filter, weather cloud layer, disaster icons & tooltips on map; disaster overlay art and burnt/ice biome refresh in game area
+[ ] Day/night filter, per-hex weather icons & tooltips on map, full per-weather overworld overlays in game area, disaster icons/art, and burnt/ice biome refresh
 
 ================================================================================
 20. STATISTICS (X)
@@ -172,9 +178,10 @@ Sandbox:
 ================================================================================
 21. TUTORIAL & HELP
 ================================================================================
-[X] In-game tutorial — multi-page Back/Next/Skip/Finish
-[X] Help encyclopedia — Ant Species/Types/Subtypes, Critter Species (animated sprites + hunt/invasion text), Upgrades/Buildings trees, Synergies, Combat, World/biomes
-[X] Help — Tutorials pages, Ant roles (Spy), Dynasty tab (spies/intel), UI Controls tab
+[ ] In-game tutorial — live HUD Spotlight Tour on new game & in-game Help Replay (grey cutout scrim, 6 HUD steps, step counter, Back/Next/Skip/Finish, Left/Right/Enter/ESC) plus 6-page Help wizard fallback
+[ ] Triggered upgrade spotlight & digest — grey HUD cutout around unlocked UI target, hotkey pill, Open <Feature> + View in Help buttons, NEW badges in Menu, clickable UNLOCK alert nudges & brief alerts for seen unlocks when Skip Tutorials enabled in Sandbox
+[ ] Help encyclopedia — device-wide glossary discovery saved in glossary.json; undiscovered items obscured with ICON_UNKNOWN and ??? across all tabs (Species, Types/Subtypes/Skills, Critters, Roles, Empire, Research, Buildings, Synergies, World)
+[ ] Help — discovery counter, search bar, All/Discovered/Undiscovered filter (never leaks hidden items), G toggle, Tutorials pages, Ant roles (Spy), Dynasty tab (spies/intel), UI Controls tab
 
 ================================================================================
 22. AUTOMATIC TRIGGERS (play until popup fires)
@@ -189,13 +196,17 @@ Sandbox:
 ================================================================================
 [X] Colony labour, resources, pets/parasites, NPC lite behaviour, construction, room passives
 [X] World ticks, weather, biomes, generation rules, resource tooltips, nuptial flight, spread inheritance
-[X] Ant aging, natural lifespans, queen mortality, and princess succession
+[ ] Ant aging, expectancy-based old-age mortality (1% at lifespan to 100% at 2x lifespan; daily for non-queens, monthly for queens), queen mortality, and princess succession
 [X] AI dynasties — research/build priority, personality war/trade bias
 [X] War — military power, hex vs border rules, redeploy/heal, Shielding, battle lines, honeypot/doorhead role gates, stat multipliers
 [ ] Troop-Carrier reserve promotions; concurrent-war ant splitting; daily reserve promotion caps
-[X] Natural disasters (earthquake fault rooms/tunnels, tsunami, tornado, meteor, volcano, wildfire, glacial collapse/freeze); idle-ant immunity; global eclipses; disaster history & alerts
+[X] Natural disasters (earthquake fault rooms/tunnels, tsunami, tornado swarm, meteor storm, volcano, wildfire, glacial collapse/freeze); idle-ant immunity; global eclipses; disaster history & alerts
 
 ================================================================================
 24. EDGE CASES & LIFECYCLE
 ================================================================================
 [X] Language/dark mode refresh; custom cursors and min hit targets; stacked dialogs/ESC; session cleanup; load swap; exit confirm; arachnophobia substitutes
+
+
+when finished update version 
+last version checked in 0.8.9 (12/1/2026)

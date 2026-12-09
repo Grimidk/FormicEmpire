@@ -1,16 +1,23 @@
 package com.grimidk.formicempire.classes.entities.dynasty;
 
 import com.grimidk.formicempire.classes.entities.spatial.Room;
+import java.util.AbstractList;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArrayList; 
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 import java.awt.Rectangle;
 
 import com.grimidk.formicempire.classes.entities.services.colony.*;
@@ -19,6 +26,7 @@ import com.grimidk.formicempire.classes.entities.services.dynasty.DynastyIntelli
 import com.grimidk.formicempire.classes.constants.critter.Species;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntMod;
+import com.grimidk.formicempire.classes.constants.critter.ant.AntModProfile;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntModSlot;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
 import com.grimidk.formicempire.classes.constants.critter.ant.SpeciesDiet;
@@ -38,6 +46,7 @@ import com.grimidk.formicempire.classes.entities.dynasty.Trade;
 import com.grimidk.formicempire.classes.entities.world.Bridge;
 import com.grimidk.formicempire.classes.entities.world.Tunnel;
 import com.grimidk.formicempire.classes.infrasctructure.World;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
@@ -79,8 +88,9 @@ public class Colony {
     
     // --- Population Data ---
     private final Map<AntClass, List<Ant>> antGroups;
-    private final List<Ant> deadAnts;
-    private final List<Critter> critters; 
+    private volatile List<Ant> deadAnts;
+    private volatile List<Critter> critters;
+    private volatile ColonyPopulationSummary populationSummary;
     
     private final Map<AntRole, Integer> peaceAssignedRoleCounts = createEmptyRoleCountMap();
     private final Map<AntRole, Integer> warAssignedRoleCounts = createEmptyRoleCountMap();
@@ -101,6 +111,7 @@ public class Colony {
     private Integer cachedTotalConsumption;
     private int cachedTotalConsumptionKey = Integer.MIN_VALUE;
     private final Set<Building> buildings;
+    private volatile int buildingsVersion;
 
     // --- Resource Data ---
     private double plants;
@@ -143,7 +154,47 @@ public class Colony {
     private Tunnel currentTunnelProject = null;
     private Bridge currentBridgeProject = null;
     private double buildingProgressHours = 0.0;
-    private final List<String> eventLog = new ArrayList<>();
+    private transient int lastAutomationFingerprint = Integer.MIN_VALUE;
+    private static final int MAX_EVENT_LOG_SIZE = 200;
+    private static final String[] KNOWN_LOG_PREFIXES = {
+        ColonyLogPrefixes.INVASION_SUCCESS,
+        ColonyLogPrefixes.INVASION_FAILURE,
+        ColonyLogPrefixes.HUNT_SUCCESS,
+        ColonyLogPrefixes.HUNT_FAILURE,
+        ColonyLogPrefixes.DEATH,
+        ColonyLogPrefixes.WARNING,
+        ColonyLogPrefixes.SUCCESS,
+        ColonyLogPrefixes.COMPOST,
+        ColonyLogPrefixes.NUPTIAL,
+        ColonyLogPrefixes.TRADE,
+        ColonyLogPrefixes.DYNASTY,
+        ColonyLogPrefixes.WAR,
+        ColonyLogPrefixes.FAILURE,
+        ColonyLogPrefixes.AUTOMATION,
+        ColonyLogPrefixes.PROMOTION,
+        ColonyLogPrefixes.INVASION,
+        ColonyLogPrefixes.HUNT,
+        ColonyLogPrefixes.DISASTER,
+        ColonyLogPrefixes.INFO
+    };
+
+    public record ColonyEvent(
+            int colonyId,
+            String colonyName,
+            String prefix,
+            String body,
+            int year,
+            int month,
+            int day,
+            int hour) {
+        public String formatDate() {
+            return String.format("Y%d M%02d D%02d", year, month, day);
+        }
+    }
+
+    private final Deque<String> eventLog = new ArrayDeque<>();
+    private final Deque<ColonyEvent> recentLogHistory = new ArrayDeque<>();
+    private transient String lastLoggedContaminationLevel;
     private final List<com.grimidk.formicempire.classes.entities.hunt.KnownHuntTarget> knownHuntTargets = new ArrayList<>();
     private final List<com.grimidk.formicempire.classes.entities.hunt.HuntExpedition> activeHuntExpeditions = new ArrayList<>();
     private int nextHuntTargetId = 1;
@@ -165,6 +216,7 @@ public class Colony {
     private Rectangle insectPenBounds;
 
     // --- Service Dependencies ---
+    private transient Hex hostHex;
     private transient ColonyStatsService statsService;
     private transient ColonySpatialService spatialService;
     private transient ColonySourceService sourceService;
@@ -200,15 +252,321 @@ public class Colony {
 
     // --- Initialization Methods ---
     private void initializeLists() {
-        this.antGroups.put(GameConstants.CLASS_EGG, new CopyOnWriteArrayList<>());
-        this.antGroups.put(GameConstants.CLASS_LARVA, new CopyOnWriteArrayList<>());
-        this.antGroups.put(GameConstants.CLASS_PUPA, new CopyOnWriteArrayList<>());
-        this.antGroups.put(GameConstants.CLASS_WORKER, new CopyOnWriteArrayList<>());
-        this.antGroups.put(GameConstants.CLASS_SOLDIER, new CopyOnWriteArrayList<>());
-        this.antGroups.put(GameConstants.CLASS_MAJOR, new CopyOnWriteArrayList<>());
-        this.antGroups.put(GameConstants.CLASS_DRONE, new CopyOnWriteArrayList<>());
-        this.antGroups.put(GameConstants.CLASS_PRINCESS, new CopyOnWriteArrayList<>());
-        this.antGroups.put(GameConstants.CLASS_QUEEN, new CopyOnWriteArrayList<>());
+        this.antGroups.put(GameConstants.CLASS_EGG, createManagedAntList(null));
+        this.antGroups.put(GameConstants.CLASS_LARVA, createManagedAntList(null));
+        this.antGroups.put(GameConstants.CLASS_PUPA, createManagedAntList(null));
+        this.antGroups.put(GameConstants.CLASS_WORKER, createManagedAntList(null));
+        this.antGroups.put(GameConstants.CLASS_SOLDIER, createManagedAntList(null));
+        this.antGroups.put(GameConstants.CLASS_MAJOR, createManagedAntList(null));
+        this.antGroups.put(GameConstants.CLASS_DRONE, createManagedAntList(null));
+        this.antGroups.put(GameConstants.CLASS_PRINCESS, createManagedAntList(null));
+        this.antGroups.put(GameConstants.CLASS_QUEEN, createManagedAntList(null));
+    }
+
+    private List<Ant> createManagedAntList(List<Ant> source) {
+        if (this.isActive) {
+            return source == null ? new CopyOnWriteArrayList<>() : new CopyOnWriteArrayList<>(source);
+        }
+        return source == null ? new ArrayList<>() : new ArrayList<>(source);
+    }
+
+    private void syncManagedListsForActiveState() {
+        for (Map.Entry<AntClass, List<Ant>> entry : antGroups.entrySet()) {
+            List<Ant> existing = entry.getValue();
+            if (this.isActive && !(existing instanceof CopyOnWriteArrayList<?>)) {
+                entry.setValue(existing == null ? new CopyOnWriteArrayList<>() : new CopyOnWriteArrayList<>(existing));
+            } else if (!this.isActive && (existing instanceof CopyOnWriteArrayList<?>)) {
+                entry.setValue(new ArrayList<>(existing));
+            }
+        }
+        List<Ant> existingDead = this.deadAnts;
+        if (this.isActive && !(existingDead instanceof CopyOnWriteArrayList<?>)) {
+            this.deadAnts = existingDead == null ? new CopyOnWriteArrayList<>() : new CopyOnWriteArrayList<>(existingDead);
+        } else if (!this.isActive && (existingDead instanceof CopyOnWriteArrayList<?>)) {
+            this.deadAnts = new ArrayList<>(existingDead);
+        }
+        List<Critter> existingCritters = this.critters;
+        if (this.isActive && !(existingCritters instanceof CopyOnWriteArrayList<?>)) {
+            this.critters = existingCritters == null ? new CopyOnWriteArrayList<>() : new CopyOnWriteArrayList<>(existingCritters);
+        } else if (!this.isActive && (existingCritters instanceof CopyOnWriteArrayList<?>)) {
+            this.critters = new ArrayList<>(existingCritters);
+        }
+    }
+
+    private final class SummarizedAntListView extends AbstractList<Ant> {
+        private final AntClass antClass;
+        private final boolean dead;
+
+        private SummarizedAntListView(AntClass antClass, boolean dead) {
+            this.antClass = antClass;
+            this.dead = dead;
+        }
+
+        private List<Ant> ensureMaterializedList() {
+            if (isPopulationSummarized()) {
+                materializePopulation();
+            }
+            return dead ? deadAnts : antGroups.get(antClass);
+        }
+
+        @Override
+        public int size() {
+            ColonyPopulationSummary summary = populationSummary;
+            if (summary != null) {
+                return dead ? summary.getDeadCount() : summary.getCount(antClass);
+            }
+            return (dead ? deadAnts : antGroups.get(antClass)).size();
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return size() == 0;
+        }
+
+        @Override
+        public void clear() {
+            ColonyPopulationSummary summary = populationSummary;
+            if (summary != null) {
+                if (dead) {
+                    summary.clearDead();
+                } else {
+                    summary.clearClass(antClass);
+                    invalidateActiveRoleCountCache();
+                }
+                return;
+            }
+            (dead ? deadAnts : antGroups.get(antClass)).clear();
+        }
+
+        @Override
+        public Ant get(int index) {
+            return ensureMaterializedList().get(index);
+        }
+
+        @Override
+        public Ant set(int index, Ant element) {
+            return ensureMaterializedList().set(index, element);
+        }
+
+        @Override
+        public void add(int index, Ant element) {
+            ensureMaterializedList().add(index, element);
+        }
+
+        @Override
+        public boolean add(Ant element) {
+            return ensureMaterializedList().add(element);
+        }
+
+        @Override
+        public boolean addAll(Collection<? extends Ant> c) {
+            return ensureMaterializedList().addAll(c);
+        }
+
+        @Override
+        public boolean addAll(int index, Collection<? extends Ant> c) {
+            return ensureMaterializedList().addAll(index, c);
+        }
+
+        @Override
+        public Ant remove(int index) {
+            return ensureMaterializedList().remove(index);
+        }
+
+        @Override
+        public boolean remove(Object o) {
+            return ensureMaterializedList().remove(o);
+        }
+
+        @Override
+        public boolean removeAll(Collection<?> c) {
+            return ensureMaterializedList().removeAll(c);
+        }
+
+        @Override
+        public boolean retainAll(Collection<?> c) {
+            return ensureMaterializedList().retainAll(c);
+        }
+
+        @Override
+        public boolean removeIf(Predicate<? super Ant> filter) {
+            return ensureMaterializedList().removeIf(filter);
+        }
+
+        @Override
+        public boolean contains(Object o) {
+            if (isPopulationSummarized() && size() == 0) {
+                return false;
+            }
+            return ensureMaterializedList().contains(o);
+        }
+
+        @Override
+        public boolean containsAll(Collection<?> c) {
+            return ensureMaterializedList().containsAll(c);
+        }
+
+        @Override
+        public int indexOf(Object o) {
+            return ensureMaterializedList().indexOf(o);
+        }
+
+        @Override
+        public int lastIndexOf(Object o) {
+            return ensureMaterializedList().lastIndexOf(o);
+        }
+
+        @Override
+        public Iterator<Ant> iterator() {
+            if (isPopulationSummarized() && size() == 0) {
+                return Collections.emptyIterator();
+            }
+            return ensureMaterializedList().iterator();
+        }
+
+        @Override
+        public ListIterator<Ant> listIterator() {
+            if (isPopulationSummarized() && size() == 0) {
+                return Collections.emptyListIterator();
+            }
+            return ensureMaterializedList().listIterator();
+        }
+
+        @Override
+        public ListIterator<Ant> listIterator(int index) {
+            if (isPopulationSummarized() && size() == 0 && index == 0) {
+                return Collections.emptyListIterator();
+            }
+            return ensureMaterializedList().listIterator(index);
+        }
+
+        @Override
+        public List<Ant> subList(int fromIndex, int toIndex) {
+            return ensureMaterializedList().subList(fromIndex, toIndex);
+        }
+
+        @Override
+        public Object[] toArray() {
+            if (isPopulationSummarized() && size() == 0) {
+                return new Object[0];
+            }
+            return ensureMaterializedList().toArray();
+        }
+
+        @Override
+        public <T> T[] toArray(T[] a) {
+            return ensureMaterializedList().toArray(a);
+        }
+    }
+
+    public boolean isPopulationSummarized() {
+        return populationSummary != null;
+    }
+
+    public ColonyPopulationSummary getPopulationSummary() {
+        return populationSummary;
+    }
+
+    private void installSummarizedViews() {
+        antGroups.put(GameConstants.CLASS_EGG, new SummarizedAntListView(GameConstants.CLASS_EGG, false));
+        antGroups.put(GameConstants.CLASS_LARVA, new SummarizedAntListView(GameConstants.CLASS_LARVA, false));
+        antGroups.put(GameConstants.CLASS_PUPA, new SummarizedAntListView(GameConstants.CLASS_PUPA, false));
+        antGroups.put(GameConstants.CLASS_WORKER, new SummarizedAntListView(GameConstants.CLASS_WORKER, false));
+        antGroups.put(GameConstants.CLASS_SOLDIER, new SummarizedAntListView(GameConstants.CLASS_SOLDIER, false));
+        antGroups.put(GameConstants.CLASS_MAJOR, new SummarizedAntListView(GameConstants.CLASS_MAJOR, false));
+        antGroups.put(GameConstants.CLASS_DRONE, new SummarizedAntListView(GameConstants.CLASS_DRONE, false));
+        antGroups.put(GameConstants.CLASS_PRINCESS, new SummarizedAntListView(GameConstants.CLASS_PRINCESS, false));
+        antGroups.put(GameConstants.CLASS_QUEEN, new SummarizedAntListView(GameConstants.CLASS_QUEEN, false));
+        this.deadAnts = new SummarizedAntListView(GameConstants.CLASS_DEAD, true);
+    }
+
+    public boolean summarizePopulationIfEligible() {
+        if (isActive || runsFullSimulation() || populationSummary != null) {
+            return false;
+        }
+        List<Trade> convertedTrades = convertActiveTradesToCohortBeforeSummarize();
+        ColonyPopulationSummary summary = ColonyPopulationSummary.fromMaterialized(antGroups, deadAnts);
+        for (Trade trade : convertedTrades) {
+            trade.applyCohortTradeReservationsToSummary(summary);
+        }
+        this.populationSummary = summary;
+        installSummarizedViews();
+        invalidateActiveRoleCountCache();
+        return true;
+    }
+
+    private List<Trade> convertActiveTradesToCohortBeforeSummarize() {
+        if (dynasty == null) {
+            return Collections.emptyList();
+        }
+        List<Trade> converted = new ArrayList<>();
+        TradeManager primary = dynasty.getTradeService() != null ? dynasty.getTradeService().getTradeManager() : null;
+        convertTradesInManagerToCohort(primary, converted);
+        World world = dynasty.getOwningWorld();
+        TradeManager engineTm = world != null && world.getEngine() != null ? world.getEngine().getTradeManager() : null;
+        if (engineTm != null && engineTm != primary) {
+            convertTradesInManagerToCohort(engineTm, converted);
+        }
+        return converted;
+    }
+
+    private void convertTradesInManagerToCohort(TradeManager tradeManager, List<Trade> converted) {
+        if (tradeManager == null) {
+            return;
+        }
+        for (Trade trade : tradeManager.getActiveTrades()) {
+            if (trade != null && trade.isActive() && trade.getOrigin() != null && trade.getOrigin().getColony() == this) {
+                if (trade.convertMaterializedEscortsToCohort(this)) {
+                    converted.add(trade);
+                }
+            }
+        }
+    }
+
+    public synchronized void materializePopulation() {
+        ColonyPopulationSummary summary = this.populationSummary;
+        if (summary == null) {
+            return;
+        }
+        this.populationSummary = null;
+        initializeLists();
+        this.deadAnts = this.isActive ? new CopyOnWriteArrayList<>() : new ArrayList<>();
+        summary.materializeInto(this, this.antGroups, this.deadAnts);
+        bindCohortTradesAfterMaterialization();
+        runRoleAssignment(resolveEngine());
+        if (this.isActive) {
+            if (bugHandlingService != null) {
+                bugHandlingService.syncParasiticMiteInfections(this);
+            }
+            if (this.gameAreaWidth > 1 && this.gameAreaHeight > 1) {
+                randomizeAllAntPositions();
+            }
+        }
+        invalidateActiveRoleCountCache();
+    }
+
+    private void bindCohortTradesAfterMaterialization() {
+        if (dynasty == null) {
+            return;
+        }
+        TradeManager primary = dynasty.getTradeService() != null ? dynasty.getTradeService().getTradeManager() : null;
+        bindCohortTradesFromManager(primary);
+        World world = dynasty.getOwningWorld();
+        TradeManager engineTm = world != null && world.getEngine() != null ? world.getEngine().getTradeManager() : null;
+        if (engineTm != null && engineTm != primary) {
+            bindCohortTradesFromManager(engineTm);
+        }
+    }
+
+    private void bindCohortTradesFromManager(TradeManager tradeManager) {
+        if (tradeManager == null) {
+            return;
+        }
+        for (Trade trade : tradeManager.getActiveTrades()) {
+            if (trade != null && trade.isActive() && trade.getOrigin() != null && trade.getOrigin().getColony() == this) {
+                trade.bindCohortEscortsAfterMaterialization(this);
+            }
+        }
     }
 
     private static Map<AntRole, Integer> createEmptyRoleCountMap() {
@@ -379,9 +737,9 @@ public class Colony {
         this.totalDeaths = 0;
         this.age = 0;
         this.daysWithoutQueen = 0;
-        this.antGroups = new HashMap<>();
-        this.deadAnts = new CopyOnWriteArrayList<>(); 
-        this.critters = new CopyOnWriteArrayList<>();
+        this.antGroups = new ConcurrentHashMap<>();
+        this.deadAnts = new ArrayList<>(); 
+        this.critters = new ArrayList<>();
         this.buildings = new HashSet<>();
         
         initializeLists();
@@ -397,9 +755,9 @@ public class Colony {
         this.isPlayer = savedColony.isPlayer;
         
         this.rank = GameConstants.RANK_COLONY;
-        this.antGroups = new HashMap<>();
-        this.deadAnts = new CopyOnWriteArrayList<>();
-        this.critters = new CopyOnWriteArrayList<>();
+        this.antGroups = new ConcurrentHashMap<>();
+        this.deadAnts = new ArrayList<>();
+        this.critters = new ArrayList<>();
         this.buildings = new HashSet<>();
 
         initializeLists();
@@ -440,39 +798,9 @@ public class Colony {
             this.modHatchRates = AntModService.unflattenModRates(savedColony.modHatchRatesFlat);
         }
 
-        populateAntList(getEggs(), savedColony.eggs, GameConstants.CLASS_EGG);
-        populateAntList(getLarvae(), savedColony.larvae, GameConstants.CLASS_LARVA);
-        populateAntList(getPupae(), savedColony.pupae, GameConstants.CLASS_PUPA);
-        AntModService.populateAntsFromModCounts(this, getWorkers(), GameConstants.CLASS_WORKER,
-                savedColony.workerMods, savedColony.workers);
-        AntModService.populateAntsFromModCounts(this, getSoldiers(), GameConstants.CLASS_SOLDIER,
-                savedColony.soldierMods, savedColony.soldiers);
-        AntModService.populateAntsFromModCounts(this, getMajors(), GameConstants.CLASS_MAJOR,
-                savedColony.majorMods, savedColony.majors);
-        populateAntList(getDrones(), savedColony.drones, GameConstants.CLASS_DRONE);
-        AntModService.populateAntsFromModCounts(this, getPrincesses(), GameConstants.CLASS_PRINCESS,
-                savedColony.princessMods, savedColony.princesses);
-        AntModService.populateAntsFromModCounts(this, getQueens(), GameConstants.CLASS_QUEEN,
-                savedColony.queenMods, savedColony.queens);
-        if (getQueens().isEmpty()) {
-            Ant freeQueen = new Ant(this, GameConstants.CLASS_QUEEN);
-            freeQueen.setDimension(WorldSpaces.UNDERWORLD);
-            freeQueen.setRole(GameConstants.ROLE_LAYER);
-            getQueens().add(freeQueen);
-            this.daysWithoutQueen = 0;
-        } else {
-            this.daysWithoutQueen = 0;
-        }
-        populateAntList(deadAnts, savedColony.deadAnts, GameConstants.CLASS_DEAD);
-        ColonyPopulationService.applyAgesFromCounts(getEggs(), savedColony.eggAges);
-        ColonyPopulationService.applyAgesFromCounts(getLarvae(), savedColony.larvaAges);
-        ColonyPopulationService.applyAgesFromCounts(getPupae(), savedColony.pupaAges);
-        ColonyPopulationService.applyAgesFromCounts(getWorkers(), savedColony.workerAges);
-        ColonyPopulationService.applyAgesFromCounts(getSoldiers(), savedColony.soldierAges);
-        ColonyPopulationService.applyAgesFromCounts(getMajors(), savedColony.majorAges);
-        ColonyPopulationService.applyAgesFromCounts(getDrones(), savedColony.droneAges);
-        ColonyPopulationService.applyAgesFromCounts(getPrincesses(), savedColony.princessAges);
-        ColonyPopulationService.applyAgesFromCounts(getQueens(), savedColony.queenAges);
+        this.populationSummary = ColonyPopulationSummary.fromSavedColony(savedColony);
+        installSummarizedViews();
+        this.daysWithoutQueen = 0;
 
         this.plants = savedColony.plants;
         this.mushrooms = savedColony.mushrooms;
@@ -507,7 +835,7 @@ public class Colony {
 
         getBugHandlingService().restorePetCountsFromSave(
                 this, savedColony.aphids, savedColony.symbioticMites, savedColony.dermestids);
-        getBugHandlingService().setParasiticMiteCount(this, savedColony.parasiticMites);
+        getBugHandlingService().applyParasiticMiteCountLite(this, savedColony.parasiticMites);
 
         loadHuntStateFromSave(savedColony);
 
@@ -543,6 +871,18 @@ public class Colony {
         
     // --- Population Initializer ---
     public void addAnts(AntClass type, int count) {
+        if (count <= 0) {
+            return;
+        }
+        if (isPopulationSummarized()) {
+            if (type == GameConstants.CLASS_DEAD) {
+                populationSummary.addDead(count);
+            } else {
+                populationSummary.addAnts(type, count, 0, AntModProfile.STANDARD_CODE);
+                invalidateActiveRoleCountCache();
+            }
+            return;
+        }
         List<Ant> list = getAntsByClass(type);
         populateAntList(list, count, type);
     }
@@ -572,10 +912,72 @@ public class Colony {
     }
     
     // --- Event Log  ---
+    public boolean isPlayerLoggingTarget() {
+        return isPlayer || belongsToPlayerDynasty();
+    }
+
+    public String getLastLoggedContaminationLevel() {
+        return lastLoggedContaminationLevel;
+    }
+
+    public void setLastLoggedContaminationLevel(String lastLoggedContaminationLevel) {
+        this.lastLoggedContaminationLevel = lastLoggedContaminationLevel;
+    }
+
     public void logEvent(String message) {
-        synchronized (eventLog) {
-            eventLog.add(message);
+        if (message == null || message.isEmpty()) {
+            return;
         }
+        synchronized (eventLog) {
+            while (eventLog.size() >= MAX_EVENT_LOG_SIZE) {
+                eventLog.removeFirst();
+            }
+            eventLog.addLast(message);
+        }
+        recordHistoryEntry(message);
+    }
+
+    public void logHistoryOnly(String message) {
+        if (message == null || message.isEmpty()) {
+            return;
+        }
+        recordHistoryEntry(message);
+    }
+
+    private void recordHistoryEntry(String message) {
+        ColonyEvent parsed = parseColonyEvent(this, message);
+        synchronized (recentLogHistory) {
+            recentLogHistory.addFirst(parsed);
+            while (recentLogHistory.size() > MAX_EVENT_LOG_SIZE) {
+                recentLogHistory.removeLast();
+            }
+        }
+    }
+
+    public List<ColonyEvent> getRecentLogHistory() {
+        synchronized (recentLogHistory) {
+            return new ArrayList<>(recentLogHistory);
+        }
+    }
+
+    static ColonyEvent parseColonyEvent(Colony colony, String message) {
+        String prefix = ColonyLogPrefixes.INFO;
+        String body = message != null ? message.trim() : "";
+        for (String candidate : KNOWN_LOG_PREFIXES) {
+            if (body.startsWith(candidate)) {
+                prefix = candidate;
+                body = body.substring(candidate.length()).trim();
+                break;
+            }
+        }
+        World w = (colony != null && colony.dynasty != null) ? colony.dynasty.getOwningWorld() : null;
+        int year = w != null ? w.getYear() : 0;
+        int month = w != null ? w.getMonth() : 1;
+        int day = w != null ? w.getDay() : 1;
+        int hour = w != null ? w.getHour() : 0;
+        int cid = colony != null ? colony.id : -1;
+        String cname = colony != null && colony.name != null ? colony.name : "";
+        return new ColonyEvent(cid, cname, prefix, body, year, month, day, hour);
     }
 
     public List<String> consumeEvents() {
@@ -618,6 +1020,65 @@ public class Colony {
         }
     }
 
+    public void recordAntDeathsBatch(List<Ant> ants, String cause) {
+        if (ants == null || ants.isEmpty()) return;
+        List<Ant> deadBatch = new ArrayList<>(ants.size());
+        boolean queenDied = false;
+        for (Ant ant : ants) {
+            if (ant == null) continue;
+            deadBatch.add(ant);
+            if (deathService != null) {
+                deathService.recordDeath(cause, this);
+            }
+            if (ant.getAntClass() == GameConstants.CLASS_QUEEN) {
+                queenDied = true;
+            }
+        }
+        if (deadBatch.isEmpty()) return;
+        this.totalDeaths += deadBatch.size();
+        this.deadAnts.addAll(deadBatch);
+        if (queenDied) {
+            clampCommanderWarAssignment();
+        }
+    }
+
+    public void recordSummarizedDeaths(
+            int count,
+            String cause,
+            boolean queenDied,
+            boolean princessDied,
+            boolean checkTrades) {
+        if (count <= 0) {
+            return;
+        }
+        this.totalDeaths += count;
+        ColonyPopulationSummary summary = this.populationSummary;
+        if (summary != null) {
+            summary.addDead(count);
+        }
+        if (deathService != null) {
+            deathService.recordDeaths(cause, count, this);
+        }
+        invalidateActiveRoleCountCache();
+        markRoleAssignmentDirty();
+        if (checkTrades) {
+            handleConvoyEscortCasualty();
+        }
+        if (queenDied) {
+            clampCommanderWarAssignment();
+        }
+        if (princessDied && dynasty != null) {
+            DynastyDiplomacyService diplo = dynasty.getDiplomacyService();
+            if (diplo != null) {
+                diplo.reconcileDiplomatDeploymentsAfterCasualty(this, null);
+            }
+            DynastyIntelligenceService intel = dynasty.getIntelligenceService();
+            if (intel != null) {
+                intel.reconcileSpyDeploymentsAfterCasualty(this);
+            }
+        }
+    }
+
     public void handleAntCasualtyAftermath(Ant ant, AntClass formerType, AntRole formerRole, boolean wasOnTrade) {
         markRoleAssignmentDirty();
         if (wasOnTrade) {
@@ -637,15 +1098,24 @@ public class Colony {
     }
 
     private void handleConvoyEscortCasualty() {
-        if (dynasty == null || dynasty.getTradeService() == null) {
+        if (dynasty == null) {
             return;
         }
-        TradeManager tradeManager = dynasty.getTradeService().getTradeManager();
+        TradeManager primary = dynasty.getTradeService() != null ? dynasty.getTradeService().getTradeManager() : null;
+        reconcileTradeEscortsInManager(primary);
+        World world = dynasty.getOwningWorld();
+        TradeManager engineTm = world != null && world.getEngine() != null ? world.getEngine().getTradeManager() : null;
+        if (engineTm != null && engineTm != primary) {
+            reconcileTradeEscortsInManager(engineTm);
+        }
+    }
+
+    private void reconcileTradeEscortsInManager(TradeManager tradeManager) {
         if (tradeManager == null) {
             return;
         }
         for (Trade trade : tradeManager.getActiveTrades()) {
-            if (!trade.isActive() || trade.getOrigin().getColony() != this) {
+            if (!trade.isActive() || trade.getOrigin() == null || trade.getOrigin().getColony() != this) {
                 continue;
             }
             if (!trade.hasSufficientLiveEscorts()) {
@@ -832,6 +1302,9 @@ public class Colony {
 
     private int getDistanceFromCapitalLoyaltyAdjustment(World world) {
         if (isDynastyCapital() || dynasty == null || world == null) {
+            return 0;
+        }
+        if (dynasty.hasUpgrade(GameUnlocks.ASSIMILATED_SUPERCOLONY)) {
             return 0;
         }
         Colony capital = dynasty.getCapital();
@@ -1086,7 +1559,20 @@ public class Colony {
     public Rank getRank() { return rank; }
     public void setRank(Rank rank) { this.rank = rank; }
     public boolean isActive() { return isActive; }
-    public void setActive(boolean isActive) { this.isActive = isActive; }
+    public void setActive(boolean isActive) {
+        if (this.isActive != isActive) {
+            this.isActive = isActive;
+            if (isActive) {
+                materializePopulation();
+                syncManagedListsForActiveState();
+            } else {
+                syncManagedListsForActiveState();
+                if (dynasty != null && dynasty.getOwningWorld() != null) {
+                    summarizePopulationIfEligible();
+                }
+            }
+        }
+    }
 
     public boolean runsFullSimulation() {
         return isActive && isPlayer;
@@ -1175,39 +1661,141 @@ public class Colony {
         return Collections.emptyList();
     }
     public List<Ant> getEggs() { return antGroups.get(GameConstants.CLASS_EGG); }
-    public void setEggs(List<Ant> eggs) { antGroups.put(GameConstants.CLASS_EGG, eggs); }
+    public void setEggs(List<Ant> eggs) {
+        materializePopulation();
+        antGroups.put(GameConstants.CLASS_EGG, createManagedAntList(eggs));
+        invalidateActiveRoleCountCache();
+    }
     public List<Ant> getLarvae() { return antGroups.get(GameConstants.CLASS_LARVA); }
-    public void setLarvae(List<Ant> larvae) { antGroups.put(GameConstants.CLASS_LARVA, larvae); }
+    public void setLarvae(List<Ant> larvae) {
+        materializePopulation();
+        antGroups.put(GameConstants.CLASS_LARVA, createManagedAntList(larvae));
+        invalidateActiveRoleCountCache();
+    }
     public List<Ant> getPupae() { return antGroups.get(GameConstants.CLASS_PUPA); }
-    public void setPupae(List<Ant> pupae) { antGroups.put(GameConstants.CLASS_PUPA, pupae); }
+    public void setPupae(List<Ant> pupae) {
+        materializePopulation();
+        antGroups.put(GameConstants.CLASS_PUPA, createManagedAntList(pupae));
+        invalidateActiveRoleCountCache();
+    }
     public List<Ant> getWorkers() { return antGroups.get(GameConstants.CLASS_WORKER); }
-    public void setWorkers(List<Ant> workers) { antGroups.put(GameConstants.CLASS_WORKER, workers); }
+    public void setWorkers(List<Ant> workers) {
+        materializePopulation();
+        antGroups.put(GameConstants.CLASS_WORKER, createManagedAntList(workers));
+        invalidateActiveRoleCountCache();
+    }
     public List<Ant> getSoldiers() { return antGroups.get(GameConstants.CLASS_SOLDIER); }
-    public void setSoldiers(List<Ant> soldiers) { antGroups.put(GameConstants.CLASS_SOLDIER, soldiers); }
+    public void setSoldiers(List<Ant> soldiers) {
+        materializePopulation();
+        antGroups.put(GameConstants.CLASS_SOLDIER, createManagedAntList(soldiers));
+        invalidateActiveRoleCountCache();
+    }
     public List<Ant> getMajors() { return antGroups.get(GameConstants.CLASS_MAJOR); }
-    public void setMajors(List<Ant> majors) { antGroups.put(GameConstants.CLASS_MAJOR, majors); }
+    public void setMajors(List<Ant> majors) {
+        materializePopulation();
+        antGroups.put(GameConstants.CLASS_MAJOR, createManagedAntList(majors));
+        invalidateActiveRoleCountCache();
+    }
     public List<Ant> getDrones() { return antGroups.get(GameConstants.CLASS_DRONE); }
-    public void setDrones(List<Ant> drones) { antGroups.put(GameConstants.CLASS_DRONE, drones); }
+    public void setDrones(List<Ant> drones) {
+        materializePopulation();
+        antGroups.put(GameConstants.CLASS_DRONE, createManagedAntList(drones));
+        invalidateActiveRoleCountCache();
+    }
     public List<Ant> getPrincesses() { return antGroups.get(GameConstants.CLASS_PRINCESS); }
-    public void setPrincesses(List<Ant> princesses) { antGroups.put(GameConstants.CLASS_PRINCESS, princesses); }
+    public void setPrincesses(List<Ant> princesses) {
+        materializePopulation();
+        antGroups.put(GameConstants.CLASS_PRINCESS, createManagedAntList(princesses));
+        invalidateActiveRoleCountCache();
+    }
     public List<Ant> getQueens() { return antGroups.get(GameConstants.CLASS_QUEEN); }
-    public void setQueens(List<Ant> queens) { antGroups.put(GameConstants.CLASS_QUEEN, queens); }
+    public void setQueens(List<Ant> queens) {
+        materializePopulation();
+        antGroups.put(GameConstants.CLASS_QUEEN, createManagedAntList(queens));
+        invalidateActiveRoleCountCache();
+    }
     public List<Ant> getDeadAnts() { return deadAnts; }
     public void setDeadAnts(List<Ant> deadAnts) {
+        if (deadAnts == null || deadAnts.isEmpty()) {
+            this.deadAnts.clear();
+            return;
+        }
+        materializePopulation();
         this.deadAnts.clear();
         this.deadAnts.addAll(deadAnts);
+    }
+
+    public int getCasteCount(AntClass type) {
+        if (type == GameConstants.CLASS_DEAD) {
+            return getDeadAntCount();
+        }
+        ColonyPopulationSummary summary = this.populationSummary;
+        if (summary != null) {
+            return summary.getCount(type);
+        }
+        List<Ant> list = antGroups.get(type);
+        return list != null ? list.size() : 0;
+    }
+
+    public int getDeadAntCount() {
+        ColonyPopulationSummary summary = this.populationSummary;
+        if (summary != null) {
+            return summary.getDeadCount();
+        }
+        return deadAnts != null ? deadAnts.size() : 0;
+    }
+
+    public Map<String, Integer> exportModCountsForSave(AntClass type) {
+        ColonyPopulationSummary summary = this.populationSummary;
+        if (summary != null) {
+            return summary.exportModCountsForSave(type);
+        }
+        return AntModService.aggregateModCounts(getAntsByClass(type));
+    }
+
+    public Map<String, Integer> exportAgeCountsForSave(AntClass type) {
+        ColonyPopulationSummary summary = this.populationSummary;
+        if (summary != null) {
+            return summary.exportAgeCountsForSave(type);
+        }
+        return ColonyPopulationService.aggregateAgeCounts(getAntsByClass(type));
     }
     
     public List<Critter> getCritters() { return critters; }
     
     public int getAntTotal() {
-        return antGroups.values().stream().mapToInt(List::size).sum();
+        ColonyPopulationSummary summary = this.populationSummary;
+        if (summary != null) {
+            return summary.getTotalLiving();
+        }
+        int total = 0;
+        for (List<Ant> list : antGroups.values()) {
+            if (list != null) {
+                total += list.size();
+            }
+        }
+        return total;
     }
 
     public boolean hasBuilding(Building building) { return this.buildings.contains(building); }
+    public int getBuildingsVersion() { return this.buildingsVersion; }
     public void unlockBuilding(Building building) {
-        this.buildings.add(building);
+        if (this.buildings.add(building)) {
+            this.buildingsVersion++;
+        }
+        GlossaryDiscoveryService glossary = resolveGlossary();
+        if (glossary != null && building != null) {
+            glossary.discover(GlossaryDiscoveryService.Category.BUILDING, building.getId());
+        }
         invalidateAffordableAlertCache();
+    }
+
+    private GlossaryDiscoveryService resolveGlossary() {
+        if (!isPlayerLoggingTarget() || dynasty == null || dynasty.getOwningWorld() == null
+                || dynasty.getOwningWorld().getEngine() == null) {
+            return null;
+        }
+        return dynasty.getOwningWorld().getEngine().getGlossaryDiscoveryService();
     }
     public Set<Building> getUnlockedBuildings() { return this.buildings; }
 
@@ -1247,6 +1835,7 @@ public class Colony {
             }
         }
         if (!downgraded.isEmpty()) {
+            this.buildingsVersion++;
             invalidateAffordableAlertCache();
         }
         return downgraded;
@@ -1509,11 +2098,17 @@ public class Colony {
     }
 
     public int getMaxAssignableCommanders() {
-        int livingQueens = 0;
-        if (getQueens() != null) {
-            for (Ant queen : getQueens()) {
-                if (queen != null && queen.isAlive()) {
-                    livingQueens++;
+        int livingQueens;
+        ColonyPopulationSummary summary = this.populationSummary;
+        if (summary != null) {
+            livingQueens = summary.getCount(GameConstants.CLASS_QUEEN);
+        } else {
+            livingQueens = 0;
+            if (getQueens() != null) {
+                for (Ant queen : getQueens()) {
+                    if (queen != null && queen.isAlive()) {
+                        livingQueens++;
+                    }
                 }
             }
         }
@@ -1668,9 +2263,16 @@ public class Colony {
     }
 
     private int totalConsumptionCacheKey() {
-        return getAntTotal()
-                + 31 * getParasiteAnts()
-                + 961 * (listSize(getEggs()) + listSize(getLarvae()) + listSize(getPupae()));
+        int key = listSize(getLarvae());
+        key = 31 * key + listSize(getWorkers());
+        key = 31 * key + listSize(getSoldiers());
+        key = 31 * key + listSize(getMajors());
+        key = 31 * key + listSize(getDrones());
+        key = 31 * key + listSize(getPrincesses());
+        key = 31 * key + listSize(getQueens());
+        key = 31 * key + getParasiteAnts();
+        key = 31 * key + Float.floatToIntBits(getBaseConsumption());
+        return key;
     }
 
     public void invalidateTotalConsumptionCache() {
@@ -1765,6 +2367,13 @@ public class Colony {
     }
 
     public int getActiveRoleCount(AntRole role) {
+        ColonyPopulationSummary summary = this.populationSummary;
+        if (summary != null) {
+            if (role == null || role.getAntClass() == null) {
+                return 0;
+            }
+            return Math.min(getAssignedRoleCount(role), summary.getAvailableForTrade(role.getAntClass()));
+        }
         if (activeRoleCountCache == null) {
             rebuildActiveRoleCountCache();
         }
@@ -1889,6 +2498,9 @@ public class Colony {
     }
 
     // --- Public getters for services ---
+    public Hex getHostHex() { return this.hostHex; }
+    public void setHostHex(Hex hostHex) { this.hostHex = hostHex; }
+
     public ColonyStatsService getStatsService() { return this.statsService; }
     public ColonySpatialService getSpatialService() { return this.spatialService; }
     public ColonySourceService getSourceService() { return this.sourceService; }
@@ -1953,6 +2565,11 @@ public class Colony {
     }
 
     public void runRoleAssignment(Engine engine) {
+        if (isPopulationSummarized()) {
+            invalidateActiveRoleCountCache();
+            clearRoleAssignmentDirty();
+            return;
+        }
         populationService.runRoleAssignment(this, engine);
         clearRoleAssignmentDirty();
     }
@@ -2096,6 +2713,10 @@ public class Colony {
             return;
         }
         loyaltyModifierRemainingDays.put(modifier.getNameKey(), remainingDays);
+        GlossaryDiscoveryService glossary = resolveGlossary();
+        if (glossary != null) {
+            glossary.discover(GlossaryDiscoveryService.Category.LOYALTY_MODIFIER, modifier.getId());
+        }
     }
 
     public Map<String, Integer> copyLoyaltyModifierRemainingDays() {
@@ -2263,8 +2884,15 @@ public class Colony {
             }
             physicsService.rollAntSpriteAnimHourly(this, lastPhysicsDimension, lastPhysicsViewport);
         } else {
+            int worldHour = engine != null && engine.getWorld() != null ? engine.getWorld().getHour() : 0;
             if (this.automationEnabled) {
-                this.automationService.runAutomation(this, biome, season);
+                int fp = automationFingerprint(biome, season);
+                if (worldHour == 0 || fp != lastAutomationFingerprint) {
+                    this.automationService.runAutomation(this, biome, season);
+                    lastAutomationFingerprint = fp;
+                }
+            } else {
+                lastAutomationFingerprint = Integer.MIN_VALUE;
             }
             if (this.isActive) {
                 this.runRoleAssignmentIfNeeded(engine);
@@ -2284,6 +2912,10 @@ public class Colony {
             this.age++;
             if (this.age >= 7) {
                 matureColony();
+                if (!this.isActive && !this.runsFullSimulation()
+                        && dynasty != null && dynasty.getOwningWorld() != null) {
+                    summarizePopulationIfEligible();
+                }
             }
             ColonyMilitaryService.refreshColonyMilitaryPower(this);
             return;
@@ -2326,10 +2958,16 @@ public class Colony {
             this.runPolicing(); 
         } else {
             World world = dynasty != null ? dynasty.getOwningWorld() : null;
+            if (!this.isActive && world != null) {
+                summarizePopulationIfEligible();
+            }
             int worldDay = world != null ? world.getDay() : 0;
             if (!this.isPlayer() && world != null
                     && !GameNumbers.runsNpcDailyWorkToday(worldDay, this.getId())) {
                 ColonyJobRules.runDailyLiteEssential(this, currentTemp);
+                if (hasUpgrade(GameUnlocks.ROLE_SCOUT) && isMissingCriticalSource()) {
+                    this.runScoutting(biome, currentHex);
+                }
             } else {
                 ColonyJobRules.runDailyLite(this, currentTemp, biome, currentHex);
             }
@@ -2337,6 +2975,57 @@ public class Colony {
 
         this.age++;
         ColonyMilitaryService.refreshColonyMilitaryPower(this);
+    }
+
+    private boolean isMissingCriticalSource() {
+        if (locationService == null) {
+            return false;
+        }
+        if (locationService.getTotalQuantityAvailable(GameConstants.RESOURCE_WATER) <= 0) {
+            return true;
+        }
+        if (canEatFungi() && locationService.getTotalQuantityAvailable(GameConstants.RESOURCE_PLANT) <= 0) {
+            return true;
+        }
+        return !canEatFungi() && locationService.getTotalQuantityAvailable(GameConstants.RESOURCE_MEAT) <= 0;
+    }
+
+    private int automationFingerprint(Biome biome, Season season) {
+        int eggsSize = getEggs().size();
+        int brood = eggsSize + getLarvae().size() + getPupae().size();
+        float nursingRate = Math.max(1f, statsService.getNursingRate(this));
+        int nurseBuckets = (int) Math.ceil(brood / nursingRate);
+        int deadSize = getDeadAnts().size();
+        int deadBucket = deadSize >= 50 ? 10 + (deadSize / 50) : deadSize / 5;
+        int h = 17;
+        h = 31 * h + getWorkers().size();
+        h = 31 * h + getSoldiers().size();
+        h = 31 * h + getMajors().size();
+        h = 31 * h + getPrincesses().size();
+        h = 31 * h + getQueens().size();
+        h = 31 * h + Math.min(eggsSize, 40);
+        h = 31 * h + nurseBuckets;
+        h = 31 * h + deadBucket;
+        h = 31 * h + parasiteAnts;
+        h = 31 * h + parasiticMites;
+        h = 31 * h + symbioticMites;
+        h = 31 * h + aphids;
+        h = 31 * h + (currentBuildingProject != null ? 1 : 0);
+        h = 31 * h + (currentTunnelProject != null ? 2 : 0);
+        h = 31 * h + (currentBridgeProject != null ? 4 : 0);
+        h = 31 * h + (autoTunnelsEnabled ? 8 : 0);
+        h = 31 * h + (dynasty != null && dynasty.isAtWar() ? 16 : 0);
+        h = 31 * h + (dynasty != null ? dynasty.getColonies().size() : 0);
+        h = 31 * h + (dynasty != null ? dynasty.getUnlockedUpgrades().size() : 0);
+        h = 31 * h + (water < statsService.getWaterCapacity(this) * 0.2 ? 1 : 0);
+        h = 31 * h + (mushrooms < statsService.getMushroomsCapacity(this) * 0.2 ? 2 : 0);
+        h = 31 * h + (protein < statsService.getProteinCapacity(this) * 0.4 ? 4 : 0);
+        h = 31 * h + (minerals >= statsService.getMineralsCapacity(this) ? 8 : 0);
+        h = 31 * h + (eggsSize >= statsService.getEggsCapacity(this) ? 16 : 0);
+        h = 31 * h + (isMissingCriticalSource() ? 32 : 0);
+        h = 31 * h + (biome != null ? biome.getId() : 0);
+        h = 31 * h + (season != null ? season.getId() : 0);
+        return h;
     }
 
     public void matureColony() {
@@ -2366,11 +3055,16 @@ public class Colony {
     }
     
     public void refreshAntStats() {
+        if (isPopulationSummarized()) {
+            invalidateTotalConsumptionCache();
+            return;
+        }
         for (List<Ant> list : antGroups.values()) {
             for (Ant a : list) {
                 a.updateStatsFromColony(this);
             }
         }
+        invalidateTotalConsumptionCache();
     }
 
     public double getAverageAntAge(AntClass antClass) {

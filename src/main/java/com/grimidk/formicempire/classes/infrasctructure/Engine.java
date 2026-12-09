@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
@@ -12,6 +13,8 @@ import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.services.shared.SandboxCheatService;
 import com.grimidk.formicempire.classes.infrasctructure.audio.MusicService;
 import com.grimidk.formicempire.classes.infrasctructure.audio.SfxService;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlobalStatsService;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.managers.SaveManager;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
@@ -21,10 +24,10 @@ import com.grimidk.formicempire.classes.infrasctructure.diagnostics.SimulationDi
 import com.grimidk.formicempire.classes.infrasctructure.diagnostics.SimulationDiagnostics.Scope;
 
 public class Engine extends Thread {
-    private World world;
-    private GameSpeed speed = GameConstants.SPEED_NORMAL;
+    private volatile World world;
+    private volatile GameSpeed speed = GameConstants.SPEED_NORMAL;
     private final Semaphore semaphore;
-    private boolean killSwitch;
+    private volatile boolean killSwitch;
     private volatile boolean paused;
     private volatile boolean battleViewActive = false;
     
@@ -46,10 +49,11 @@ public class Engine extends Thread {
     private boolean allowTurboMode = false;
     private String screenSize = "1000x700";
     private boolean fullScreen = true;
+    private boolean borderless = true;
     private int autosaveFrequency = 1; // 1 = every month
+    private int lastPlayedSlotId = 0;
     
     private boolean daylightColorOverlayEnabled = true;
-    private boolean weatherColorOverlayEnabled = true;
     private boolean arachnophobiaMode = false;
     
     private int masterVolume = GameNumbers.VOLUME_DEFAULT_PERCENT;
@@ -63,8 +67,13 @@ public class Engine extends Thread {
     private boolean escapeKeyGameActions = true;
     private boolean showTooltips = true;
     private boolean disablePopups = false;
+    private boolean skipTutorials = false;
+    private boolean cheatRevealGlossary = false;
+    private final GlossaryDiscoveryService glossaryDiscoveryService = new GlossaryDiscoveryService();
+    private final GlobalStatsService globalStatsService = new GlobalStatsService();
     
     private boolean fuzzParasiteAnts = true;
+    private boolean autoSaveGeneratedMaps = true;
     private boolean showAuditMenu = false;
     private boolean showFpsCounter = false;
     private boolean overworldAutoRecenter = true;
@@ -74,6 +83,7 @@ public class Engine extends Thread {
     private boolean infiniteResearch = false;
     private boolean instantBuildings = false;
     private boolean assimilateAll = false;
+    private boolean allowNonOmniAssimilation = false;
     private boolean mapEditorEnabled = false;
     private boolean easyConquering = false;
     private boolean instantIntegration = false;
@@ -81,6 +91,8 @@ public class Engine extends Thread {
     private boolean cheatRevealMap = false;
     private boolean cheatRandomDisaster = false;
     private boolean cheatRandomWar = false;
+    private boolean cheatRandomWeather = false;
+    private boolean cheatHexEnvironmentPicker = false;
     private boolean animateWorldGen = true;
     private WorldGenStepListener worldGenStepListener;
     private int defaultRoleWorker = GameConstants.ROLE_FORAGER.getId();
@@ -124,6 +136,7 @@ public class Engine extends Thread {
         this.semaphore = new Semaphore(1);
         this.killSwitch = false;
         this.paused = true;
+        setDaemon(true);
         this.tradeManager = new TradeManager();
         this.addHourTickListener(this.tradeManager);
         this.settingsSaveManager = new SaveManager();
@@ -150,10 +163,35 @@ public class Engine extends Thread {
 
     public void loadGlobalSettings() {
         this.settingsSaveManager.loadSettings(this);
+        this.settingsSaveManager.loadGlossaryDiscoveries(this.glossaryDiscoveryService);
+        this.settingsSaveManager.loadGlobalStats(this.globalStatsService);
     }
 
     public void saveGlobalSettings() {
         this.settingsSaveManager.saveSettings(this);
+        flushGlossaryDiscoveries();
+        flushGlobalStats();
+    }
+
+    public GlossaryDiscoveryService getGlossaryDiscoveryService() {
+        return glossaryDiscoveryService;
+    }
+
+    public GlobalStatsService getGlobalStatsService() {
+        return globalStatsService;
+    }
+
+    public void flushGlossaryDiscoveries() {
+        if (this.glossaryDiscoveryService.isDirty()) {
+            this.settingsSaveManager.saveGlossaryDiscoveries(this.glossaryDiscoveryService);
+        }
+    }
+
+    public void flushGlobalStats() {
+        this.globalStatsService.checkpointSessionClock();
+        if (this.globalStatsService.isDirty()) {
+            this.settingsSaveManager.saveGlobalStats(this.globalStatsService);
+        }
     }
 
     public World getWorld() {
@@ -285,6 +323,34 @@ public class Engine extends Thread {
 
     public void setKillSwitch(boolean killSwitch) {
         this.killSwitch = killSwitch;
+    }
+
+    public void shutdown() {
+        this.globalStatsService.stopSessionClock();
+        flushGlobalStats();
+        this.paused = true;
+        this.killSwitch = true;
+        interrupt();
+    }
+
+    public boolean pauseAndWaitForIdle(long timeoutMs) {
+        this.paused = true;
+        interrupt();
+        if (!isAlive()) {
+            return true;
+        }
+        boolean acquired = false;
+        try {
+            acquired = semaphore.tryAcquire(Math.max(0L, timeoutMs), TimeUnit.MILLISECONDS);
+            return acquired;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } finally {
+            if (acquired) {
+                semaphore.release();
+            }
+        }
     }
 
     public void pauseEngine() {
@@ -430,20 +496,21 @@ public class Engine extends Thread {
                 continue;
             }
 
-            if (!paused) {
+            if (!paused && !killSwitch) {
                 semaphore.acquireUninterruptibly();
                 try {
-                    if (this.world != null) {
-                        int steps = (this.world.isSpectatorMode() && speed.getId() == GameSpeed.ID_HYPER_TURBO)
+                    World activeWorld = this.world;
+                    if (activeWorld != null && !killSwitch) {
+                        int steps = (activeWorld.isSpectatorMode() && speed.getId() == GameSpeed.ID_HYPER_TURBO)
                                 ? GameNumbers.SPECTATOR_HYPER_TURBO_MINUTES_PER_TICK
                                 : 1;
                         for (int i = 0; i < steps; i++) {
-                            if (paused || killSwitch || this.world == null) {
+                            if (paused || killSwitch || this.world != activeWorld) {
                                 break;
                             }
-                            this.world.runMinute();
+                            activeWorld.runMinute();
                         }
-                        if (this.world != null) {
+                        if (!killSwitch && this.world == activeWorld) {
                             notifyMinuteListeners();
                         }
                     }
@@ -493,6 +560,14 @@ public class Engine extends Thread {
         this.fullScreen = fullScreen;
     }
 
+    public boolean isBorderless() {
+        return borderless;
+    }
+
+    public void setBorderless(boolean borderless) {
+        this.borderless = borderless;
+    }
+
     public int getAutosaveFrequency() {
         return autosaveFrequency;
     }
@@ -507,14 +582,6 @@ public class Engine extends Thread {
 
     public void setDaylightColorOverlayEnabled(boolean daylightColorOverlayEnabled) {
         this.daylightColorOverlayEnabled = daylightColorOverlayEnabled;
-    }
-
-    public boolean isWeatherColorOverlayEnabled() {
-        return weatherColorOverlayEnabled;
-    }
-
-    public void setWeatherColorOverlayEnabled(boolean weatherColorOverlayEnabled) {
-        this.weatherColorOverlayEnabled = weatherColorOverlayEnabled;
     }
 
     public boolean isArachnophobiaMode() {
@@ -620,12 +687,36 @@ public class Engine extends Thread {
         this.disablePopups = disablePopups;
     }
 
+    public boolean isSkipTutorials() {
+        return skipTutorials;
+    }
+
+    public void setSkipTutorials(boolean skipTutorials) {
+        this.skipTutorials = skipTutorials;
+    }
+
+    public boolean isCheatRevealGlossary() {
+        return cheatRevealGlossary;
+    }
+
+    public void setCheatRevealGlossary(boolean cheatRevealGlossary) {
+        this.cheatRevealGlossary = cheatRevealGlossary;
+    }
+
     public boolean isFuzzParasiteAnts() {
         return fuzzParasiteAnts;
     }
 
     public void setFuzzParasiteAnts(boolean fuzzParasiteAnts) {
         this.fuzzParasiteAnts = fuzzParasiteAnts;
+    }
+
+    public boolean isAutoSaveGeneratedMaps() {
+        return autoSaveGeneratedMaps;
+    }
+
+    public void setAutoSaveGeneratedMaps(boolean autoSaveGeneratedMaps) {
+        this.autoSaveGeneratedMaps = autoSaveGeneratedMaps;
     }
 
     public boolean isShowAuditMenu() {
@@ -676,6 +767,14 @@ public class Engine extends Thread {
         this.assimilateAll = assimilateAll;
     }
 
+    public boolean isAllowNonOmniAssimilation() {
+        return allowNonOmniAssimilation;
+    }
+
+    public void setAllowNonOmniAssimilation(boolean allowNonOmniAssimilation) {
+        this.allowNonOmniAssimilation = allowNonOmniAssimilation;
+    }
+
     public boolean isEasyConquering() {
         return easyConquering;
     }
@@ -706,14 +805,17 @@ public class Engine extends Thread {
 
     public void setCheatFogOfWarToggle(boolean cheatFogOfWarToggle) {
         this.cheatFogOfWarToggle = cheatFogOfWarToggle;
+        if (!cheatFogOfWarToggle) {
+            this.cheatRevealMap = false;
+        }
     }
 
     public boolean isCheatRevealMap() {
-        return cheatRevealMap;
+        return cheatFogOfWarToggle && cheatRevealMap;
     }
 
     public void setCheatRevealMap(boolean cheatRevealMap) {
-        this.cheatRevealMap = cheatRevealMap;
+        this.cheatRevealMap = cheatFogOfWarToggle && cheatRevealMap;
     }
 
     public boolean isCheatRandomDisaster() {
@@ -730,6 +832,22 @@ public class Engine extends Thread {
 
     public void setCheatRandomWar(boolean cheatRandomWar) {
         this.cheatRandomWar = cheatRandomWar;
+    }
+
+    public boolean isCheatRandomWeather() {
+        return cheatRandomWeather;
+    }
+
+    public void setCheatRandomWeather(boolean cheatRandomWeather) {
+        this.cheatRandomWeather = cheatRandomWeather;
+    }
+
+    public boolean isCheatHexEnvironmentPicker() {
+        return cheatHexEnvironmentPicker;
+    }
+
+    public void setCheatHexEnvironmentPicker(boolean cheatHexEnvironmentPicker) {
+        this.cheatHexEnvironmentPicker = cheatHexEnvironmentPicker;
     }
 
     public boolean isAnimateWorldGen() {
@@ -758,7 +876,7 @@ public class Engine extends Thread {
                 || assimilateAll
                 || easyConquering
                 || instantIntegration
-                || cheatRevealMap;
+                || (cheatFogOfWarToggle && cheatRevealMap);
     }
 
     public void applySandboxTaintToActiveWorld() {
@@ -810,6 +928,16 @@ public class Engine extends Thread {
             return 1;
         }
         return Math.max(1, 1000 / hz);
+    }
+
+    public int getLastPlayedSlotId() {
+        return lastPlayedSlotId;
+    }
+
+    public void setLastPlayedSlotId(int lastPlayedSlotId) {
+        this.lastPlayedSlotId = (lastPlayedSlotId >= 1 && lastPlayedSlotId <= SaveManager.MAX_SAVE_SLOTS)
+                ? lastPlayedSlotId
+                : 0;
     }
 
     public int getDefaultRoleWorker() {

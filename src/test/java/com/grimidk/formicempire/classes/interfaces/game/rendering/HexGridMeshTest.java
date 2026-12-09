@@ -6,7 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -185,5 +193,57 @@ class HexGridMeshTest {
         java.awt.Point coord = HexMapGeometry.flatTopAxialRound(face.centerX, face.centerY, 20);
         assertEquals(2, coord.x);
         assertEquals(3, coord.y);
+    }
+
+    @Test
+    void spatialClipQueriesMatchLinearScanAndPaintFog() {
+        List<Hex> grid = new ArrayList<>();
+        Map<Long, Hex> lookup = new HashMap<>();
+        for (int r = -8; r < 8; r++) {
+            for (int col = -12; col < 12; col++) {
+                int q = col - (r >> 1);
+                Hex h = hex(q, r);
+                grid.add(h);
+                lookup.put((((long) q) << 32) ^ (r & 0xffffffffL), h);
+            }
+        }
+        HexGridMesh mesh = HexGridMesh.build(grid, 0, 0, 14.0, (q, r) -> lookup.get((((long) q) << 32) ^ (r & 0xffffffffL)));
+
+        Rectangle partialClip = new Rectangle(-90, -60, 180, 120);
+        Set<HexGridMesh.Face> expectedFaces = new HashSet<>();
+        for (HexGridMesh.Face f : mesh.faces()) {
+            if (f.intersects(partialClip)) {
+                expectedFaces.add(f);
+            }
+        }
+        Set<HexGridMesh.Face> actualFaces = new HashSet<>();
+        mesh.forEachFaceInClip(partialClip, actualFaces::add);
+        assertEquals(expectedFaces, actualFaces);
+        assertTrue(actualFaces.size() < mesh.faces().size());
+
+        Set<HexGridMesh.Edge> expectedEdges = new HashSet<>();
+        for (HexGridMesh.Edge e : mesh.edges()) {
+            double minX = Math.min(e.a.x, e.b.x);
+            double maxX = Math.max(e.a.x, e.b.x);
+            double minY = Math.min(e.a.y, e.b.y);
+            double maxY = Math.max(e.a.y, e.b.y);
+            if (!(maxX < partialClip.x || minX > partialClip.x + partialClip.width || maxY < partialClip.y || minY > partialClip.y + partialClip.height)) {
+                expectedEdges.add(e);
+            }
+        }
+        Set<HexGridMesh.Edge> actualEdges = new HashSet<>();
+        mesh.forEachEdgeInClip(partialClip, actualEdges::add);
+        assertEquals(expectedEdges, actualEdges);
+
+        BufferedImage img = new BufferedImage(120, 120, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            g.translate(60, 60);
+            mesh.paintFog(g, new Color(15, 20, 30, 200), h -> h.getQ() == 0 && h.getR() == 0);
+        } finally {
+            g.dispose();
+        }
+        assertTrue(img.getRGB(60, 60) == 0);
+        assertTrue(img.getRGB(5, 5) != 0);
     }
 }

@@ -9,48 +9,33 @@ import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants
 import com.grimidk.formicempire.classes.interfaces.MainFrame;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.util.GameControlKeyBindings;
+import com.grimidk.formicempire.classes.interfaces.ui.util.InWindowDialog;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiResourceLoader;
 
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.GraphicsEnvironment;
-import java.awt.Rectangle;
-import java.awt.Window;
-import java.util.ArrayList;
-import java.util.List;
 
 final class BattleDialogSupport {
 
     private static final Dimension SPEED_ICON_SLOT_SIZE = new Dimension(32, 32);
 
-    private final List<Window> hiddenWindows = new ArrayList<>();
     private JLabel dateTimeLabel;
     private JLabel tickLabel;
     private JButton playPauseButton;
     private Runnable minuteListener;
     private Engine boundEngine;
 
-    void openFullScreen(JDialog dialog, Window owner, Engine engine) {
-        hiddenWindows.clear();
-        if (owner != null) {
-            for (Window w : owner.getOwnedWindows()) {
-                if (w != null && w != dialog && w.isVisible()
-                        && (!(w instanceof java.awt.Dialog d) || d.getModalityType() == java.awt.Dialog.ModalityType.MODELESS)) {
-                    hiddenWindows.add(w);
-                    w.setVisible(false);
-                }
-            }
-        }
+    void openFullScreen(InWindowDialog dialog, Component owner, Engine engine) {
         boundEngine = engine;
         if (boundEngine != null) {
             boundEngine.setBattleViewActive(true);
@@ -59,15 +44,7 @@ final class BattleDialogSupport {
             }
             boundEngine.addTickListener(minuteListener);
         }
-        Window boundsRef = (owner instanceof MainFrame)
-                ? owner
-                : (owner != null && SwingUtilities.getWindowAncestor(owner) != null
-                        ? SwingUtilities.getWindowAncestor(owner)
-                        : owner);
-        Rectangle bounds = (boundsRef != null && boundsRef.isShowing())
-                ? boundsRef.getBounds()
-                : GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-        dialog.setBounds(bounds);
+        dialog.setFillParent(true);
         GameControlKeyBindings.register(
                 dialog.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW),
                 dialog.getRootPane().getActionMap(),
@@ -84,15 +61,9 @@ final class BattleDialogSupport {
             }
             boundEngine = null;
         }
-        for (Window w : hiddenWindows) {
-            if (w != null && w.isDisplayable()) {
-                w.setVisible(true);
-            }
-        }
-        hiddenWindows.clear();
     }
 
-    void populateSpeedControlBar(JPanel targetPanel, Engine engine, Window owner, Runnable onClose) {
+    void populateSpeedControlBar(JPanel targetPanel, Engine engine, Component owner, Runnable onClose) {
         targetPanel.removeAll();
         targetPanel.setLayout(new FlowLayout(FlowLayout.CENTER, 8, 4));
         targetPanel.setBackground(AssetStyles.BACKGROUND_SECONDARY);
@@ -208,7 +179,7 @@ final class BattleDialogSupport {
         button.setMaximumSize(SPEED_ICON_SLOT_SIZE);
     }
 
-    private void changeSpeed(Engine engine, Window owner, int direction) {
+    private void changeSpeed(Engine engine, Component owner, int direction) {
         if (engine == null) {
             return;
         }
@@ -217,7 +188,7 @@ final class BattleDialogSupport {
         updateControls(engine);
     }
 
-    private void togglePause(Engine engine, Window owner) {
+    private void togglePause(Engine engine, Component owner) {
         if (engine == null) {
             return;
         }
@@ -226,8 +197,9 @@ final class BattleDialogSupport {
         updateControls(engine);
     }
 
-    private static void syncOwnerGamePanel(Engine engine, Window owner) {
-        if (owner instanceof MainFrame mf && mf.getGamePanel() != null) {
+    private static void syncOwnerGamePanel(Engine engine, Component owner) {
+        MainFrame mf = InWindowDialog.resolveMainFrame(owner);
+        if (mf != null && mf.getGamePanel() != null) {
             mf.getGamePanel().onGameSpeedChanged();
             mf.getGamePanel().updateSpeedLabel();
             mf.getGamePanel().updateStatusIndicator(engine.isPaused());

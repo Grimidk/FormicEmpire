@@ -2,28 +2,45 @@ package com.grimidk.formicempire.classes.interfaces;
 
 import javax.swing.*;
 
+import com.grimidk.formicempire.classes.constants.unlocks.Synergy;
 import com.grimidk.formicempire.classes.constants.unlocks.Upgrade;
+import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.Savefile;
+import com.grimidk.formicempire.classes.infrasctructure.World;
+import com.grimidk.formicempire.classes.infrasctructure.audio.SfxService;
+import com.grimidk.formicempire.classes.infrasctructure.managers.CheatCodeTracker;
 import com.grimidk.formicempire.classes.infrasctructure.managers.SaveManager;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TriggerManager;
 import com.grimidk.formicempire.classes.infrasctructure.diagnostics.FrameRateTracker;
+import com.grimidk.formicempire.classes.interfaces.game.TriggerTutorialCatalog;
+import com.grimidk.formicempire.classes.interfaces.game.TriggerTutorialCatalog.ActionTarget;
+import com.grimidk.formicempire.classes.interfaces.game.TriggerTutorialCatalog.GuideSpec;
+import com.grimidk.formicempire.classes.interfaces.game.TutorialSpotlightOverlay;
+import com.grimidk.formicempire.classes.interfaces.game.TutorialSpotlightOverlay.SpotlightStep;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 import com.grimidk.formicempire.classes.interfaces.ui.FpsOverlayPanel;
+import com.grimidk.formicempire.classes.interfaces.ui.util.DialogOverlayHost;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiCursors;
+import com.grimidk.formicempire.classes.interfaces.ui.util.UiIconTooltips;
 import com.grimidk.formicempire.classes.interfaces.ui.util.UiOptionPane;
 import com.grimidk.formicempire.classes.interfaces.menu.MenuChaoticPanel;
+import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.registries.SoundEffects;
 import com.grimidk.formicempire.classes.infrasctructure.util.MacOsNativeFullscreen;
 
 import java.awt.*;
 import java.awt.event.AWTEventListener;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowFocusListener;
+import java.util.List;
 public class MainFrame extends JFrame implements TriggerManager.TriggerListener {
     public static final String CARD_INTRO = "INTRO";
     public static final String CARD_INIT = "INIT";
@@ -61,6 +78,18 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
     private Timer macFullscreenVerifyTimer;
     private final FrameRateTracker frameRateTracker = new FrameRateTracker();
     private FpsOverlayPanel fpsOverlayPanel;
+    private final CheatCodeTracker glossaryCheatTracker = new CheatCodeTracker();
+    private int consumedCheatKeyCode = -1;
+    private KeyEventDispatcher cheatCodeDispatcher;
+    private TutorialSpotlightOverlay spotlightOverlay;
+    private final DialogOverlayHost dialogOverlayHost;
+    private boolean mainMenuLoaded = true;
+    private boolean spotlightHiddenByOverlay;
+    private boolean pendingBorderlessReapply;
+    private boolean exiting;
+    private boolean exitConfirmOpen;
+    private boolean wasPausedBeforeSpotlight;
+    private boolean spotlightPauseOwned;
 
     private static final int MAC_FULLSCREEN_MAX_RETRIES = 6;
     private static final int MAC_FULLSCREEN_VERIFY_MS = 1600;
@@ -82,6 +111,15 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
         cursorPressed = false;
         window.setCursor(cursorNormal);
         clearInheritedCursors(window);
+    }
+
+    public void applyGameCursors(Container container) {
+        if (container == null || cursorNormal == null) {
+            return;
+        }
+        cursorPressed = false;
+        container.setCursor(cursorNormal);
+        clearInheritedCursors(container);
     }
 
     private void clearInheritedCursors(Container container) {
@@ -198,10 +236,15 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
         cards.add(gamePanel, CARD_GAME);
 
         menuChaoticPanel = new MenuChaoticPanel();
+        menuChaoticPanel.prewarmInBackground();
         fpsOverlayPanel = new FpsOverlayPanel(frameRateTracker);
+        spotlightOverlay = new TutorialSpotlightOverlay();
+        dialogOverlayHost = new DialogOverlayHost(this);
         JLayeredPane layeredPane = new JLayeredPane();
         layeredPane.add(menuChaoticPanel, JLayeredPane.DEFAULT_LAYER);
         layeredPane.add(cards, JLayeredPane.PALETTE_LAYER);
+        layeredPane.add(spotlightOverlay, Integer.valueOf(JLayeredPane.PALETTE_LAYER + 50));
+        layeredPane.add(dialogOverlayHost, JLayeredPane.MODAL_LAYER);
         layeredPane.add(fpsOverlayPanel, JLayeredPane.DRAG_LAYER);
         Runnable visualFrameListener = () -> {
             if (engine.isShowFpsCounter()) {
@@ -216,6 +259,9 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
             int h = Math.max(0, size.height);
             menuChaoticPanel.setBounds(0, 0, w, h);
             cards.setBounds(0, 0, w, h);
+            spotlightOverlay.setBounds(0, 0, w, h);
+            dialogOverlayHost.setBounds(0, 0, w, h);
+            dialogOverlayHost.onHostResized();
             fpsOverlayPanel.setBounds(0, 0, w, h);
         };
         layeredPane.addComponentListener(new ComponentAdapter() {
@@ -269,8 +315,76 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
         });
 
         applyEngineSettings();
+        installCheatCodeDispatcher();
         
         LanguageStrings.addListener(translationRefresh);
+    }
+
+    private void installCheatCodeDispatcher() {
+        if (cheatCodeDispatcher != null) {
+            return;
+        }
+        cheatCodeDispatcher = e -> {
+            if (!CARD_INIT.equals(currentCard) || hasActiveOverlayDialog()) {
+                return false;
+            }
+            Component source = e.getComponent();
+            if (source == null || SwingUtilities.getWindowAncestor(source) != this) {
+                return false;
+            }
+            int id = e.getID();
+            if (id == KeyEvent.KEY_TYPED) {
+                char ch = e.getKeyChar();
+                if ((consumedCheatKeyCode == KeyEvent.VK_SPACE && ch == ' ')
+                        || (consumedCheatKeyCode == KeyEvent.VK_ENTER && (ch == '\n' || ch == '\r'))) {
+                    return true;
+                }
+                return false;
+            }
+            if (id == KeyEvent.KEY_RELEASED) {
+                if (consumedCheatKeyCode != -1 && e.getKeyCode() == consumedCheatKeyCode) {
+                    consumedCheatKeyCode = -1;
+                    return true;
+                }
+                return false;
+            }
+            if (id != KeyEvent.KEY_PRESSED) {
+                return false;
+            }
+            CheatCodeTracker.Result result = glossaryCheatTracker.onKeyPressed(e.getKeyCode());
+            if (result == CheatCodeTracker.Result.CONSUME_PENDING) {
+                consumedCheatKeyCode = e.getKeyCode();
+                return true;
+            }
+            if (result == CheatCodeTracker.Result.COMPLETED) {
+                consumedCheatKeyCode = e.getKeyCode();
+                discoverAllGlossaryFromCode();
+                return true;
+            }
+            return false;
+        };
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(cheatCodeDispatcher);
+    }
+
+    private void discoverAllGlossaryFromCode() {
+        engine.getGlossaryDiscoveryService().discoverAll();
+        engine.flushGlossaryDiscoveries();
+        markHelpDirty();
+        SfxService.play(SoundEffects.ASSIMILATION);
+        SwingUtilities.invokeLater(() -> UiOptionPane.showMessageDialog(
+                this,
+                LanguageStrings.get(LanguageStrings.CHEAT_GLOSSARY_REVEALED_MSG),
+                LanguageStrings.get(LanguageStrings.CHEAT_GLOSSARY_REVEALED_TITLE),
+                JOptionPane.INFORMATION_MESSAGE));
+    }
+
+    public void markHelpDirty() {
+        if (helpPanel != null) {
+            helpPanel.markDirty();
+        }
+        if (gamePanel != null) {
+            gamePanel.refreshHelpDialogIfOpen();
+        }
     }
 
     public void applyTheme() {
@@ -286,6 +400,12 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
         saveSelectPanel.refreshTheme();
         initPanel.refreshTheme();
         gamePanel.refreshTheme();
+        if (spotlightOverlay != null) {
+            spotlightOverlay.refreshTheme();
+        }
+        if (dialogOverlayHost != null) {
+            dialogOverlayHost.refreshTheme();
+        }
     }
 
     public void requestExit() {
@@ -293,13 +413,30 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
     }
     
     private void handleExit() {
+        if (exiting || exitConfirmOpen) {
+            return;
+        }
         if (gamePanel.isEngineStarted() && engine.isConfirmOnQuit()) {
-            int res = UiOptionPane.showConfirmDialog(this, 
-                LanguageStrings.get(LanguageStrings.UI_CONFIRM_EXIT_MSG), 
-                LanguageStrings.get(LanguageStrings.UI_CONFIRM_EXIT_TITLE), 
-                JOptionPane.YES_NO_OPTION);
+            exitConfirmOpen = true;
+            boolean wasPaused = engine.isPaused();
+            if (!wasPaused) {
+                engine.pauseEngine();
+                gamePanel.updateStatusIndicator(true);
+            }
+            int res;
+            try {
+                res = UiOptionPane.showConfirmDialog(this,
+                        LanguageStrings.get(LanguageStrings.UI_CONFIRM_EXIT_MSG),
+                        LanguageStrings.get(LanguageStrings.UI_CONFIRM_EXIT_TITLE),
+                        JOptionPane.YES_NO_OPTION);
+            } finally {
+                exitConfirmOpen = false;
+            }
             if (res == JOptionPane.YES_OPTION) {
                 shutdownAndExit();
+            } else if (!wasPaused && gamePanel.isEngineStarted()) {
+                engine.resumeEngine();
+                gamePanel.updateStatusIndicator(false);
             }
         } else {
             shutdownAndExit();
@@ -307,21 +444,41 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
     }
 
     private void shutdownAndExit() {
-        gamePanel.endSession();
+        if (exiting) {
+            return;
+        }
+        exiting = true;
+        engine.shutdown();
+        setVisible(false);
+        dismissSpotlightSilently();
+        gamePanel.endSessionForExit();
         menuChaoticPanel.setActive(false);
         LanguageStrings.removeListener(translationRefresh);
+        if (cursorEventListener != null) {
+            Toolkit.getDefaultToolkit().removeAWTEventListener(cursorEventListener);
+            cursorEventListener = null;
+        }
+        if (cheatCodeDispatcher != null) {
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(cheatCodeDispatcher);
+            cheatCodeDispatcher = null;
+        }
+        SaveManager.shutdownSharedExecutorNow();
         if (engine.getMusicService() != null) {
             engine.getMusicService().shutdown();
         }
         if (engine.getSfxService() != null) {
             engine.getSfxService().shutdown();
         }
-        engine.pauseEngine();
-        SaveManager.shutdownSharedExecutor();
-        if (cursorEventListener != null) {
-            Toolkit.getDefaultToolkit().removeAWTEventListener(cursorEventListener);
-            cursorEventListener = null;
-        }
+        Thread exitWatchdog = new Thread(() -> {
+            try {
+                Thread.sleep(2500L);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            Runtime.getRuntime().halt(0);
+        }, "exit-watchdog");
+        exitWatchdog.setDaemon(true);
+        exitWatchdog.start();
         System.exit(0);
     }
     
@@ -334,6 +491,47 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
         settingsPanel.refreshTranslations();
         gamePanel.refreshTranslations();
         helpPanel.refreshTranslations();
+        UiIconTooltips.refreshTree(this);
+        if (dialogOverlayHost != null) {
+            dialogOverlayHost.refreshTranslations();
+        }
+        for (Window owned : getOwnedWindows()) {
+            UiIconTooltips.refreshTree(owned);
+        }
+    }
+
+    public DialogOverlayHost getDialogOverlayHost() {
+        return dialogOverlayHost;
+    }
+
+    public boolean hasActiveOverlayDialog() {
+        return dialogOverlayHost != null && dialogOverlayHost.hasActiveDialog();
+    }
+
+    public void onOverlayStackChanged(boolean hasActive) {
+        if (hasActive) {
+            cards.setVisible(false);
+            menuChaoticPanel.setActive(false);
+            menuChaoticPanel.setVisible(false);
+            if (spotlightOverlay != null && spotlightOverlay.isVisible()) {
+                spotlightHiddenByOverlay = true;
+                spotlightOverlay.setVisible(false);
+            }
+            return;
+        }
+        boolean showCards = mainMenuLoaded || CARD_GAME.equals(currentCard);
+        cards.setVisible(showCards);
+        boolean showcaseActive = mainMenuLoaded && (CARD_INIT.equals(currentCard) || CARD_SAVE.equals(currentCard));
+        menuChaoticPanel.setVisible(mainMenuLoaded);
+        menuChaoticPanel.setActive(showcaseActive);
+        if (spotlightOverlay != null && (spotlightHiddenByOverlay || spotlightOverlay.isSpotlightVisible())) {
+            spotlightHiddenByOverlay = false;
+            spotlightOverlay.setVisible(spotlightOverlay.isSpotlightVisible());
+        }
+        if (CARD_GAME.equals(currentCard) && gamePanel != null && gamePanel.isEngineStarted()) {
+            gamePanel.onOverlayDialogsClosed();
+        }
+        SwingUtilities.invokeLater(this::requestFocusInWindow);
     }
 
     public String getMenuReturnCard() {
@@ -345,15 +543,22 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
     }
 
     public void setMainMenuLoaded(boolean loaded) {
+        this.mainMenuLoaded = loaded;
         if (!loaded) {
             menuChaoticPanel.setActive(false);
             menuChaoticPanel.setVisible(false);
             cards.setVisible(false);
-        } else {
+        } else if (!hasActiveOverlayDialog()) {
             menuChaoticPanel.setVisible(true);
             cards.setVisible(true);
             boolean showcaseActive = CARD_INIT.equals(currentCard) || CARD_SAVE.equals(currentCard);
             menuChaoticPanel.setActive(showcaseActive);
+        }
+    }
+
+    public void skipMenuBackgroundSimulation() {
+        if (menuChaoticPanel != null) {
+            menuChaoticPanel.skipToNextScenario();
         }
     }
 
@@ -411,6 +616,22 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
     }
 
     public void syncDisplayModeAfterShown() {
+        if (engine.isBorderless()) {
+            macFullscreenEnsurePending = false;
+            macFullscreenRetryCount = 0;
+            cancelMacFullscreenVerifyTimer();
+            if (MacOsNativeFullscreen.isMac()) {
+                MacOsNativeFullscreen.requestForeground();
+            }
+            SwingUtilities.invokeLater(() -> {
+                reapplyBorderlessChrome();
+                validate();
+                repaint();
+                applyGameCursors(this);
+                notifyGeometryChanged();
+            });
+            return;
+        }
         if (!MacOsNativeFullscreen.isMac()) {
             if (engine.isFullScreen()) {
                 SwingUtilities.invokeLater(() -> {
@@ -507,10 +728,24 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
 
     private void reapplyWindowChrome() {
         Runnable apply = () -> {
-            if (MacOsNativeFullscreen.isMac()) {
-                reapplyMacOsFullscreen();
+            if (engine.isBorderless()) {
+                macFullscreenEnsurePending = false;
+                macFullscreenRetryCount = 0;
+                cancelMacFullscreenVerifyTimer();
+                if (MacOsNativeFullscreen.isMac() && macNativeFullscreenActive) {
+                    pendingBorderlessReapply = true;
+                    MacOsNativeFullscreen.requestToggle(this);
+                    return;
+                }
+                pendingBorderlessReapply = false;
+                reapplyBorderlessChrome();
             } else {
-                reapplyBorderlessFullscreen();
+                pendingBorderlessReapply = false;
+                if (MacOsNativeFullscreen.isMac()) {
+                    reapplyMacOsFullscreen();
+                } else {
+                    reapplyBorderlessFullscreen();
+                }
             }
             validate();
             repaint();
@@ -555,7 +790,12 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
                     macNativeFullscreenActive = false;
                     macFullscreenEnsurePending = false;
                     macFullscreenRetryCount = 0;
-                    if (engine.isFullScreen()) {
+                    if (pendingBorderlessReapply && engine.isBorderless()) {
+                        pendingBorderlessReapply = false;
+                        SwingUtilities.invokeLater(this::reapplyWindowChrome);
+                        return;
+                    }
+                    if (!engine.isBorderless() && engine.isFullScreen()) {
                         engine.setFullScreen(false);
                     }
                     if (!engine.isFullScreen()) {
@@ -656,10 +896,48 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
         scheduleMacFullscreenVerification();
     }
 
+    private void reapplyBorderlessChrome() {
+        boolean wantFullscreen = engine.isFullScreen();
+        setUndecoratedIfNeeded(true);
+        setResizable(true);
+        if (wantFullscreen) {
+            setExtendedState(JFrame.NORMAL);
+            setBounds(resolveBorderlessFullscreenBounds(getGraphicsConfiguration()));
+        } else {
+            setExtendedState(JFrame.NORMAL);
+            applyWindowedSizeFromEngine();
+        }
+    }
+
     private void reapplyBorderlessFullscreen() {
         boolean wantFullscreen = engine.isFullScreen();
-        boolean needUndecorated = wantFullscreen;
+        boolean needUndecorated = wantFullscreen && engine.isBorderless();
 
+        setUndecoratedIfNeeded(needUndecorated);
+
+        if (wantFullscreen) {
+            setResizable(true);
+            setExtendedState(JFrame.NORMAL);
+            if (needUndecorated) {
+                setBounds(resolveBorderlessFullscreenBounds(getGraphicsConfiguration()));
+            } else {
+                GraphicsConfiguration gc = getGraphicsConfiguration();
+                if (gc != null) {
+                    setBounds(gc.getBounds());
+                } else {
+                    Dimension screenSize = Toolkit.getDefaultToolkit().getScreenSize();
+                    setBounds(0, 0, screenSize.width, screenSize.height);
+                }
+                setExtendedState(JFrame.MAXIMIZED_BOTH);
+            }
+        } else {
+            setResizable(true);
+            setExtendedState(JFrame.NORMAL);
+            applyWindowedSizeFromEngine();
+        }
+    }
+
+    private void setUndecoratedIfNeeded(boolean needUndecorated) {
         if (isUndecorated() != needUndecorated) {
             boolean wasVisible = isVisible();
             if (wasVisible) {
@@ -672,23 +950,6 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
             if (wasVisible) {
                 setVisible(true);
             }
-        }
-
-        if (wantFullscreen) {
-            setResizable(true);
-            setExtendedState(JFrame.NORMAL);
-            GraphicsConfiguration gc = getGraphicsConfiguration();
-            if (gc != null) {
-                setBounds(gc.getBounds());
-            } else {
-                Dimension screenSize = Toolkit.getDefaultToolkit().getScreenSize();
-                setBounds(0, 0, screenSize.width, screenSize.height);
-            }
-            setExtendedState(JFrame.MAXIMIZED_BOTH);
-        } else {
-            setResizable(true);
-            setExtendedState(JFrame.NORMAL);
-            applyWindowedSizeFromEngine();
         }
     }
 
@@ -723,6 +984,45 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
         }
     }
 
+    static Rectangle resolveBorderlessFullscreenBounds(GraphicsConfiguration gc) {
+        if (gc == null) {
+            return resolveUsableWindowBounds();
+        }
+        return resolveBorderlessFullscreenBounds(
+                gc.getBounds(),
+                Toolkit.getDefaultToolkit().getScreenInsets(gc),
+                MacOsNativeFullscreen.isMac(),
+                GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
+    }
+
+    static Rectangle resolveBorderlessFullscreenBounds(
+            Rectangle screenBounds,
+            Insets insets,
+            boolean isMac,
+            Rectangle maximumWindowBounds) {
+        if (screenBounds == null || screenBounds.width <= 0 || screenBounds.height <= 0) {
+            return resolveUsableWindowBounds();
+        }
+        int topInset = insets != null ? Math.max(0, insets.top) : 0;
+        int leftInset = insets != null ? Math.max(0, insets.left) : 0;
+        int rightInset = insets != null ? Math.max(0, insets.right) : 0;
+        int bottomInset = insets != null ? Math.max(0, insets.bottom) : 0;
+
+        if (isMac && topInset == 0 && maximumWindowBounds != null && maximumWindowBounds.intersects(screenBounds)) {
+            topInset = Math.max(0, maximumWindowBounds.y - screenBounds.y);
+            if (bottomInset == 0) {
+                bottomInset = Math.max(0,
+                        (screenBounds.y + screenBounds.height) - (maximumWindowBounds.y + maximumWindowBounds.height));
+            }
+        }
+
+        int x = screenBounds.x + leftInset;
+        int y = screenBounds.y + topInset;
+        int width = Math.max(640, screenBounds.width - leftInset - rightInset);
+        int height = Math.max(480, screenBounds.height - topInset - bottomInset);
+        return new Rectangle(x, y, width, height);
+    }
+
     static Rectangle resolveUsableWindowBounds() {
         GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
         Rectangle max = ge.getMaximumWindowBounds();
@@ -734,6 +1034,19 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
     }
 
     public void showCard(String card) {
+        if (!CARD_GAME.equals(card)) {
+            dismissSpotlightSilently();
+        }
+        if (CARD_INIT.equals(card)) {
+            glossaryCheatTracker.reset();
+            consumedCheatKeyCode = -1;
+            try {
+                initPanel.refreshMenuOptions();
+            } catch (Exception ignore) {}
+        } else {
+            glossaryCheatTracker.reset();
+            consumedCheatKeyCode = -1;
+        }
         if (CARD_SAVE.equals(card)) {
             try {
                 saveSelectPanel.refreshSlots();
@@ -749,12 +1062,18 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
                 helpPanel.ensureTabsContentCurrent();
             } catch (Exception ignore) {}
         }
+        boolean leavingIntro = CARD_INTRO.equals(this.currentCard);
         this.currentCard = card;
-        menuChaoticPanel.setVisible(true);
-        cards.setVisible(true);
-        cardLayout.show(cards, card);
-        boolean showcaseActive = CARD_INIT.equals(card) || CARD_SAVE.equals(card);
+        if (leavingIntro && CARD_INIT.equals(card) && initPanel != null) {
+            initPanel.armIntroClickGuard();
+        }
+        boolean showCards = mainMenuLoaded || CARD_GAME.equals(card);
+        cards.setVisible(!hasActiveOverlayDialog() && showCards);
+        boolean showcaseActive = !hasActiveOverlayDialog() && mainMenuLoaded
+                && (CARD_INIT.equals(card) || CARD_SAVE.equals(card));
+        menuChaoticPanel.setVisible(showcaseActive || (mainMenuLoaded && !hasActiveOverlayDialog()));
         menuChaoticPanel.setActive(showcaseActive);
+        cardLayout.show(cards, card);
         syncMusicForCard(card);
         applyGameCursors(this);
         SwingUtilities.invokeLater(() -> {
@@ -780,42 +1099,158 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
         }
     }
 
+    public void refreshInitMenuOptions() {
+        if (initPanel != null) {
+            initPanel.refreshMenuOptions();
+        }
+    }
+
     public void openGameWithSave(Savefile savefile) {
+        dismissSpotlightSilently();
+        if (savefile != null && savefile.getId() >= 1 && savefile.getId() <= SaveManager.MAX_SAVE_SLOTS) {
+            if (engine.getLastPlayedSlotId() != savefile.getId()) {
+                engine.setLastPlayedSlotId(savefile.getId());
+                engine.saveGlobalSettings();
+            }
+        }
         showCard(CARD_GAME);
         gamePanel.enterWithSavefile(savefile);
         applyRuntimeSettings();
     }
     
-    @Override
-    public void onUpgradeTriggered(Upgrade unlockedUpgrade, String title, String message) {
-        if (engine.isDisablePopups()) {
-            if (gamePanel != null) {
-                gamePanel.forceControlPanelMenuRefresh();
-                gamePanel.refreshAllGUIData();
-            }
+    public boolean isSpotlightActive() {
+        return spotlightOverlay != null && spotlightOverlay.isSpotlightVisible();
+    }
+
+    public void startSpotlightTour(List<SpotlightStep> steps) {
+        if (spotlightOverlay == null || steps == null || steps.isEmpty()) {
             return;
         }
+        captureSpotlightPause();
+        spotlightOverlay.showTour(steps, this::onSpotlightClosed);
+    }
 
-        boolean wasPaused = engine.isPaused();
-        if (!wasPaused) {
+    public void dismissSpotlight() {
+        if (spotlightOverlay != null && spotlightOverlay.isSpotlightVisible()) {
+            spotlightOverlay.dismiss();
+        }
+    }
+
+    public void dismissSpotlightSilently() {
+        spotlightPauseOwned = false;
+        if (spotlightOverlay != null) {
+            spotlightOverlay.dismissSilently();
+        }
+    }
+
+    private void captureSpotlightPause() {
+        if (spotlightPauseOwned) {
+            return;
+        }
+        wasPausedBeforeSpotlight = engine.isPaused();
+        spotlightPauseOwned = true;
+        if (!wasPausedBeforeSpotlight) {
             engine.pauseEngine();
             if (gamePanel != null) {
                 gamePanel.updateStatusIndicator(true);
             }
         }
+    }
 
-        UiOptionPane.showForegroundMessageDialog(this, message, title, JOptionPane.INFORMATION_MESSAGE);
-
-        if (!wasPaused) {
+    private void onSpotlightClosed() {
+        boolean shouldResume = spotlightPauseOwned && !wasPausedBeforeSpotlight && CARD_GAME.equals(currentCard);
+        spotlightPauseOwned = false;
+        if (shouldResume) {
             engine.resumeEngine();
             if (gamePanel != null) {
                 gamePanel.updateStatusIndicator(false);
             }
         }
-
         if (gamePanel != null) {
             gamePanel.forceControlPanelMenuRefresh();
             gamePanel.refreshAllGUIData();
+        }
+    }
+
+    @Override
+    public void onUpgradeTriggered(Upgrade unlockedUpgrade, String title, String message) {
+        onUpgradeTriggered(unlockedUpgrade, title, message, true);
+    }
+
+    @Override
+    public void onUpgradeTriggered(Upgrade unlockedUpgrade, String title, String message, boolean newlyDiscovered) {
+        GuideSpec spec = TriggerTutorialCatalog.resolve(unlockedUpgrade);
+        ImageIcon icon = unlockedUpgrade != null ? unlockedUpgrade.getIcon() : null;
+        presentUnlockGuide(title, message, icon, spec, newlyDiscovered);
+    }
+
+    @Override
+    public void onSynergyTriggered(Synergy synergy, String title, String message, boolean newlyDiscovered) {
+        GuideSpec spec = TriggerTutorialCatalog.resolveSynergy(synergy);
+        ImageIcon icon = synergy != null ? synergy.getIcon() : null;
+        presentUnlockGuide(title, message, icon, spec, newlyDiscovered);
+    }
+
+    private void presentUnlockGuide(String title, String message, ImageIcon icon, GuideSpec spec, boolean newlyDiscovered) {
+        if (gamePanel != null) {
+            gamePanel.forceControlPanelMenuRefresh();
+            gamePanel.markActionNew(spec.actionTarget());
+            gamePanel.refreshAllGUIData();
+        }
+
+        if (engine.isDisablePopups()) {
+            logDisabledTriggerPopup(title, message);
+            return;
+        }
+
+        if (!newlyDiscovered && engine.isSkipTutorials()) {
+            logDisabledTriggerPopup(title, message);
+            if (gamePanel != null) {
+                gamePanel.postUnlockAlert(spec.actionTarget(), title, message, icon, spec.majorPillar());
+            }
+            return;
+        }
+
+        captureSpotlightPause();
+        String primaryLabel = TriggerTutorialCatalog.formatActionLabel(spec);
+        ActionTarget actionTarget = spec.actionTarget();
+        int helpTab = spec.helpTabIndex();
+        boolean majorPillar = spec.majorPillar();
+
+        SpotlightStep step = new SpotlightStep(
+                title,
+                message,
+                icon,
+                spec.hotkeyText(),
+                () -> gamePanel != null ? gamePanel.resolveHudTarget(spec.hudTarget()) : null,
+                primaryLabel,
+                (actionTarget != ActionTarget.NONE && gamePanel != null)
+                        ? () -> gamePanel.openActionTarget(actionTarget)
+                        : null,
+                LanguageStrings.get(LanguageStrings.SPOTLIGHT_VIEW_IN_HELP),
+                gamePanel != null ? () -> gamePanel.showHelpDialog(helpTab) : null,
+                (majorPillar && actionTarget != ActionTarget.NONE && gamePanel != null)
+                        ? () -> gamePanel.postUnlockAlert(actionTarget, title, message, icon, true)
+                        : null);
+        spotlightOverlay.enqueueTriggerStep(step, this::onSpotlightClosed);
+    }
+
+    private void logDisabledTriggerPopup(String title, String message) {
+        World world = engine.getWorld();
+        if (world == null) {
+            return;
+        }
+        Colony logTarget = null;
+        Dynasty playerDynasty = world.findPlayerDynasty();
+        if (playerDynasty != null) {
+            logTarget = playerDynasty.getCapital();
+        }
+        if (logTarget == null && world.getActiveHex() != null) {
+            logTarget = world.getActiveHex().getColony();
+        }
+        if (logTarget != null) {
+            String summary = (title != null && !title.isBlank()) ? title + ": " + message : message;
+            logTarget.logEvent(ColonyLogPrefixes.INFO + " " + summary);
         }
     }
     
@@ -862,6 +1297,7 @@ public class MainFrame extends JFrame implements TriggerManager.TriggerListener 
     }
     
     private void handleQuitToMenu() {
+        dismissSpotlightSilently();
         if (gamePanel != null) {
             gamePanel.quitToMenuWithoutSaving();
         } else {

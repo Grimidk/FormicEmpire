@@ -218,9 +218,9 @@ public class ColonyCritterHandlingService {
         int escapedTotal = 0;
         escapedTotal += escapeAphids(colony);
         escapedTotal += escapeCatcherPoolPets(colony);
-        if (escapedTotal > 0) {
+        if (escapedTotal > 0 && colony.isPlayerLoggingTarget()) {
             colony.logEvent(ColonyLogPrefixes.INFO + " "
-                    + String.format(LanguageStrings.get(LanguageStrings.LOG_PET_BUGS_ESCAPED_FMT), escapedTotal));
+                    + LanguageStrings.format(LanguageStrings.LOG_PET_BUGS_ESCAPED_FMT, escapedTotal));
         }
     }
 
@@ -345,9 +345,9 @@ public class ColonyCritterHandlingService {
             caughtTotal++;
         }
 
-        if (caughtTotal > 0) {
-            colony.logEvent(ColonyLogPrefixes.INFO + " "
-                    + String.format(LanguageStrings.get(LanguageStrings.LOG_CAUGHT_BUGS_SUMMARY_FMT), caughtTotal));
+        if (caughtTotal > 0 && colony.isPlayerLoggingTarget()) {
+            colony.logHistoryOnly(ColonyLogPrefixes.INFO + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_CAUGHT_BUGS_SUMMARY_FMT, caughtTotal));
         }
     }
 
@@ -372,9 +372,9 @@ public class ColonyCritterHandlingService {
             }
             int added = Math.min(offspring, room);
             setCount(colony, type, count + added);
-            if (added > 0) {
-                colony.logEvent(ColonyLogPrefixes.INFO + " "
-                        + String.format(LanguageStrings.get(LanguageStrings.LOG_CAUGHT_BUG_BRED_FMT),
+            if (added > 0 && colony.isPlayerLoggingTarget()) {
+                colony.logHistoryOnly(ColonyLogPrefixes.INFO + " "
+                        + LanguageStrings.format(LanguageStrings.LOG_CAUGHT_BUG_BRED_FMT,
                                 added, type.getName()));
             }
         }
@@ -390,8 +390,10 @@ public class ColonyCritterHandlingService {
         int eliminated = Math.min(parasiticMites, symbioticMites * killPerSymbioticMite);
         if (eliminated > 0) {
             setParasiticMiteCount(colony, parasiticMites - eliminated);
-            colony.logEvent(ColonyLogPrefixes.INFO + " "
-                    + String.format(LanguageStrings.get(LanguageStrings.LOG_SYMBIOTIC_MITES_PREDATION_FMT), eliminated));
+            if (colony.isPlayerLoggingTarget()) {
+                colony.logHistoryOnly(ColonyLogPrefixes.INFO + " "
+                        + LanguageStrings.format(LanguageStrings.LOG_SYMBIOTIC_MITES_PREDATION_FMT, eliminated));
+            }
         }
     }
 
@@ -713,8 +715,10 @@ public class ColonyCritterHandlingService {
         }
 
         setParasiticMiteCount(colony, colony.getParasiticMites() + spawnAmount);
-        colony.logEvent(ColonyLogPrefixes.INFO + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_PARASITIC_MITE_SPREAD_FMT), spawnAmount));
+        if (colony.isPlayerLoggingTarget()) {
+            colony.logEvent(ColonyLogPrefixes.INFO + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_PARASITIC_MITE_SPREAD_FMT, spawnAmount));
+        }
     }
 
     public void runMonthlyParasiticMitesLite(Colony colony, Biome biome, Season season) {
@@ -734,8 +738,10 @@ public class ColonyCritterHandlingService {
         }
 
         applyParasiticMiteCountLite(colony, colony.getParasiticMites() + spawnAmount);
-        colony.logEvent(ColonyLogPrefixes.INFO + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_PARASITIC_MITE_SPREAD_FMT), spawnAmount));
+        if (colony.isPlayerLoggingTarget()) {
+            colony.logEvent(ColonyLogPrefixes.INFO + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_PARASITIC_MITE_SPREAD_FMT, spawnAmount));
+        }
     }
 
     public void runSymbioticMitePredationLite(Colony colony) {
@@ -751,8 +757,10 @@ public class ColonyCritterHandlingService {
         int eliminated = Math.min(parasiticMites, symbioticMites * killPerSymbioticMite);
         if (eliminated > 0) {
             applyParasiticMiteCountLite(colony, parasiticMites - eliminated);
-            colony.logEvent(ColonyLogPrefixes.INFO + " "
-                    + String.format(LanguageStrings.get(LanguageStrings.LOG_SYMBIOTIC_MITES_PREDATION_FMT), eliminated));
+            if (colony.isPlayerLoggingTarget()) {
+                colony.logHistoryOnly(ColonyLogPrefixes.INFO + " "
+                        + LanguageStrings.format(LanguageStrings.LOG_SYMBIOTIC_MITES_PREDATION_FMT, eliminated));
+            }
         }
     }
 

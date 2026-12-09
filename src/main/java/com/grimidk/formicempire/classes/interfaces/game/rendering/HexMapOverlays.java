@@ -1,9 +1,7 @@
 package com.grimidk.formicempire.classes.interfaces.game.rendering;
 
-import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
-import java.awt.Composite;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.Rectangle;
@@ -11,7 +9,7 @@ import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
-import java.net.URL;
+import java.awt.geom.Path2D;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -36,6 +34,7 @@ import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
+import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
 
 public final class HexMapOverlays {
@@ -43,6 +42,21 @@ public final class HexMapOverlays {
     private static final float[] TUNNEL_DASH = {4f, 3f};
     private static final double TUNNEL_HALF_SPAN_FACTOR = 0.22;
     private static final double TUNNEL_RAIL_GAP_FACTOR = 0.16;
+    private static final BasicStroke TRADE_STROKE_OBJ = new BasicStroke(TRADE_LINE_STROKE, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER);
+    private static final BasicStroke DOT_BORDER_STROKE = new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER);
+    private static final BasicStroke TUNNEL_COMPLETE_STROKE = new BasicStroke(HexGridMesh.DIVIDER_STROKE, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER);
+    private static final BasicStroke TUNNEL_INCOMPLETE_STROKE = new BasicStroke(
+            HexGridMesh.DIVIDER_STROKE,
+            BasicStroke.CAP_BUTT,
+            BasicStroke.JOIN_MITER,
+            10f,
+            TUNNEL_DASH,
+            0f);
+    private static final Color TOD_NIGHT_COLOR = new Color(20, 28, 48, 95);
+    private static final Color TOD_DUSK_COLOR = new Color(120, 40, 160, 65);
+    private static final Color TOD_DAWN_COLOR = new Color(210, 110, 40, 60);
+    private static final Color TOD_SOLAR_ECLIPSE_COLOR = new Color(0, 0, 0, 140);
+    private static final Color TOD_LUNAR_ECLIPSE_COLOR = new Color(120, 20, 20, 100);
 
     private HexMapOverlays() {
     }
@@ -62,8 +76,7 @@ public final class HexMapOverlays {
         }
         double layoutSize = mesh.layoutSize();
         int markerSize = Math.max(10, (int) Math.round(layoutSize * 0.45));
-        BasicStroke stroke = new BasicStroke(TRADE_LINE_STROKE, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER);
-        g2d.setStroke(stroke);
+        g2d.setStroke(TRADE_STROKE_OBJ);
         int minuteOfHour = Math.max(0, Math.min(59, world.getMinute()));
 
         Rectangle clip = g2d.getClipBounds();
@@ -242,43 +255,50 @@ public final class HexMapOverlays {
             return;
         }
 
-        Rectangle clip = g2d.getClipBounds();
-        Set<Long> drawnEdges = new HashSet<>();
+        Set<Long> activeWarPairs = new HashSet<>(Math.max(4, wars.size() * 2));
         for (War war : wars) {
-            if (war == null || !war.isActive()) {
-                continue;
-            }
-            int idA = war.getDynastyIdA();
-            int idB = war.getDynastyIdB();
-            for (HexGridMesh.Edge edge : mesh.edges()) {
-                if (edge.faceA == null || edge.faceB == null) {
-                    continue;
-                }
-                if (isHexDiscovered != null && (!isHexDiscovered.test(edge.faceA.hex) && !isHexDiscovered.test(edge.faceB.hex))) {
-                    continue;
-                }
-                Dynasty dynA = HexMapGeometry.dynastyOf(edge.faceA.hex);
-                Dynasty dynB = HexMapGeometry.dynastyOf(edge.faceB.hex);
-                if (dynA == null || dynB == null) {
-                    continue;
-                }
-                int aId = dynA.getId();
-                int bId = dynB.getId();
-                if (!((aId == idA && bId == idB) || (aId == idB && bId == idA))) {
-                    continue;
-                }
-                double midX = (edge.a.x + edge.b.x) * 0.5;
-                double midY = (edge.a.y + edge.b.y) * 0.5;
-                if (clip != null && !clip.intersects(midX - iconSize, midY - iconSize, iconSize * 2.0, iconSize * 2.0)) {
-                    continue;
-                }
-                long key = edgeKey(edge.faceA.q, edge.faceA.r, edge.faceB.q, edge.faceB.r);
-                if (!drawnEdges.add(key)) {
-                    continue;
-                }
-                drawCenteredIcon(g2d, warIcon, midX, midY, iconSize);
+            if (war != null && war.isActive()) {
+                activeWarPairs.add(warPairKey(war.getDynastyIdA(), war.getDynastyIdB()));
             }
         }
+        if (activeWarPairs.isEmpty()) {
+            return;
+        }
+
+        Rectangle clip = g2d.getClipBounds();
+        Set<Long> drawnEdges = new HashSet<>();
+        mesh.forEachEdgeInClip(clip, edge -> {
+            if (edge.faceA == null || edge.faceB == null) {
+                return;
+            }
+            Dynasty dynA = HexMapGeometry.dynastyOf(edge.faceA.hex);
+            Dynasty dynB = HexMapGeometry.dynastyOf(edge.faceB.hex);
+            if (dynA == null || dynB == null || dynA == dynB) {
+                return;
+            }
+            if (!activeWarPairs.contains(warPairKey(dynA.getId(), dynB.getId()))) {
+                return;
+            }
+            if (isHexDiscovered != null && (!isHexDiscovered.test(edge.faceA.hex) && !isHexDiscovered.test(edge.faceB.hex))) {
+                return;
+            }
+            double midX = (edge.a.x + edge.b.x) * 0.5;
+            double midY = (edge.a.y + edge.b.y) * 0.5;
+            if (clip != null && !clip.intersects(midX - iconSize, midY - iconSize, iconSize * 2.0, iconSize * 2.0)) {
+                return;
+            }
+            long key = edgeKey(edge.faceA.q, edge.faceA.r, edge.faceB.q, edge.faceB.r);
+            if (!drawnEdges.add(key)) {
+                return;
+            }
+            drawCenteredIcon(g2d, warIcon, midX, midY, iconSize);
+        });
+    }
+
+    private static long warPairKey(int idA, int idB) {
+        int lo = Math.min(idA, idB);
+        int hi = Math.max(idA, idB);
+        return (((long) lo) << 32) | (hi & 0xFFFFFFFFL);
     }
 
     static double tradeLegProgress(Trade trade) {
@@ -359,7 +379,7 @@ public final class HexMapOverlays {
         g2d.setColor(fill != null ? fill : AssetStyles.FONT_COLOR);
         g2d.fillOval(ix, iy, iw, iw);
         g2d.setColor(AssetStyles.BORDER_COLOR);
-        g2d.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+        g2d.setStroke(DOT_BORDER_STROKE);
         g2d.drawOval(ix, iy, iw, iw);
     }
 
@@ -386,16 +406,7 @@ public final class HexMapOverlays {
         double halfSpan = layoutSize * TUNNEL_HALF_SPAN_FACTOR;
         double railGap = layoutSize * TUNNEL_RAIL_GAP_FACTOR;
 
-        BasicStroke stroke = complete
-                ? new BasicStroke(HexGridMesh.DIVIDER_STROKE, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER)
-                : new BasicStroke(
-                        HexGridMesh.DIVIDER_STROKE,
-                        BasicStroke.CAP_BUTT,
-                        BasicStroke.JOIN_MITER,
-                        10f,
-                        TUNNEL_DASH,
-                        0f);
-        g2d.setStroke(stroke);
+        g2d.setStroke(complete ? TUNNEL_COMPLETE_STROKE : TUNNEL_INCOMPLETE_STROKE);
         g2d.setColor(lineColor);
 
         for (int side = -1; side <= 1; side += 2) {
@@ -428,16 +439,7 @@ public final class HexMapOverlays {
         double by = ux;
         double railGap = layoutSize * TUNNEL_RAIL_GAP_FACTOR;
 
-        BasicStroke stroke = complete
-                ? new BasicStroke(HexGridMesh.DIVIDER_STROKE, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER)
-                : new BasicStroke(
-                        HexGridMesh.DIVIDER_STROKE,
-                        BasicStroke.CAP_BUTT,
-                        BasicStroke.JOIN_MITER,
-                        10f,
-                        TUNNEL_DASH,
-                        0f);
-        g2d.setStroke(stroke);
+        g2d.setStroke(complete ? TUNNEL_COMPLETE_STROKE : TUNNEL_INCOMPLETE_STROKE);
         g2d.setColor(lineColor);
 
         for (int side = -1; side <= 1; side += 2) {
@@ -555,26 +557,63 @@ public final class HexMapOverlays {
             return;
         }
         Rectangle clip = g2d.getClipBounds();
-        for (HexGridMesh.Face face : mesh.faces()) {
+        Color[] colors = {
+                TOD_NIGHT_COLOR,
+                TOD_DUSK_COLOR,
+                TOD_DAWN_COLOR,
+                TOD_SOLAR_ECLIPSE_COLOR,
+                TOD_LUNAR_ECLIPSE_COLOR
+        };
+        Path2D.Float[] paths = new Path2D.Float[5];
+        mesh.forEachFaceInClip(clip, face -> {
             if (face == null || face.hex == null) {
-                continue;
+                return;
             }
             if (isHexDiscovered != null && !isHexDiscovered.test(face.hex)) {
-                continue;
+                return;
             }
-            if (clip != null && !face.intersects(clip)) {
-                continue;
+            int bucket = resolveTimeOfDayBucket(world.getTimeOfDay(face.hex));
+            if (bucket < 0 || face.corners == null || face.corners.length < 6) {
+                return;
             }
-            TimeOfDay tod = world.getTimeOfDay(face.hex);
-            if (tod == null) {
-                continue;
+            Path2D.Float path = paths[bucket];
+            if (path == null) {
+                path = new Path2D.Float(Path2D.WIND_NON_ZERO, 1024);
+                paths[bucket] = path;
             }
-            Color overlayColor = resolveTimeOfDayColor(tod);
-            if (overlayColor != null && overlayColor.getAlpha() > 0) {
-                g2d.setColor(overlayColor);
-                g2d.fillPolygon(face.toPolygon());
+            path.moveTo((float) face.corners[0].x, (float) face.corners[0].y);
+            for (int i = 1; i < 6; i++) {
+                path.lineTo((float) face.corners[i].x, (float) face.corners[i].y);
             }
+            path.closePath();
+        });
+        Object previousAa = g2d.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+        try {
+            for (int i = 0; i < paths.length; i++) {
+                if (paths[i] != null) {
+                    g2d.setColor(colors[i]);
+                    g2d.fill(paths[i]);
+                }
+            }
+        } finally {
+            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, previousAa);
         }
+    }
+
+    private static int resolveTimeOfDayBucket(TimeOfDay tod) {
+        if (tod == GameConstants.TIME_NIGHT) {
+            return 0;
+        } else if (tod == GameConstants.TIME_DUSK) {
+            return 1;
+        } else if (tod == GameConstants.TIME_DAWN) {
+            return 2;
+        } else if (tod == GameConstants.TIME_SOLAR_ECLIPSE) {
+            return 3;
+        } else if (tod == GameConstants.TIME_LUNAR_ECLIPSE) {
+            return 4;
+        }
+        return -1;
     }
 
     public static void paintDisasters(Graphics2D g2d, World world, HexGridMesh mesh, Predicate<Hex> isHexDiscovered) {
@@ -585,18 +624,16 @@ public final class HexMapOverlays {
         int iconSize = Math.max(12, (int) Math.round(layoutSize * 0.72));
         Rectangle clip = g2d.getClipBounds();
 
-        for (HexGridMesh.Face face : mesh.faces()) {
-            if (face == null || face.hex == null || face.hex.getDisasterType() == null) {
-                continue;
+        mesh.forEachFaceInClip(clip, face -> {
+            if (face == null || face.hex == null || face.hex.getDisasterType() == null
+                    || face.hex.getDisasterAgeHours() >= GameNumbers.DISASTER_GAME_AREA_EFFECT_HOURS) {
+                return;
             }
             if (isHexDiscovered != null && !isHexDiscovered.test(face.hex)) {
-                continue;
-            }
-            if (clip != null && !face.intersects(clip)) {
-                continue;
+                return;
             }
             paintDisasterBadge(g2d, face.hex.getDisasterType(), face.centerX, face.centerY, iconSize);
-        }
+        });
     }
 
     public static void paintDisasterBadge(Graphics2D g2d, DisasterType disaster, double centerX, double centerY, int iconSize) {
@@ -632,49 +669,27 @@ public final class HexMapOverlays {
         g.dispose();
     }
 
-    private static Color resolveTimeOfDayColor(TimeOfDay tod) {
-        if (tod == GameConstants.TIME_NIGHT) {
-            return new Color(20, 28, 48, 95);
-        } else if (tod == GameConstants.TIME_DUSK) {
-            return new Color(120, 40, 160, 65);
-        } else if (tod == GameConstants.TIME_DAWN) {
-            return new Color(210, 110, 40, 60);
-        } else if (tod == GameConstants.TIME_SOLAR_ECLIPSE) {
-            return new Color(0, 0, 0, 140);
-        } else if (tod == GameConstants.TIME_LUNAR_ECLIPSE) {
-            return new Color(120, 20, 20, 100);
+    private static Weather effectiveFaceWeather(HexGridMesh.Face face, World world) {
+        if (face == null || face.hex == null) {
+            return null;
         }
-        return null;
+        Weather w = face.hex.getLocalWeather();
+        return w != null ? w : (world != null ? world.getWeather() : null);
     }
 
-    private static Image mapCloudSprite;
-    private static long mapCloudAnimTimeMs = 0L;
-    private static long lastMapCloudRealTimeMs = 0L;
-
-    private static Image getMapCloudSprite() {
-        if (mapCloudSprite == null) {
-            try {
-                URL url = HexMapOverlays.class.getResource("/sprites/environment/MapCloud.png");
-                if (url != null) {
-                    mapCloudSprite = new ImageIcon(url).getImage();
-                }
-            } catch (Throwable ignore) {
-            }
+    public static void paintWeatherBadge(Graphics2D g2d, Weather weather, double centerX, double centerY, int iconSize) {
+        if (g2d == null || !WorldWeatherService.hasVisualWeather(weather) || iconSize <= 0) {
+            return;
         }
-        return mapCloudSprite;
-    }
-
-    private static synchronized long advanceMapCloudTime(boolean isPaused) {
-        long now = System.currentTimeMillis();
-        if (lastMapCloudRealTimeMs == 0L) {
-            lastMapCloudRealTimeMs = now;
+        ImageIcon icon = weather.getIcon();
+        if (icon == null || icon.getImage() == null || icon == GameConstants.ICON_UNKNOWN) {
+            return;
         }
-        long delta = now - lastMapCloudRealTimeMs;
-        lastMapCloudRealTimeMs = now;
-        if (!isPaused && delta > 0 && delta < 500) {
-            mapCloudAnimTimeMs += delta;
-        }
-        return mapCloudAnimTimeMs;
+        Object prevInterp = g2d.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        drawCenteredIcon(g2d, icon, centerX, centerY, iconSize);
+        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                prevInterp != null ? prevInterp : RenderingHints.VALUE_INTERPOLATION_BILINEAR);
     }
 
     public static void paintWeatherClouds(Graphics2D g2d, World world, HexGridMesh mesh, Predicate<Hex> isHexDiscovered) {
@@ -685,71 +700,40 @@ public final class HexMapOverlays {
         if (g2d == null || world == null || mesh == null) {
             return;
         }
-        Rectangle clip = g2d.getClipBounds();
         double radius = mesh.layoutSize();
         if (radius <= 0) {
             return;
         }
-        long timeMs = advanceMapCloudTime(isPaused);
-        double driftOffset = Math.sin((timeMs % 10000) / 10000.0 * Math.PI * 2) * (radius * 0.08);
-
-        for (HexGridMesh.Face face : mesh.faces()) {
-            if (face == null || face.hex == null) {
-                continue;
-            }
-            if (isHexDiscovered != null && !isHexDiscovered.test(face.hex)) {
-                continue;
-            }
-            if (clip != null && !face.intersects(clip)) {
-                continue;
-            }
-            Weather w = face.hex.getLocalWeather();
-            if (w == null) {
-                w = world.getWeather();
-            }
-            if (!WorldWeatherService.isPrecipitation(w)) {
-                continue;
-            }
-            drawFaceCloudCluster(g2d, face, radius, driftOffset, w);
+        int iconSize = Math.max(6, (int) Math.round(radius * 0.72));
+        Rectangle clip = g2d.getClipBounds();
+        Graphics2D g = (Graphics2D) g2d.create();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            mesh.forEachFaceInClip(clip, face -> {
+                if (face == null || face.hex == null) {
+                    return;
+                }
+                if (isHexDiscovered != null && !isHexDiscovered.test(face.hex)) {
+                    return;
+                }
+                if (clip != null && !clip.intersects(
+                        face.centerX - iconSize,
+                        face.centerY - iconSize,
+                        iconSize * 2.0,
+                        iconSize * 2.0)) {
+                    return;
+                }
+                Weather w = effectiveFaceWeather(face, world);
+                if (!WorldWeatherService.hasVisualWeather(w)) {
+                    return;
+                }
+                ImageIcon icon = w.getIcon();
+                if (icon != null && icon.getImage() != null && icon != GameConstants.ICON_UNKNOWN) {
+                    drawCenteredIcon(g, icon, face.centerX, face.centerY, iconSize);
+                }
+            });
+        } finally {
+            g.dispose();
         }
-    }
-
-    private static void drawFaceCloudCluster(Graphics2D g2d, HexGridMesh.Face face, double r, double drift, Weather weather) {
-        double cx = face.centerX + drift;
-        double cy = face.centerY;
-        Image sprite = getMapCloudSprite();
-        if (sprite != null) {
-            int size = (int) Math.round(r * 1.25);
-            int x = (int) Math.round(cx - size / 2.0);
-            int y = (int) Math.round(cy - size / 2.0);
-            Composite origComp = g2d.getComposite();
-            float alpha = (weather == GameConstants.WEATHER_THUNDER || weather == GameConstants.WEATHER_HEAVY_RAIN) ? 0.85f : 0.65f;
-            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
-            g2d.drawImage(sprite, x, y, size, size, null);
-            g2d.setComposite(origComp);
-            return;
-        }
-
-        Color cloudColor;
-        if (weather == GameConstants.WEATHER_THUNDER || weather == GameConstants.WEATHER_HEAVY_RAIN) {
-            cloudColor = new Color(75, 80, 95, 175);
-        } else if (weather == GameConstants.WEATHER_ACID_RAIN) {
-            cloudColor = new Color(130, 160, 85, 165);
-        } else {
-            cloudColor = new Color(210, 220, 235, 150);
-        }
-        g2d.setColor(cloudColor);
-
-        double p1 = r * 0.65;
-        g2d.fill(new Ellipse2D.Double(cx - p1 * 0.5, cy - p1 * 0.5, p1, p1));
-
-        double p2 = r * 0.52;
-        g2d.fill(new Ellipse2D.Double(cx - r * 0.35, cy - r * 0.1, p2, p2));
-
-        double p3 = r * 0.50;
-        g2d.fill(new Ellipse2D.Double(cx + r * 0.05, cy - r * 0.18, p3, p3));
-
-        double p4 = r * 0.44;
-        g2d.fill(new Ellipse2D.Double(cx - r * 0.15, cy + r * 0.08, p4, p4));
     }
 }

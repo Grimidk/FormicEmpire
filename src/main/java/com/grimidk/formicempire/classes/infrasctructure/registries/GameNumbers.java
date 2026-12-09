@@ -2,8 +2,11 @@ package com.grimidk.formicempire.classes.infrasctructure.registries;
 
 import com.grimidk.formicempire.classes.constants.critter.BugRole;
 import com.grimidk.formicempire.classes.constants.critter.Species;
+import com.grimidk.formicempire.classes.constants.dynasty.BattleLine;
 import com.grimidk.formicempire.classes.constants.dynasty.colony.ColonyLoyaltyModifier;
 import com.grimidk.formicempire.classes.constants.dynasty.DiplomaticReputationModifier;
+import com.grimidk.formicempire.classes.constants.world.DisasterType;
+import com.grimidk.formicempire.classes.constants.world.Weather;
 
 public final class GameNumbers {
     private GameNumbers() {}
@@ -55,11 +58,35 @@ public final class GameNumbers {
     public static final int[] WORLD_COASTAL_LAND_CHANCE_PERCENT = { 80, 40, 20, 10, 5 };
     public static final int WORLD_MIN_ISLAND_COUNT = 6;
     public static final int WORLD_MIN_HEXES_PER_BIOME = 2;
+    public static final int WORLD_HEIGHT_TINY = 16;
+    public static final int WORLD_HEIGHT_SMALL = 32;
+    public static final int WORLD_HEIGHT_MEDIUM = 48;
+    public static final int WORLD_HEIGHT_LARGE = 64;
+    public static final int WORLD_HEIGHT_HUGE = 128;
+    public static final int WORLD_MIN_HEIGHT = 6;
+    public static final int WORLD_MAX_HEIGHT = WORLD_HEIGHT_HUGE;
     public static final int WORLD_RECT_WIDTH = 128;
-    public static final int WORLD_RECT_HEIGHT = 64;
+    public static final int WORLD_RECT_HEIGHT = WORLD_HEIGHT_LARGE;
     public static final double WORLD_DEFAULT_CONTINENTAL_LAND_PERCENTAGE = 0.28;
     public static final boolean WORLD_DEFAULT_HAS_ICE_CAPS = true;
     public static final double WORLD_DEFAULT_ICECAP_POLAR_LIMIT = 0.82;
+
+    public static int worldWidthForHeight(int height) {
+        return Math.max(1, height) * 2;
+    }
+
+    public static int npcDynastyMultiplierForHeight(int worldHeight) {
+        if (worldHeight <= WORLD_HEIGHT_TINY) {
+            return 1;
+        }
+        if (worldHeight <= WORLD_HEIGHT_SMALL) {
+            return 2;
+        }
+        if (worldHeight <= WORLD_HEIGHT_MEDIUM) {
+            return 3;
+        }
+        return 4;
+    }
 
     public static int worldRadiusForContinentCore(int continentCoreRadius) {
         return Math.max(0, continentCoreRadius)
@@ -68,11 +95,11 @@ public final class GameNumbers {
     }
 
     public static final double MAP_ZOOM_MIN = 0.85;
-    public static final double MAP_ZOOM_MAX = 4.0;
+    public static final double MAP_ZOOM_MAX = 7.5;
     public static final double MAP_ZOOM_STEP = 1.25;
-    public static final int MAP_ZOOM_SLIDER_MAX = 7;
+    public static final int MAP_ZOOM_SLIDER_MAX = 9;
     public static final int MAP_ZOOM_SLIDER_TRACK_HEIGHT = 100;
-    public static final double[] MAP_ZOOM_STEPS = {0.85, 1.00, 1.25, 1.60, 2.00, 2.50, 3.20, 4.00};
+    public static final double[] MAP_ZOOM_STEPS = {0.85, 1.00, 1.25, 1.60, 2.00, 2.50, 3.20, 4.00, 5.50, 7.50};
     public static final int MAP_ZOOM_DEFAULT_STEP_INDEX = 1;
     public static final double MAP_HEX_FIT_MIN = 2.0;
     public static final double MAP_HEX_FIT_MAX = 55.0;
@@ -217,6 +244,9 @@ public final class GameNumbers {
     public static final float LIFESPAN_MULT_DRONE = 1.0f / 3.0f;
     public static final float LIFESPAN_MULT_PRINCESS = 2.0f;
     public static final float LIFESPAN_MULT_QUEEN = 20.0f;
+    public static final int OLD_AGE_MIN_CHANCE_PERCENT = 1;
+    public static final int OLD_AGE_MAX_CHANCE_PERCENT = 100;
+    public static final int OLD_AGE_MAX_LIFESPAN_MULTIPLIER = 2;
 
     // --- Integration / calendar ---
     public static final float INTEGRATION_MILITARY_RATIO_REQUIRED = 5f;
@@ -290,41 +320,42 @@ public final class GameNumbers {
     public static final float HUNT_SCOUT_DISCOVERY_MULT = 0.06f;
     public static final int HUNT_BUG_ESCAPE_DAYS = 21;
     public static final int HUNT_TRAVEL_PX_PER_SPEED_HOUR = 120;
-    public static final int HUNT_COCKROACH_HP = 20000;
-    public static final float HUNT_COCKROACH_ATTACK = 500f;
+    public static final int HUNT_COCKROACH_HP = 50000;
+    public static final float HUNT_COCKROACH_ATTACK = 700f;
     public static final float HUNT_COCKROACH_DEFENSE = 10f;
-    public static final int HUNT_COCKROACH_ATTACK_SPEED = 3;
+    public static final int HUNT_COCKROACH_ATTACK_SPEED = 4;
     public static final int HUNT_COCKROACH_REWARD_PROTEIN = 250;
     public static final int HUNT_COCKROACH_REWARD_RP = 120;
     public static final int HUNT_COCKROACH_REWARD_MUSHROOMS = 80;
-    public static final int HUNT_BOMBARDIER_BEETLE_HP = 22000;
-    public static final float HUNT_BOMBARDIER_BEETLE_ATTACK = 580f;
-    public static final float HUNT_BOMBARDIER_BEETLE_DEFENSE = 14f;
-    public static final int HUNT_BOMBARDIER_BEETLE_ATTACK_SPEED = 3;
+    public static final int HUNT_BOMBARDIER_BEETLE_HP = 82000;
+    public static final float HUNT_BOMBARDIER_BEETLE_ATTACK = 960f;
+    public static final float HUNT_BOMBARDIER_BEETLE_DEFENSE = 18f;
+    public static final int HUNT_BOMBARDIER_BEETLE_ATTACK_SPEED = 20;
     public static final int HUNT_BOMBARDIER_BEETLE_REWARD_PROTEIN = 220;
     public static final int HUNT_BOMBARDIER_BEETLE_REWARD_RP = 150;
     public static final int HUNT_BOMBARDIER_BEETLE_REWARD_MUSHROOMS = 50;
-    public static final int HUNT_SPIDER_HP = 16000;
-    public static final float HUNT_SPIDER_ATTACK = 520f;
-    public static final float HUNT_SPIDER_DEFENSE = 8f;
-    public static final int HUNT_SPIDER_ATTACK_SPEED = 4;
+    public static final int HUNT_SPIDER_HP = 62000;
+    public static final float HUNT_SPIDER_ATTACK = 820f;
+    public static final float HUNT_SPIDER_DEFENSE = 10f;
+    public static final int HUNT_SPIDER_ATTACK_SPEED = 19;
     public static final int HUNT_SPIDER_REWARD_PROTEIN = 200;
     public static final int HUNT_SPIDER_REWARD_RP = 110;
     public static final int HUNT_SPIDER_REWARD_MUSHROOMS = 90;
-    public static final int HUNT_TARANTULA_HP = 26000;
-    public static final float HUNT_TARANTULA_ATTACK = 540f;
-    public static final float HUNT_TARANTULA_DEFENSE = 16f;
-    public static final int HUNT_TARANTULA_ATTACK_SPEED = 3;
+    public static final int HUNT_TARANTULA_HP = 112000;
+    public static final float HUNT_TARANTULA_ATTACK = 1180f;
+    public static final float HUNT_TARANTULA_DEFENSE = 22f;
+    public static final int HUNT_TARANTULA_ATTACK_SPEED = 24;
     public static final int HUNT_TARANTULA_REWARD_PROTEIN = 320;
     public static final int HUNT_TARANTULA_REWARD_RP = 130;
     public static final int HUNT_TARANTULA_REWARD_MUSHROOMS = 100;
-    public static final int HUNT_MAX_PARTY_FROM_CAPACITY_DIVISOR = 50;
+    public static final int HUNT_MAX_PARTY_FROM_CAPACITY_DIVISOR = 10;
     public static final float INVASION_RANDOM_CHANCE_PER_HOUR = 0.003f;
+    public static final int INVASION_MIN_MONTHS = 6;
     public static final int INVASION_RESPONSE_HOURS = 72;
-    public static final int INVASION_ANT_LION_HP = 12000;
-    public static final float INVASION_ANT_LION_ATTACK = 600f;
+    public static final int INVASION_ANT_LION_HP = 45000;
+    public static final float INVASION_ANT_LION_ATTACK = 620f;
     public static final float INVASION_ANT_LION_DEFENSE = 12f;
-    public static final int INVASION_ANT_LION_ATTACK_SPEED = 4;
+    public static final int INVASION_ANT_LION_ATTACK_SPEED = 15;
     public static final float INVASION_RAID_RESOURCE_STEAL_PCT = 0.05f;
     public static final float INVASION_RAID_UNASSIGNED_KILL_PCT = 0.12f;
     public static final int EXHAUSTION_UNASSIGNED_WARN_PCT = 10;
@@ -416,6 +447,18 @@ public final class GameNumbers {
     // --- Research ---
     public static final int RESEARCH_ASSISTANT_EFFICIENCY_DIVISOR = 50;
 
+    public static final double ASSIMILATED_MEDIC_RESCUE_CHANCE = 0.35;
+    public static final float ASSIMILATED_MEDIC_RESCUE_HP_FRACTION = 0.25f;
+    public static final float ASSIMILATED_MEDIC_CASUALTY_REDUCTION = 0.15f;
+    public static final int ASSIMILATED_SYMBIOSIS_MIN_SOURCE_QUANTITY = 100;
+    public static final double ASSIMILATED_SYMBIOSIS_NECTAR_RATIO = 0.15;
+    public static final int ASSIMILATED_COLDRESIST_TEMP_RES_BONUS = 50;
+    public static final double ASSIMILATED_COLDRESIST_CRYOBIOSIS_CONSUMPTION_MULT = 0.5;
+    public static final double ASSIMILATED_COLDRESIST_ICE_COLLAPSE_CASUALTY_FRACTION = 0.10;
+    public static final double ASSIMILATED_GRANARY_PLANT_CAPACITY_MULT = 2.0;
+    public static final double ASSIMILATED_GRANARY_ANT_BREAD_EFFICIENCY = 1.0;
+    public static final float ASSIMILATED_SUPERCOLONY_INTEGRATION_MILITARY_MULT = 0.5f;
+
     // --- Audio ---
     public static final int VOLUME_MIN_PERCENT = 0;
     public static final int VOLUME_MAX_PERCENT = 100;
@@ -475,20 +518,25 @@ public final class GameNumbers {
         return (days + DAYS_PER_MONTH - 1) / DAYS_PER_MONTH;
     }
 
+    public static int hexColumn(int q, int r) {
+        return q + (r >> 1);
+    }
+
     public static int calculateTimeZoneOffset(int col, int worldWidth) {
         if (worldWidth <= 0) {
             return 0;
         }
         int minCol = -worldWidth / 2;
-        int maxCol = worldWidth / 2 - 1;
-        int normalizedCol = col;
-        while (normalizedCol < minCol) normalizedCol += worldWidth;
-        while (normalizedCol > maxCol) normalizedCol -= worldWidth;
+        int normalizedCol = Math.floorMod(col - minCol, worldWidth) + minCol;
         double colsPerZone = (double) worldWidth / 24.0;
         int offset = (int) Math.round(normalizedCol / colsPerZone);
         while (offset > 12) offset -= 24;
         while (offset < -12) offset += 24;
         return offset;
+    }
+
+    public static String formatTimeZoneOffset(int offset) {
+        return offset >= 0 ? ("UTC+" + offset) : ("UTC" + offset);
     }
 
     public static int initialModifierRemainingDays(DiplomaticReputationModifier modifier) {
@@ -614,6 +662,35 @@ public final class GameNumbers {
         return Math.max(1, Math.round(baseDays * casteMultiplier));
     }
 
+    public static int oldAgeDeathChancePercent(int age, int lifespan) {
+        if (lifespan <= 0) {
+            return age >= 0 ? OLD_AGE_MAX_CHANCE_PERCENT : 0;
+        }
+        if (age < lifespan) {
+            return 0;
+        }
+        long maxAge = (long) lifespan * OLD_AGE_MAX_LIFESPAN_MULTIPLIER;
+        if (age >= maxAge) {
+            return OLD_AGE_MAX_CHANCE_PERCENT;
+        }
+        return OLD_AGE_MIN_CHANCE_PERCENT + (int) (((long) (age - lifespan)
+                * (OLD_AGE_MAX_CHANCE_PERCENT - OLD_AGE_MIN_CHANCE_PERCENT)) / lifespan);
+    }
+
+    public static boolean shouldCheckOldAgeDeath(int age, int lifespan, boolean isQueen) {
+        if (lifespan <= 0) {
+            return age >= 0;
+        }
+        if (age < lifespan) {
+            return false;
+        }
+        long maxAge = (long) lifespan * OLD_AGE_MAX_LIFESPAN_MULTIPLIER;
+        if (age >= maxAge || !isQueen) {
+            return true;
+        }
+        return (age - lifespan) % DAYS_PER_MONTH == 0;
+    }
+
     public static int d6TargetFromAccuracy(float accuracyMult) {
         if (accuracyMult >= 0.95f) return 1;
         if (accuracyMult >= 0.80f) return 2;
@@ -629,6 +706,16 @@ public final class GameNumbers {
             float lineAccuracyMult,
             boolean riverPenalty,
             float evasionPercent) {
+        return computeD6HitTarget(baseTarget, accuracyBonus, lineAccuracyMult, riverPenalty, evasionPercent, 0);
+    }
+
+    public static int computeD6HitTarget(
+            int baseTarget,
+            float accuracyBonus,
+            float lineAccuracyMult,
+            boolean riverPenalty,
+            float evasionPercent,
+            int extraTargetPenalty) {
         int target = Math.max(1, Math.min(6, baseTarget));
         if (accuracyBonus > 0.01f) {
             target -= 1;
@@ -641,6 +728,9 @@ public final class GameNumbers {
         }
         if (evasionPercent >= 10f) {
             target += 1;
+        }
+        if (extraTargetPenalty > 0) {
+            target += extraTargetPenalty;
         }
         return Math.max(1, Math.min(6, target));
     }
@@ -832,12 +922,72 @@ public final class GameNumbers {
 
     public static final int DISASTER_DAILY_CHANCE_DENOMINATOR = 360;
     public static final int ECLIPSE_DAILY_CHANCE_DENOMINATOR = 500;
-    public static final int DISASTER_HEX_ICON_DURATION_HOURS = 720;
     public static final int DISASTER_GAME_AREA_EFFECT_HOURS = 72;
+    public static final int DISASTER_HEX_ICON_DURATION_HOURS = DISASTER_GAME_AREA_EFFECT_HOURS;
     public static final double DISASTER_ANT_CASUALTY_MIN_FRACTION = 0.25;
     public static final double DISASTER_ANT_CASUALTY_MAX_FRACTION = 0.50;
     public static final double DISASTER_PET_LOSS_FRACTION = 0.40;
     public static final int DISASTER_METEOR_MINERALS = 5000;
     public static final int DISASTER_VOLCANO_MINERALS = 2500;
     public static final int DISASTER_EARTHQUAKE_MAX_DOWNGRADES = 2;
+    public static final float BATTLE_WEATHER_COLD_HEAT_DAMAGE_MULT = 0.90f;
+    public static final float BATTLE_WEATHER_STORM_DAMAGE_MULT = 0.95f;
+    public static final float BATTLE_WEATHER_ACID_DAMAGE_MULT = 1.05f;
+    public static final float BATTLE_WEATHER_BLOOD_DAMAGE_MULT = 1.08f;
+    public static final float BATTLE_DISASTER_STANDARD_HP_FRACTION = 0.03f;
+    public static final float BATTLE_DISASTER_SEVERE_HP_FRACTION = 0.05f;
+
+    public static int weatherD6AccuracyPenalty(Weather weather, BattleLine line) {
+        if (weather == null) {
+            return 0;
+        }
+        if (weather == GameConstants.WEATHER_FOG
+                || weather == GameConstants.WEATHER_PYROCLASTIC_FOG
+                || weather == GameConstants.WEATHER_SAND_STORM
+                || weather == GameConstants.WEATHER_HEAVY_RAIN
+                || weather == GameConstants.WEATHER_HEAVY_SNOW
+                || weather == GameConstants.WEATHER_THUNDER) {
+            return 1;
+        }
+        if (weather == GameConstants.WEATHER_WIND
+                && (line == GameConstants.BATTLE_LINE_AIR_SUPPORT || line == GameConstants.BATTLE_LINE_ARTILLERY)) {
+            return 1;
+        }
+        return 0;
+    }
+
+    public static float weatherDamageMultiplier(Weather weather) {
+        if (weather == null) {
+            return 1.0f;
+        }
+        if (weather == GameConstants.WEATHER_SNOW
+                || weather == GameConstants.WEATHER_HEAVY_SNOW
+                || weather == GameConstants.WEATHER_HEAT) {
+            return BATTLE_WEATHER_COLD_HEAT_DAMAGE_MULT;
+        }
+        if (weather == GameConstants.WEATHER_RAIN
+                || weather == GameConstants.WEATHER_HEAVY_RAIN
+                || weather == GameConstants.WEATHER_THUNDER
+                || weather == GameConstants.WEATHER_SAND_STORM
+                || weather == GameConstants.WEATHER_PYROCLASTIC_FOG) {
+            return BATTLE_WEATHER_STORM_DAMAGE_MULT;
+        }
+        if (weather == GameConstants.WEATHER_ACID_RAIN) {
+            return BATTLE_WEATHER_ACID_DAMAGE_MULT;
+        }
+        if (weather == GameConstants.WEATHER_BLOOD) {
+            return BATTLE_WEATHER_BLOOD_DAMAGE_MULT;
+        }
+        return 1.0f;
+    }
+
+    public static float disasterBattleHazardHpFraction(DisasterType disaster) {
+        if (disaster == null) {
+            return 0f;
+        }
+        if (disaster == GameConstants.DISASTER_VOLCANO || disaster == GameConstants.DISASTER_METEOR) {
+            return BATTLE_DISASTER_SEVERE_HP_FRACTION;
+        }
+        return BATTLE_DISASTER_STANDARD_HP_FRACTION;
+    }
 }

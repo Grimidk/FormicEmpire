@@ -5,16 +5,22 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
+import com.grimidk.formicempire.classes.constants.critter.ant.AntModProfile;
 import com.grimidk.formicempire.classes.constants.critter.ant.AntRole;
 import com.grimidk.formicempire.classes.constants.misc.ResourceType;
 import com.grimidk.formicempire.classes.constants.unlocks.Assimilation;
 import com.grimidk.formicempire.classes.constants.world.Biome;
 import com.grimidk.formicempire.classes.entities.critter.Ant;
-import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
+import com.grimidk.formicempire.classes.entities.dynasty.ColonyPopulationSummary;
+import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.world.Bridge;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.world.ResourceSource;
@@ -114,6 +120,11 @@ public class ColonyLabourService {
 
             if (actualGathered > 0) {
                 resources.addResource(colony, type, actualGathered);
+
+                if (type == GameConstants.RESOURCE_PLANT && colony.hasUpgrade(GameUnlocks.ASSIMILATED_SYMBIOSIS)) {
+                    double nectar = actualGathered * GameNumbers.ASSIMILATED_SYMBIOSIS_NECTAR_RATIO;
+                    resources.addResource(colony, GameConstants.RESOURCE_SYRUP, nectar);
+                }
 
                 if (type == GameConstants.RESOURCE_PLANT
                         && colony.hasUpgrade(GameUnlocks.ABILITY_RESIN)
@@ -384,21 +395,23 @@ public class ColonyLabourService {
         if (spaceAvailable <= 0) return;   
         
         int toLay = Math.min(layerCount * (int) colony.getStatsService().getLayingRate(colony), spaceAvailable);
+        if (toLay <= 0) {
+            return;
+        }
+        List<Ant> newEggs = new ArrayList<>(toLay);
+        Rectangle nursery = colony.getPhysicsService().getRoomBounds(colony, WorldSpaces.NURSERY);
         for (int i = 0; i < toLay; i++) {
             Ant newEgg = new Ant(colony, GameConstants.CLASS_EGG);
-            
-            newEgg.setDimension(WorldSpaces.UNDERWORLD);            
-            Rectangle nursery = colony.getPhysicsService().getRoomBounds(colony, WorldSpaces.NURSERY);
-            
+            newEgg.setDimension(WorldSpaces.UNDERWORLD);
             if (nursery != null) {
                 Point spawnPos = colony.getPhysicsService().getSpecificRoomPoint(colony, nursery);
                 newEgg.setPosition(spawnPos);
             } else {
                 newEgg.setPosition(new Point(0, 0));
             }
-
-            eggList.add(newEgg);
+            newEggs.add(newEgg);
         }
+        eggList.addAll(newEggs);
     }
 
     public void runNursing(Colony colony) {
@@ -446,19 +459,24 @@ public class ColonyLabourService {
                 antsToCull.add(list.get(list.size() - 1 - i));
             }
             
+            List<Ant> killedBatch = new ArrayList<>(toCullCount);
+            Set<Ant> killedSet = Collections.newSetFromMap(new IdentityHashMap<>(toCullCount * 2));
             for (Ant antToCull : antsToCull) {
                 if (antToCull.isAlive()) {
                     AntClass originalClass = antToCull.getAntClass();
                     AntRole formerRole = antToCull.getRole();
                     boolean wasOnTrade = antToCull.isOnTrade();
                     antToCull.goDie(colony, DeathCause.LACK_OF_CARE);
-                    colony.recordAntDeath(antToCull, DeathCause.LACK_OF_CARE);
+                    killedBatch.add(antToCull);
+                    killedSet.add(antToCull);
                     colony.handleAntCasualtyAftermath(antToCull, originalClass, formerRole, wasOnTrade);
-                    
-                    list.remove(antToCull);
                     deathCount++;
                     deficit--;
                 }
+            }
+            if (!killedBatch.isEmpty()) {
+                list.removeIf(killedSet::contains);
+                colony.recordAntDeathsBatch(killedBatch, DeathCause.LACK_OF_CARE);
             }
         }
         
@@ -481,6 +499,7 @@ public class ColonyLabourService {
         Collections.shuffle(neighbors);
         
         int satellitesSpawned = 0;
+        Hex firstSpawnedHex = null;
         ColonyStarterService starter = ColonyStarterService.shared();
         
         for (Hex neighbor : neighbors) {
@@ -504,7 +523,9 @@ public class ColonyLabourService {
                 else if (integrity <= 80) failureChance = 0.05;
 
                 if (GameRandom.nextDouble() < failureChance) {
-                    colony.logEvent(ColonyLogPrefixes.FAILURE + " " + LanguageStrings.get(LanguageStrings.LOG_FAILURE_SATELLITE));
+                    if (colony.isPlayerLoggingTarget()) {
+                        colony.logEvent(ColonyLogPrefixes.FAILURE + " " + LanguageStrings.get(LanguageStrings.LOG_FAILURE_SATELLITE));
+                    }
                     continue;
                 }
 
@@ -550,23 +571,32 @@ public class ColonyLabourService {
                 }
 
                 satellitesSpawned++;
+                if (firstSpawnedHex == null) {
+                    firstSpawnedHex = neighbor;
+                }
                 if (world != null && dynasty != null) {
                     world.getHistoryService().record(WorldHistoryEventType.COLONY_FOUNDED,
                             LanguageStrings.HISTORY_COLONY_FOUNDED_FMT,
                             dynasty.getId(), satellite.getId(), -1,
                             WorldHistoryEvent.colonyArg(satellite.getId()),
                             WorldHistoryEvent.dynastyArg(dynasty.getId()));
+                    if (dynasty.isPlayer() && world.tracksGlobalStats()) {
+                        world.getEngine().getGlobalStatsService().recordColonyFounded();
+                    }
                 }
-                colony.logEvent(ColonyLogPrefixes.INFO + " "
-                    + String.format(LanguageStrings.get(LanguageStrings.LOG_SATELLITE_AT_FMT), neighbor.getQ(), neighbor.getR()));
             }
         }
         
-        if (satellitesSpawned > 0) {
-            colony.logEvent(ColonyLogPrefixes.INFO + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_SATELLITES_ESTABLISHED_FMT), satellitesSpawned));
-        } else {
-            colony.logEvent(ColonyLogPrefixes.INFO + " " + LanguageStrings.get(LanguageStrings.LOG_SPREADING_FAILED));
+        if (colony.isPlayerLoggingTarget()) {
+            if (satellitesSpawned == 1 && firstSpawnedHex != null) {
+                colony.logEvent(ColonyLogPrefixes.INFO + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_SATELLITE_AT_FMT, firstSpawnedHex.getQ(), firstSpawnedHex.getR()));
+            } else if (satellitesSpawned > 1) {
+                colony.logEvent(ColonyLogPrefixes.INFO + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_SATELLITES_ESTABLISHED_FMT, satellitesSpawned));
+            } else if (satellitesSpawned == 0) {
+                colony.logEvent(ColonyLogPrefixes.INFO + " " + LanguageStrings.get(LanguageStrings.LOG_SPREADING_FAILED));
+            }
         }
     }
 
@@ -617,6 +647,7 @@ public class ColonyLabourService {
 
         float chancePerScout = colony.getStatsService().getScoutingRate(colony); 
         float totalChance = scoutCount * chancePerScout;
+        boolean wanderedWhenFull = false;
 
         while (totalChance > 0) {
             boolean found = false;
@@ -632,12 +663,15 @@ public class ColonyLabourService {
             }
 
             if (found) {
-                generateAndAddSource(colony, biome, currentHex);
+                if (!generateAndAddSource(colony, biome, currentHex, explorerCount == 0 && !wanderedWhenFull)) {
+                    wanderedWhenFull = true;
+                    break;
+                }
             }
         }
     }
 
-    private void generateAndAddSource(Colony colony, Biome biome, Hex currentHex) {
+    private boolean generateAndAddSource(Colony colony, Biome biome, Hex currentHex, boolean allowWanderFallback) {
         ColonyLocationService locations = colony.getLocationService();
         List<ResourceType> possibleTypes = new ArrayList<>();
         boolean isBurntForest = biome == GameConstants.BIOME_BURNT_FOREST;
@@ -665,13 +699,10 @@ public class ColonyLabourService {
         }
 
         if (possibleTypes.isEmpty()) {
-            boolean hasExplorer = (colony.runsFullSimulation()
-                    ? colony.getActiveRoleCount(GameConstants.ROLE_EXPLORER)
-                    : colony.getAssignedRoleCount(GameConstants.ROLE_EXPLORER)) > 0;
-            if (!hasExplorer) {
+            if (allowWanderFallback) {
                 wanderAndScoutHexes(colony, currentHex);
             }
-            return;
+            return false;
         }
         List<ResourceType> missingCritical = new ArrayList<>();
         if (possibleTypes.contains(GameConstants.RESOURCE_WATER)
@@ -711,7 +742,7 @@ public class ColonyLabourService {
         }
 
         // None (0)
-        if (abundance <= 0) return; 
+        if (abundance <= 0) return true; 
         
         int quantity = 100; // Small
         float roll = GameRandom.nextFloat();
@@ -761,6 +792,7 @@ public class ColonyLabourService {
                 world.getBiomeTransformationService().checkOverharvestDepletion(world, colony, currentHex);
             }
         }
+        return true;
     }
 
     private long scoutWanderStep = 0L;
@@ -781,27 +813,57 @@ public class ColonyLabourService {
                 ? colony.getActiveRoleCount(GameConstants.ROLE_EXPLORER)
                 : colony.getAssignedRoleCount(GameConstants.ROLE_EXPLORER)) > 0;
         int maxDist = hasExplorer ? 10 : 5;
-        int curQ = currentHex.getQ();
-        int curR = currentHex.getR();
         int closestDist = Integer.MAX_VALUE;
         List<Hex> candidates = new ArrayList<>();
-        for (Hex h : world.getHexes()) {
-            if (h == null || dynasty.isHexKnown(h.getQ(), h.getR())) {
-                continue;
+        if (hasLinkedNeighbor(currentHex)) {
+            List<Hex> ring = new ArrayList<>();
+            Set<Hex> visited = new HashSet<>();
+            ring.add(currentHex);
+            visited.add(currentHex);
+            for (int dist = 1; dist <= maxDist && !ring.isEmpty(); dist++) {
+                List<Hex> nextRing = new ArrayList<>();
+                for (Hex cur : ring) {
+                    for (Hex n : cur.getAdjacentNeighbors()) {
+                        if (n == null || !visited.add(n)) {
+                            continue;
+                        }
+                        nextRing.add(n);
+                        if (dynasty.isHexKnown(n.getQ(), n.getR())) {
+                            continue;
+                        }
+                        if (!hasExplorer && HexWaterCrossing.isOceanHex(n) && !HexWaterCrossing.touchesLand(n)) {
+                            continue;
+                        }
+                        candidates.add(n);
+                    }
+                }
+                if (!candidates.isEmpty()) {
+                    closestDist = dist;
+                    break;
+                }
+                ring = nextRing;
             }
-            if (!hasExplorer && HexWaterCrossing.isOceanHex(h) && !HexWaterCrossing.touchesLand(h)) {
-                continue;
-            }
-            int dist = GameNumbers.axialHexDistance(curQ, curR, h.getQ(), h.getR());
-            if (dist <= 0 || dist > maxDist) {
-                continue;
-            }
-            if (dist < closestDist) {
-                closestDist = dist;
-                candidates.clear();
-                candidates.add(h);
-            } else if (dist == closestDist) {
-                candidates.add(h);
+        } else {
+            int curQ = currentHex.getQ();
+            int curR = currentHex.getR();
+            for (Hex h : world.getHexes()) {
+                if (h == null || dynasty.isHexKnown(h.getQ(), h.getR())) {
+                    continue;
+                }
+                if (!hasExplorer && HexWaterCrossing.isOceanHex(h) && !HexWaterCrossing.touchesLand(h)) {
+                    continue;
+                }
+                int dist = GameNumbers.axialHexDistance(curQ, curR, h.getQ(), h.getR());
+                if (dist <= 0 || dist > maxDist) {
+                    continue;
+                }
+                if (dist < closestDist) {
+                    closestDist = dist;
+                    candidates.clear();
+                    candidates.add(h);
+                } else if (dist == closestDist) {
+                    candidates.add(h);
+                }
             }
         }
         if (candidates.isEmpty()) {
@@ -825,12 +887,27 @@ public class ColonyLabourService {
         }
     }
 
+    private static boolean hasLinkedNeighbor(Hex hex) {
+        return hex.getNorth() != null
+                || hex.getNorthWest() != null
+                || hex.getNorthEast() != null
+                || hex.getSouth() != null
+                || hex.getSouthWest() != null
+                || hex.getSouthEast() != null;
+    }
+
     public void runNuptial(Colony colony, World world, Hex currentHex) {
         if (!colony.hasUpgrade(GameUnlocks.TYPE_PRINCESS)) {
             return;
         }
 
-        colony.runRoleAssignment(null);
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            runSummarizedNuptial(colony, summary, world, currentHex);
+            return;
+        }
+
+        colony.getPopulationService().runPrincessRoleAssignment(colony, null);
 
         List<Ant> allDrones = collectAvailableDrones(colony);
         List<Ant> breederPrincesses = collectBreederPrincesses(colony);
@@ -883,6 +960,21 @@ public class ColonyLabourService {
             colony.setDaysWithoutQueen(0);
         }
 
+        if (!colony.isActive() && pairsToFly > 0) {
+            Set<Ant> flownDrones = Collections.newSetFromMap(new IdentityHashMap<>(pairsToFly * 2));
+            Set<Ant> flownPrincesses = Collections.newSetFromMap(new IdentityHashMap<>(pairsToFly * 2));
+            for (int i = 0; i < pairsToFly; i++) {
+                flownDrones.add(allDrones.get(i));
+                flownPrincesses.add(breederPrincesses.get(i));
+            }
+            if (colony.getDrones() != null) {
+                colony.getDrones().removeIf(flownDrones::contains);
+            }
+            if (colony.getPrincesses() != null) {
+                colony.getPrincesses().removeIf(flownPrincesses::contains);
+            }
+        }
+
         colony.logEvent(ColonyLogPrefixes.NUPTIAL + " "
             + String.format(LanguageStrings.get(LanguageStrings.LOG_NUPTIAL_QUEENS_FMT), queensToAdd));
 
@@ -904,11 +996,105 @@ public class ColonyLabourService {
         }
     }
 
+    private void runSummarizedNuptial(
+            Colony colony, ColonyPopulationSummary summary, World world, Hex currentHex) {
+        int availableDrones = summary.getAvailableForTrade(GameConstants.CLASS_DRONE);
+        int availableBreeders = computeSummarizedBreederCount(colony, summary);
+        if (availableDrones <= 0 || availableBreeders <= 0) {
+            return;
+        }
+
+        int potentialQueens = Math.min(availableDrones, availableBreeders);
+        int currentQueens = summary.getCount(GameConstants.CLASS_QUEEN);
+        int maxQueens = colony.getStatsService().getQueensCapacity(colony);
+        int spaceAvailable = maxQueens - currentQueens;
+        int queensToAdd = 0;
+        int queensLeaving = 0;
+        boolean queenless = currentQueens == 0;
+
+        if (spaceAvailable > 0) {
+            queensToAdd = Math.min(spaceAvailable, potentialQueens);
+            if (!queenless) {
+                queensLeaving = potentialQueens - queensToAdd;
+            }
+        } else if (!queenless) {
+            queensLeaving = potentialQueens;
+        }
+
+        if (queenless && queensToAdd <= 0) {
+            return;
+        }
+
+        int pairsToFly = queenless ? queensToAdd : potentialQueens;
+        if (pairsToFly <= 0) {
+            return;
+        }
+
+        summary.removeFromClass(GameConstants.CLASS_DRONE, pairsToFly);
+        Map<Integer, Integer> removedMods =
+                summary.removeFromClassReturningMods(GameConstants.CLASS_PRINCESS, pairsToFly);
+
+        for (int i = 0; i < queensToAdd; i++) {
+            int inheritedCode = summary.sampleModCode(removedMods);
+            summary.addAnts(GameConstants.CLASS_QUEEN, 1, 0, inheritedCode);
+        }
+
+        if (queensToAdd > 0) {
+            colony.setDaysWithoutQueen(0);
+        }
+        colony.invalidateActiveRoleCountCache();
+        colony.markRoleAssignmentDirty();
+
+        colony.logEvent(ColonyLogPrefixes.NUPTIAL + " "
+            + String.format(LanguageStrings.get(LanguageStrings.LOG_NUPTIAL_QUEENS_FMT), queensToAdd));
+
+        if (colony.getDynasty() != null) {
+            colony.getDynasty().incrementNuptialFlights();
+        }
+        if (world != null) {
+            Dynasty dynasty = colony.getDynasty();
+            world.getHistoryService().record(WorldHistoryEventType.NUPTIAL_FLIGHT,
+                    LanguageStrings.HISTORY_NUPTIAL_FLIGHT_FMT,
+                    dynasty != null ? dynasty.getId() : -1, colony.getId(), -1,
+                    WorldHistoryEvent.colonyArg(colony.getId()),
+                    WorldHistoryEvent.plainArg(queensToAdd),
+                    WorldHistoryEvent.plainArg(queensLeaving));
+        }
+
+        if (queensLeaving > 0) {
+            runSpreading(colony, queensLeaving, world, currentHex);
+        }
+    }
+
+    private static int computeSummarizedBreederCount(Colony colony, ColonyPopulationSummary summary) {
+        int availablePrincesses = summary.getAvailableForTrade(GameConstants.CLASS_PRINCESS);
+        if (availablePrincesses <= 0) {
+            return 0;
+        }
+        int nonBreederQuotas = 0;
+        for (AntRole role : GameConstants.getAntRoles()) {
+            if (role != null
+                    && role.getAntClass() == GameConstants.CLASS_PRINCESS
+                    && role != GameConstants.ROLE_BREEDER) {
+                nonBreederQuotas += colony.getAssignedRoleCount(role);
+            }
+        }
+        return Math.max(0, availablePrincesses - nonBreederQuotas);
+    }
+
     public static boolean meetsNuptialRequirements(Colony colony) {
         if (colony == null || !colony.hasUpgrade(GameUnlocks.TYPE_PRINCESS)) {
             return false;
         }
-        colony.runRoleAssignment(null);
+        ColonyPopulationSummary summary = colony.getPopulationSummary();
+        if (summary != null) {
+            return summary.getAvailableForTrade(GameConstants.CLASS_DRONE) > 0
+                    && computeSummarizedBreederCount(colony, summary) > 0;
+        }
+        if (colony.getDrones().isEmpty() || colony.getPrincesses().isEmpty()) {
+            return false;
+        }
+        colony.getPopulationService().runPrincessRoleAssignment(colony, null);
         return !collectAvailableDrones(colony).isEmpty()
                 && !collectBreederPrincesses(colony).isEmpty();
     }
@@ -1022,15 +1208,10 @@ public class ColonyLabourService {
         
         if (graverCount == 0 || !hasBodies) return;
         
-        int canClean = graverCount * (int) colony.getStatsService().getGravingRate(colony);
-        List<Ant> antsToRemove = new ArrayList<>();
-        
-        for (Ant deadAnt : colony.getDeadAnts()) {
-            if (canClean <= 0) break;
-            antsToRemove.add(deadAnt);
-            canClean--;
+        int toClean = Math.min(graverCount * (int) colony.getStatsService().getGravingRate(colony), colony.getDeadAnts().size());
+        if (toClean > 0) {
+            colony.getDeadAnts().subList(0, toClean).clear();
         }
-        colony.getDeadAnts().removeAll(antsToRemove);
     }
     
     public void runComposting(Colony colony) {
@@ -1043,12 +1224,7 @@ public class ColonyLabourService {
         if (potentialCompost == 0 || deadAnts.isEmpty()) return;
 
         int actualToCompost = Math.min(potentialCompost, deadAnts.size());
-        
-        List<Ant> compostedAnts = new ArrayList<>();
-        for(int i = 0; i < actualToCompost; i++) {
-            compostedAnts.add(deadAnts.get(i));
-        }
-        deadAnts.removeAll(compostedAnts);
+        deadAnts.subList(0, actualToCompost).clear();
 
         int foodGain = actualToCompost * 4; 
         if (!colony.canEatFungi() && colony.canEatMeat()) {
@@ -1057,9 +1233,14 @@ public class ColonyLabourService {
             colony.getResourceService().addResource(colony, GameConstants.RESOURCE_FUNGI, foodGain);
         }
         
-        if (actualToCompost > 0) {
-            colony.logEvent(ColonyLogPrefixes.COMPOST + " "
-                + String.format(LanguageStrings.get(LanguageStrings.LOG_COMPOST_RECYCLED_FMT), actualToCompost));
+        if (actualToCompost > 0 && colony.isPlayerLoggingTarget()) {
+            String msg = ColonyLogPrefixes.COMPOST + " "
+                    + LanguageStrings.format(LanguageStrings.LOG_COMPOST_RECYCLED_FMT, actualToCompost);
+            if (actualToCompost >= 100) {
+                colony.logEvent(msg);
+            } else {
+                colony.logHistoryOnly(msg);
+            }
         }
     }
 

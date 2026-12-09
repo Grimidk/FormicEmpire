@@ -3,8 +3,10 @@ package com.grimidk.formicempire.classes.infrasctructure;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.grimidk.formicempire.classes.constants.critter.ant.AntClass;
@@ -43,6 +46,7 @@ import com.grimidk.formicempire.classes.entities.world.GeographicFeature;
 import com.grimidk.formicempire.classes.entities.world.Hex;
 import com.grimidk.formicempire.classes.entities.world.TectonicPlate;
 import com.grimidk.formicempire.classes.entities.world.Tunnel;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.entities.services.world.GeographicFeatureNamingService;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyLabourService;
 import com.grimidk.formicempire.classes.entities.services.colony.ColonyMilitaryService;
@@ -75,11 +79,14 @@ import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 public class World {
 
     private static final DynastyDeathService DYNASTY_DEATH_SERVICE = new DynastyDeathService();
-    private static final ExecutorService CONTINENT_EXECUTOR = Executors.newCachedThreadPool(r -> {
-        Thread thread = new Thread(r, "continent-worker");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private static final int CONTINENT_POOL_SIZE = Math.max(2, Math.min(Runtime.getRuntime().availableProcessors(), 8));
+    private static final ExecutorService CONTINENT_EXECUTOR = Executors.newFixedThreadPool(
+            CONTINENT_POOL_SIZE,
+            r -> {
+                Thread thread = new Thread(r, "continent-worker");
+                thread.setDaemon(true);
+                return thread;
+            });
     private static final List<Weather> STANDARD_RANDOM_WEATHERS = buildStandardRandomWeathers();
 
     private static List<Weather> buildStandardRandomWeathers() {
@@ -103,14 +110,19 @@ public class World {
     private int humidity;
     private ArrayList<Hex> hexes;
     private final Map<Long, Hex> hexCoordCache = new ConcurrentHashMap<>();
-    private ArrayList<Hex> colonizedHexes;
-    private boolean colonizedHexesDirty = true;
+    private volatile List<Hex> colonizedHexes;
+    private volatile boolean colonizedHexesDirty = true;
+    private transient Set<Hex> activeWeatherHexes;
+    private int syncedDisasterEpoch = Integer.MIN_VALUE;
+    private final List<Hex> activeDisasterHexes = new ArrayList<>();
     private List<Dynasty> dynastys;
     private Hex activeHex; 
     private int saveSlotId = 0; // 0 = no slot (ad-hoc)
     private Engine engine;
     private boolean allowsAchievements = true;
     private boolean spectatorMode = false;
+    private boolean globalOutcomeRecorded = false;
+    private transient boolean simulationOnly = false;
     private SpeciesDiet starterDiet = GameConstants.DIET_FUNGIVOROUS;
     private int worldRadius = GameNumbers.worldRadiusForContinentCore(
             GameNumbers.WORLD_DEFAULT_CONTINENT_CORE_RADIUS);
@@ -156,7 +168,7 @@ public class World {
         this.temperature = 25;
         this.humidity = 2;
         this.hexes = new ArrayList<>();
-        this.colonizedHexes = new ArrayList<>();
+        this.colonizedHexes = List.of();
         this.colonizedHexesDirty = true;
         this.dynastys = new ArrayList<>();
         this.timeOfDay = GameConstants.TIME_DAWN;
@@ -237,6 +249,26 @@ public class World {
         this.spectatorMode = spectatorMode;
     }
 
+    public boolean isGlobalOutcomeRecorded() {
+        return globalOutcomeRecorded;
+    }
+
+    public void setGlobalOutcomeRecorded(boolean globalOutcomeRecorded) {
+        this.globalOutcomeRecorded = globalOutcomeRecorded;
+    }
+
+    public boolean isSimulationOnly() {
+        return simulationOnly;
+    }
+
+    public void setSimulationOnly(boolean simulationOnly) {
+        this.simulationOnly = simulationOnly;
+    }
+
+    public boolean tracksGlobalStats() {
+        return !spectatorMode && !simulationOnly && engine != null;
+    }
+
     public int getSaveSlotId() {
         return saveSlotId;
     }
@@ -294,60 +326,49 @@ public class World {
         updateEnvironmentalConditions();
     }
 
+    private int getLocalTotalDays(Hex hex) {
+        int daysPerMonth = GameNumbers.DAYS_PER_MONTH;
+        int daysPerYear = daysPerMonth * 12;
+        int baseDays = this.year * daysPerYear + (this.month - 1) * daysPerMonth + (this.day - 1);
+        int eff = this.hour + hex.getTimeOffset();
+        int dayDelta = Math.floorDiv(eff, 24);
+        return Math.max(0, baseDays + dayDelta);
+    }
+
     public int getLocalHour(Hex hex) {
         if (hex == null || this.worldWidth <= 0) {
-            return this.hour;
+            return Math.floorMod(this.hour, 24);
         }
-        int eff = this.hour + hex.getTimeOffset();
-        return ((eff % 24) + 24) % 24;
+        return Math.floorMod(this.hour + hex.getTimeOffset(), 24);
     }
 
     public int getLocalDay(Hex hex) {
         if (hex == null || this.worldWidth <= 0) {
             return this.day;
         }
-        int eff = this.hour + hex.getTimeOffset();
-        if (eff >= 24) {
-            int d = this.day + 1;
-            return d > 30 ? 1 : d;
-        } else if (eff < 0) {
-            int d = this.day - 1;
-            return d < 1 ? 30 : d;
-        }
-        return this.day;
+        return (getLocalTotalDays(hex) % GameNumbers.DAYS_PER_MONTH) + 1;
     }
 
     public int getLocalMonth(Hex hex) {
         if (hex == null || this.worldWidth <= 0) {
             return this.month;
         }
-        int eff = this.hour + hex.getTimeOffset();
-        if (eff >= 24 && this.day + 1 > 30) {
-            int m = this.month + 1;
-            return m > 12 ? 1 : m;
-        } else if (eff < 0 && this.day - 1 < 1) {
-            int m = this.month - 1;
-            return m < 1 ? 12 : m;
-        }
-        return this.month;
+        return ((getLocalTotalDays(hex) / GameNumbers.DAYS_PER_MONTH) % 12) + 1;
     }
 
     public int getLocalYear(Hex hex) {
         if (hex == null || this.worldWidth <= 0) {
             return this.year;
         }
-        int eff = this.hour + hex.getTimeOffset();
-        if (eff >= 24 && this.day + 1 > 30 && this.month + 1 > 12) {
-            return this.year + 1;
-        } else if (eff < 0 && this.day - 1 < 1 && this.month - 1 < 1) {
-            return this.year - 1;
-        }
-        return this.year;
+        return getLocalTotalDays(hex) / (GameNumbers.DAYS_PER_MONTH * 12);
     }
 
     public TimeOfDay getTimeOfDay(Hex hex) {
         if (this.timeOfDay == GameConstants.TIME_SOLAR_ECLIPSE || this.timeOfDay == GameConstants.TIME_LUNAR_ECLIPSE) {
             return this.timeOfDay;
+        }
+        if (hex == null || this.worldWidth <= 0) {
+            return this.timeOfDay != null ? this.timeOfDay : GameConstants.getTimeOfDayForHour(this.hour);
         }
         return GameConstants.getTimeOfDayForHour(getLocalHour(hex));
     }
@@ -375,6 +396,10 @@ public class World {
 
     public void setWeather(Weather weather) {
         this.weather = weather;
+        if (engine != null && weather != null) {
+            engine.getGlossaryDiscoveryService().discover(
+                    GlossaryDiscoveryService.Category.WEATHER, weather.getId());
+        }
         updateEnvironmentalConditions();
     }
 
@@ -406,11 +431,11 @@ public class World {
         if (!colonizedHexesDirty) {
             return;
         }
-        colonizedHexes.clear();
+        List<Hex> rebuilt = new ArrayList<>();
         if (hexes != null) {
             for (Hex hex : hexes) {
                 if (hex != null && hex.getColony() != null) {
-                    colonizedHexes.add(hex);
+                    rebuilt.add(hex);
                 }
             }
         }
@@ -419,24 +444,29 @@ public class World {
                 c.refreshPopulatedHexes();
             }
         }
-        colonizedHexesDirty = false;
+        this.colonizedHexes = Collections.unmodifiableList(rebuilt);
+        this.colonizedHexesDirty = false;
     }
 
-    private synchronized ArrayList<Hex> colonizedHexesForTicks() {
-        rebuildColonizedHexIndexIfNeeded();
-        return new ArrayList<>(colonizedHexes);
+    private List<Hex> colonizedHexesForTicks() {
+        if (colonizedHexesDirty) {
+            rebuildColonizedHexIndexIfNeeded();
+        }
+        return this.colonizedHexes;
     }
 
-    public synchronized ArrayList<Hex> getColonizedHexes() {
-        return colonizedHexesForTicks();
+    public ArrayList<Hex> getColonizedHexes() {
+        return new ArrayList<>(colonizedHexesForTicks());
     }
 
     public void setHexes(ArrayList<Hex> hexes) {
         this.hexes = hexes;
         this.hexCoordCache.clear();
+        this.activeWeatherHexes = null;
         if (hexes != null) {
             for (Hex h : hexes) {
                 if (h != null) {
+                    h.setHostWorld(this);
                     this.hexCoordCache.put(hexCoordKey(h.getQ(), h.getR()), h);
                 }
             }
@@ -444,20 +474,67 @@ public class World {
         markColonizedHexIndexDirty();
     }
 
+    public Set<Hex> getActiveWeatherHexes() {
+        return activeWeatherHexes;
+    }
+
+    public void setActiveWeatherHexes(Set<Hex> hexes) {
+        this.activeWeatherHexes = hexes;
+    }
+
+    public void invalidateActiveWeatherHexes() {
+        this.activeWeatherHexes = null;
+    }
+
     public Hex getHexOfColony(Colony colony) {
-        if (colony == null) return null;
-        for (Hex h : colonizedHexesForTicks()) {
-            if (h.getColony() == colony) return h;
+        if (colony == null || this.hexes == null || this.hexes.isEmpty()) return null;
+        Hex cached = colony.getHostHex();
+        if (cached != null && cached.getColony() == colony && cached.getHostWorld() == this) {
+            return cached;
         }
-        if (this.hexes != null) {
-            for (Hex h : this.hexes) {
-                if (h.getColony() == colony) {
-                    markColonizedHexIndexDirty();
-                    return h;
-                }
+        for (Hex h : colonizedHexesForTicks()) {
+            if (h != null && h.getColony() == colony) {
+                h.setHostWorld(this);
+                colony.setHostHex(h);
+                return h;
+            }
+        }
+        for (Hex h : this.hexes) {
+            if (h != null && h.getColony() == colony) {
+                h.setHostWorld(this);
+                colony.setHostHex(h);
+                markColonizedHexIndexDirty();
+                return h;
             }
         }
         return null;
+    }
+
+    public void tickActiveDisasterHexes() {
+        if (this.hexes == null) {
+            return;
+        }
+        int currentEpoch = Hex.getDisasterEpoch();
+        if (syncedDisasterEpoch != currentEpoch) {
+            activeDisasterHexes.clear();
+            for (Hex hex : this.hexes) {
+                if (hex != null && hex.getDisasterType() != null) {
+                    activeDisasterHexes.add(hex);
+                }
+            }
+            syncedDisasterEpoch = currentEpoch;
+        }
+        for (int i = activeDisasterHexes.size() - 1; i >= 0; i--) {
+            Hex hex = activeDisasterHexes.get(i);
+            hex.tickDisasterHour();
+            if (hex.getDisasterType() == null) {
+                int last = activeDisasterHexes.size() - 1;
+                if (i != last) {
+                    activeDisasterHexes.set(i, activeDisasterHexes.get(last));
+                }
+                activeDisasterHexes.remove(last);
+            }
+        }
     }
 
     public int colonyHexDistance(Colony from, Colony to) {
@@ -1269,28 +1346,94 @@ public class World {
         if (!this.faultLines.isEmpty() || this.hexes == null || this.hexes.isEmpty()) {
             return;
         }
-        Map<Long, FaultLine> faultMap = new HashMap<>();
+        Map<Hex, Integer> foreignPlateCounts = new HashMap<>();
         for (Hex h : this.hexes) {
-            if (h == null || h.getPlateId() <= 0) continue;
+            if (h == null || h.getPlateId() <= 0) {
+                continue;
+            }
             int idA = h.getPlateId();
+            Set<Integer> foreign = new HashSet<>();
             for (Hex n : h.getAdjacentNeighbors()) {
-                if (n == null || n.getPlateId() <= 0) continue;
-                int idB = n.getPlateId();
-                if (idA == idB) continue;
-                long key = (((long) Math.min(idA, idB)) << 32) | (Math.max(idA, idB) & 0xffffffffL);
-                FaultLine fault = faultMap.get(key);
-                if (fault == null) {
-                    FaultLine.FaultType type = h.getFaultType() != null ? h.getFaultType() : getFaultTypeBetweenPlates(idA, idB);
-                    if (type == null) {
-                        type = FaultLine.FaultType.TRANSFORM;
-                    }
-                    int intensity = (h.getFaultType() != null && h.getFaultIntensity() > 0)
-                            ? h.getFaultIntensity()
-                            : getFaultIntensityBetweenPlates(idA, idB);
-                    fault = new FaultLine(Math.min(idA, idB), Math.max(idA, idB), type, intensity);
-                    faultMap.put(key, fault);
-                    this.faultLines.add(fault);
+                if (n != null && n.getPlateId() > 0 && n.getPlateId() != idA) {
+                    foreign.add(n.getPlateId());
                 }
+            }
+            foreignPlateCounts.put(h, foreign.size());
+        }
+
+        Map<Long, List<Hex[]>> pairEdges = new HashMap<>();
+        Map<Long, Map<FaultLine.FaultType, Integer>> cleanTypeVotes = new HashMap<>();
+        Map<Long, Map<FaultLine.FaultType, Integer>> allTypeVotes = new HashMap<>();
+        Map<Long, Integer> cleanMaxIntensity = new HashMap<>();
+        Map<Long, Integer> allMaxIntensity = new HashMap<>();
+
+        for (Hex h : this.hexes) {
+            if (h == null || h.getPlateId() <= 0) {
+                continue;
+            }
+            int idA = h.getPlateId();
+            boolean isCleanBoundary = foreignPlateCounts.getOrDefault(h, 0) == 1;
+            for (Hex n : h.getAdjacentNeighbors()) {
+                if (n == null || n.getPlateId() <= 0) {
+                    continue;
+                }
+                int idB = n.getPlateId();
+                if (idA == idB) {
+                    continue;
+                }
+                long key = (((long) Math.min(idA, idB)) << 32) | (Math.max(idA, idB) & 0xffffffffL);
+                pairEdges.computeIfAbsent(key, k -> new ArrayList<>()).add(new Hex[] { h, n });
+                if (h.getFaultType() != null) {
+                    allTypeVotes.computeIfAbsent(key, k -> new EnumMap<>(FaultLine.FaultType.class))
+                            .merge(h.getFaultType(), 1, Integer::sum);
+                    allMaxIntensity.merge(key, h.getFaultIntensity(), Math::max);
+                    if (isCleanBoundary) {
+                        cleanTypeVotes.computeIfAbsent(key, k -> new EnumMap<>(FaultLine.FaultType.class))
+                                .merge(h.getFaultType(), 1, Integer::sum);
+                        cleanMaxIntensity.merge(key, h.getFaultIntensity(), Math::max);
+                    }
+                }
+            }
+        }
+
+        for (Map.Entry<Long, List<Hex[]>> entry : pairEdges.entrySet()) {
+            long key = entry.getKey();
+            int minId = (int) (key >>> 32);
+            int maxId = (int) (key & 0xffffffffL);
+
+            Map<FaultLine.FaultType, Integer> votes = cleanTypeVotes.get(key);
+            if (votes == null || votes.isEmpty()) {
+                votes = allTypeVotes.get(key);
+            }
+            FaultLine.FaultType type = null;
+            if (votes != null && !votes.isEmpty()) {
+                int bestCount = -1;
+                for (Map.Entry<FaultLine.FaultType, Integer> ve : votes.entrySet()) {
+                    if (ve.getValue() > bestCount) {
+                        bestCount = ve.getValue();
+                        type = ve.getKey();
+                    }
+                }
+            }
+            if (type == null) {
+                type = getFaultTypeBetweenPlates(minId, maxId);
+            }
+            if (type == null) {
+                type = FaultLine.FaultType.TRANSFORM;
+            }
+
+            int intensity = cleanMaxIntensity.containsKey(key)
+                    ? cleanMaxIntensity.get(key)
+                    : allMaxIntensity.getOrDefault(key, 0);
+            if (intensity <= 0) {
+                intensity = getFaultIntensityBetweenPlates(minId, maxId);
+            }
+
+            FaultLine fault = new FaultLine(minId, maxId, type, intensity);
+            this.faultLines.add(fault);
+            for (Hex[] pair : entry.getValue()) {
+                Hex h = pair[0];
+                Hex n = pair[1];
                 fault.addBoundaryPair(h, n);
                 if (h.getFaultType() == null || fault.getIntensity() > h.getFaultIntensity()) {
                     h.setFaultType(fault.getType());
@@ -1331,9 +1474,35 @@ public class World {
         this.geographicNamingService.reset();
     }
 
-    public void addGeographicFeature(GeographicFeature feature) {
-        if (feature == null) return;
-        this.geographicFeatures.add(feature);
+    public int allocateGeographicFeatureId() {
+        int maxId = 0;
+        for (GeographicFeature gf : this.geographicFeatures) {
+            if (gf != null && gf.getId() > maxId) {
+                maxId = gf.getId();
+            }
+        }
+        return maxId + 1;
+    }
+
+    public boolean removeGeographicFeature(GeographicFeature feature) {
+        if (feature == null || !this.geographicFeatures.remove(feature)) {
+            return false;
+        }
+        rebuildGeographicFeatureIndices();
+        return true;
+    }
+
+    public void rebuildGeographicFeatureIndices() {
+        this.hexToFeature.clear();
+        this.hexToRiverFeature.clear();
+        this.riverEdgeToFeature.clear();
+        for (GeographicFeature feature : this.geographicFeatures) {
+            if (feature == null) continue;
+            indexGeographicFeature(feature);
+        }
+    }
+
+    private void indexGeographicFeature(GeographicFeature feature) {
         for (Hex h : feature.getHexes()) {
             if (feature.getType() == GeographicFeature.FeatureType.RIVER) {
                 this.hexToRiverFeature.putIfAbsent(h, feature);
@@ -1357,6 +1526,12 @@ public class World {
             }
         }
         feature.recalculateCentroid(this.worldWidth);
+    }
+
+    public void addGeographicFeature(GeographicFeature feature) {
+        if (feature == null) return;
+        this.geographicFeatures.add(feature);
+        indexGeographicFeature(feature);
     }
 
     public void generateGeographicFeatures() {
@@ -1786,13 +1961,15 @@ public class World {
         }
         // Step 1: Initialize world state and player dynasty
         this.hexes.clear();
+        if (this.worldWidth > 0 && this.worldHeight > 0) {
+            this.hexes.ensureCapacity(this.worldWidth * this.worldHeight);
+        }
         this.hexCoordCache.clear();
         markColonizedHexIndexDirty();
         this.continents.clear();
         this.dynastys.clear();
         this.continentCount = 0;
         this.islandCount = 0;
-        Map<String, Hex> hexMap = new HashMap<>();
         if (seedDynasties && !this.spectatorMode) {
             baseName = formatName(baseName);
             DynastyTitle playerTitle = GameConstants.getDynastyTitleByKey(playerTitleKey);
@@ -1872,14 +2049,14 @@ public class World {
                     hex.setLocalWeather(getRandomWeather(GameConstants.BIOME_OCEAN));
                 }
 
-                hexMap.put(q + "," + r, hex);
+                hex.setHostWorld(this);
                 this.hexCoordCache.put(hexCoordKey(q, r), hex);
                 this.hexes.add(hex);
             }
         }
         notifyStep(2, "Allocate Hex Grid");
         // Step 3: Link hex neighbor adjacency
-        linkNeighbors(hexMap);
+        linkNeighborsFromCoordCache();
         notifyStep(3, "Link Neighbors");
 
         generateTectonicPlates();
@@ -1905,16 +2082,20 @@ public class World {
         this.hasIceCaps = hasIceCaps;
         this.iceCapPolarLimit = iceCapPolarLimit;
         this.hexes.clear();
+        if (width > 0 && height > 0) {
+            this.hexes.ensureCapacity(width * height);
+        }
         this.hexCoordCache.clear();
-        this.colonizedHexes.clear();
+        this.colonizedHexes = List.of();
         this.colonizedHexesDirty = true;
+        this.activeDisasterHexes.clear();
+        this.syncedDisasterEpoch = Integer.MIN_VALUE;
         this.dynastys.clear();
         this.continentCount = 0;
         this.islandCount = 0;
         this.tectonicPlates.clear();
         this.faultLines.clear();
 
-        Map<String, Hex> hexMap = new HashMap<>();
         int minR = -this.worldHeight / 2;
         int maxR = this.worldHeight / 2 - 1;
         int minCol = -this.worldWidth / 2;
@@ -1961,12 +2142,12 @@ public class World {
                     hex.setLocalWeather(getRandomWeather(GameConstants.BIOME_OCEAN));
                 }
 
-                hexMap.put(q + "," + r, hex);
+                hex.setHostWorld(this);
                 this.hexCoordCache.put(hexCoordKey(q, r), hex);
                 this.hexes.add(hex);
             }
         }
-        linkNeighbors(hexMap);
+        linkNeighborsFromCoordCache();
     }
 
     public void assignBiomesToLandHexes() {
@@ -3131,7 +3312,7 @@ public class World {
             return;
         }
 
-        Map<Hex, Integer> continentDist = new HashMap<>();
+        Map<Hex, Integer> continentDist = new HashMap<>(Math.max(16, (int) (this.hexes.size() / 0.75f) + 1));
         ArrayDeque<Hex> queue = new ArrayDeque<>();
         for (Hex h : this.hexes) {
             if (h.getContinentId() != 0) {
@@ -3142,7 +3323,8 @@ public class World {
         while (!queue.isEmpty()) {
             Hex cur = queue.poll();
             int d = continentDist.get(cur);
-            for (Hex n : cur.getAdjacentNeighbors()) {
+            for (int dir = 0; dir < 6; dir++) {
+                Hex n = cur.getNeighbor(dir);
                 if (n != null && !continentDist.containsKey(n)) {
                     continentDist.put(n, d + 1);
                     queue.add(n);
@@ -3466,10 +3648,14 @@ public class World {
     private static final class DijkstraNode implements Comparable<DijkstraNode> {
         final RiverEdgeKey edge;
         final double dist;
+        final DijkstraNode parent;
+        final int steps;
 
-        DijkstraNode(RiverEdgeKey edge, double dist) {
+        DijkstraNode(RiverEdgeKey edge, double dist, DijkstraNode parent, int steps) {
             this.edge = edge;
             this.dist = dist;
+            this.parent = parent;
+            this.steps = steps;
         }
 
         @Override
@@ -3479,13 +3665,14 @@ public class World {
     }
 
     private List<RiverEdgeKey> getAdjacentRiverEdges(RiverEdgeKey edge) {
-        List<RiverEdgeKey> result = new ArrayList<>();
         Hex u = edge.h1;
         Hex v = edge.h2;
-        if (u == null || v == null) return result;
-        if (u.getBiome() == GameConstants.BIOME_LAKE || v.getBiome() == GameConstants.BIOME_LAKE) return result;
+        if (u == null || v == null) return Collections.emptyList();
+        if (u.getBiome() == GameConstants.BIOME_LAKE || v.getBiome() == GameConstants.BIOME_LAKE) return Collections.emptyList();
 
-        for (Hex w : u.getAdjacentNeighbors()) {
+        List<RiverEdgeKey> result = new ArrayList<>(4);
+        for (int dir = 0; dir < 6; dir++) {
+            Hex w = u.getNeighbor(dir);
             if (w == null || w == v) continue;
             if (w.getBiome() == GameConstants.BIOME_LAKE) continue;
             if (v.directionTo(w) >= 0) {
@@ -3552,9 +3739,8 @@ public class World {
         if (startEdges == null || startEdges.isEmpty()) return Collections.emptyList();
 
         PriorityQueue<DijkstraNode> pq = new PriorityQueue<>();
-        Map<RiverEdgeKey, Double> distMap = new HashMap<>();
-        Map<RiverEdgeKey, RiverEdgeKey> parentMap = new HashMap<>();
-        Map<RiverEdgeKey, Integer> stepMap = new HashMap<>();
+        Map<RiverEdgeKey, Double> distMap = new HashMap<>(64);
+        int edgeCap = avoidSurround ? 3 : 4;
 
         for (RiverEdgeKey start : startEdges) {
             if (start.h1.getBiome() == GameConstants.BIOME_ICE_FIELD || start.h2.getBiome() == GameConstants.BIOME_ICE_FIELD) {
@@ -3565,22 +3751,20 @@ public class World {
             if (d1 < 0 || d2 < 0) continue;
             int c1 = start.h1.getRiverEdgeCount() + (start.h1.hasRiverEdge(d1) ? 0 : 1);
             int c2 = start.h2.getRiverEdgeCount() + (start.h2.hasRiverEdge(d2) ? 0 : 1);
-            int edgeCap = avoidSurround ? 3 : 4;
             if (c1 > edgeCap || c2 > edgeCap) continue;
             double initialCost = 1.0 + (start.h1.getWaterDistance() + start.h2.getWaterDistance()) * 0.1;
             distMap.put(start, initialCost);
-            stepMap.put(start, 1);
-            pq.add(new DijkstraNode(start, initialCost));
+            pq.add(new DijkstraNode(start, initialCost, null, 1));
         }
 
-        RiverEdgeKey goalEdge = null;
+        DijkstraNode goalNode = null;
         while (!pq.isEmpty()) {
             DijkstraNode curr = pq.poll();
             if (curr.dist > distMap.getOrDefault(curr.edge, Double.MAX_VALUE)) {
                 continue;
             }
 
-            int currentSteps = stepMap.getOrDefault(curr.edge, 1);
+            int currentSteps = curr.steps;
             boolean reachesWater = isOceanHex(curr.edge.h1) || isOceanHex(curr.edge.h2);
             boolean reachesLake = currentSteps > 1 && (curr.edge.h1.getBiome() == GameConstants.BIOME_LAKE || curr.edge.h2.getBiome() == GameConstants.BIOME_LAKE);
             boolean hitsExisting = false;
@@ -3595,7 +3779,7 @@ public class World {
                 }
             }
             if (reachesWater || reachesLake || hitsExisting) {
-                goalEdge = curr.edge;
+                goalNode = curr;
                 break;
             }
             if (maxDepth > 0 && currentSteps >= maxDepth) {
@@ -3617,16 +3801,17 @@ public class World {
                 }
                 int c1 = next.h1.getRiverEdgeCount() + (next.h1.hasRiverEdge(d1) ? 0 : 1);
                 int c2 = next.h2.getRiverEdgeCount() + (next.h2.hasRiverEdge(d2) ? 0 : 1);
-                RiverEdgeKey trace = curr.edge;
-                while (trace != null) {
+                if (c1 > edgeCap || c2 > edgeCap) continue;
+                DijkstraNode traceNode = curr;
+                while (traceNode != null) {
+                    RiverEdgeKey trace = traceNode.edge;
                     int td1 = trace.h1.directionTo(trace.h2);
                     if (td1 >= 0 && !trace.h1.hasRiverEdge(td1)) {
                         if (trace.h1 == next.h1 || trace.h2 == next.h1) c1++;
                         if (trace.h1 == next.h2 || trace.h2 == next.h2) c2++;
                     }
-                    trace = parentMap.get(trace);
+                    traceNode = traceNode.parent;
                 }
-                int edgeCap = avoidSurround ? 3 : 4;
                 if (c1 > edgeCap || c2 > edgeCap) continue;
                 double edgeWeight = 1.0 + (next.h1.getWaterDistance() + next.h2.getWaterDistance()) * 0.05
                         + (next.h1.getRiverEdgeCount() + next.h2.getRiverEdgeCount()) * 1.5
@@ -3635,22 +3820,20 @@ public class World {
                 double newDist = curr.dist + edgeWeight;
                 if (newDist < distMap.getOrDefault(next, Double.MAX_VALUE)) {
                     distMap.put(next, newDist);
-                    parentMap.put(next, curr.edge);
-                    stepMap.put(next, currentSteps + 1);
-                    pq.add(new DijkstraNode(next, newDist));
+                    pq.add(new DijkstraNode(next, newDist, curr, currentSteps + 1));
                 }
             }
         }
 
-        if (goalEdge == null) {
+        if (goalNode == null) {
             return Collections.emptyList();
         }
 
-        List<RiverEdgeKey> path = new ArrayList<>();
-        RiverEdgeKey trace = goalEdge;
+        List<RiverEdgeKey> path = new ArrayList<>(goalNode.steps);
+        DijkstraNode trace = goalNode;
         while (trace != null) {
-            path.add(trace);
-            trace = parentMap.get(trace);
+            path.add(trace.edge);
+            trace = trace.parent;
         }
         Collections.reverse(path);
         return path;
@@ -4003,7 +4186,7 @@ public class World {
     private List<List<Hex>> convertEnclosedOceansToLakes(Map<Integer, Set<Hex>> continentHexes, List<Hex> allLand) {
         List<List<Hex>> enclosedComponents = new ArrayList<>();
         if (this.hexes == null) return enclosedComponents;
-        Set<Hex> visited = new HashSet<>();
+        Set<Hex> visited = new HashSet<>(Math.max(16, (int) (this.hexes.size() / 0.75f) + 1));
         for (Hex h : this.hexes) {
             if (h == null || !isOceanHex(h) || visited.contains(h)) {
                 continue;
@@ -4016,7 +4199,8 @@ public class World {
             while (!queue.isEmpty()) {
                 Hex curr = queue.poll();
                 component.add(curr);
-                for (Hex n : curr.getAdjacentNeighbors()) {
+                for (int dir = 0; dir < 6; dir++) {
+                    Hex n = curr.getNeighbor(dir);
                     if (n != null && isOceanHex(n) && !visited.contains(n)) {
                         visited.add(n);
                         queue.add(n);
@@ -4351,6 +4535,9 @@ public class World {
         if (b == GameConstants.BIOME_PRAIRIE) {
             return absLat <= 0.68;
         }
+        if (b == GameConstants.BIOME_SAVANNA) {
+            return absLat <= 0.42;
+        }
         if (b == GameConstants.BIOME_SWAMP) {
             return absLat <= 0.60 && (hydro == HydrologyLevel.WET || hasRiver || isCoastal);
         }
@@ -4415,6 +4602,9 @@ public class World {
         if ((b == GameConstants.BIOME_PLAINS || b == GameConstants.BIOME_PRAIRIE) && moisture >= 0.34 && moisture <= 0.64) {
             return 75;
         }
+        if (b == GameConstants.BIOME_SAVANNA && absLat <= 0.36 && moisture >= 0.28 && moisture <= 0.56) {
+            return 85;
+        }
         if (b == GameConstants.BIOME_FOREST && absLat >= 0.22 && absLat <= 0.62 && moisture >= 0.56) {
             return 85;
         }
@@ -4434,8 +4624,10 @@ public class World {
         if (landHexes == null || landHexes.isEmpty()) {
             return;
         }
+        Biome[] seenBiomes = new Biome[6];
+        int[] seenCounts = new int[6];
         for (int pass = 0; pass < 2; pass++) {
-            Map<Hex, Biome> updates = new HashMap<>();
+            Map<Hex, Biome> updates = new HashMap<>(Math.max(16, landHexes.size() / 4));
             for (Hex h : landHexes) {
                 if (h == null || h.getBiome() == null) {
                     continue;
@@ -4455,8 +4647,9 @@ public class World {
                         : (h.getWaterDistance() >= 3 ? HydrologyLevel.DRY : HydrologyLevel.MODERATE);
 
                 int ownCount = 0;
-                Map<Biome, Integer> counts = new HashMap<>();
-                for (Hex n : h.getAdjacentNeighbors()) {
+                int distinct = 0;
+                for (int dir = 0; dir < 6; dir++) {
+                    Hex n = h.getNeighbor(dir);
                     if (n == null || n.getBiome() == null || isWaterBiome(n.getBiome())) {
                         continue;
                     }
@@ -4473,17 +4666,29 @@ public class World {
                     if (!nb.supportsElevation(h.getElevation()) || !isBiomeEligibleAt(nb, absLat, isCoastal, hasRiver, hydro)) {
                         continue;
                     }
-                    counts.merge(nb, 1, Integer::sum);
+                    boolean found = false;
+                    for (int k = 0; k < distinct; k++) {
+                        if (seenBiomes[k] == nb) {
+                            seenCounts[k]++;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        seenBiomes[distinct] = nb;
+                        seenCounts[distinct] = 1;
+                        distinct++;
+                    }
                 }
                 if (ownCount > 1) {
                     continue;
                 }
                 Biome best = null;
                 int bestCount = 2;
-                for (Map.Entry<Biome, Integer> entry : counts.entrySet()) {
-                    if (entry.getValue() > bestCount) {
-                        bestCount = entry.getValue();
-                        best = entry.getKey();
+                for (int k = 0; k < distinct; k++) {
+                    if (seenCounts[k] > bestCount) {
+                        bestCount = seenCounts[k];
+                        best = seenBiomes[k];
                     }
                 }
                 if (best != null && best != cur) {
@@ -4629,55 +4834,188 @@ public class World {
         changeActiveHex(spawnHex);
     }
 
+    private void spawnPlayerIntoExistingWorld(Biome startBiome, String baseName, String playerTitleKey) {
+        if (this.hexes == null || this.hexes.isEmpty()) {
+            return;
+        }
+        if (startBiome == null) {
+            startBiome = GameConstants.BIOME_PLAINS;
+        }
+        if (baseName == null || baseName.isEmpty()) {
+            baseName = "Player";
+        }
+        if (playerTitleKey == null || playerTitleKey.isEmpty()) {
+            playerTitleKey = GameConstants.DYNASTY_TITLE_DYNASTY.getNameKey();
+        }
+        baseName = formatName(baseName);
+        DynastyTitle playerTitle = GameConstants.getDynastyTitleByKey(playerTitleKey);
+        String dynName = LanguageStrings.formatDynastyName(baseName, playerTitle);
+        namingService.registerUsedName(dynName);
+
+        Dynasty playerDynasty = new Dynasty(this.dynastyIdCounter++, dynName, playerTitle.getNameKey(), true, GameConstants.SPECIES_OMNI);
+        playerDynasty.setThemeBase(baseName);
+        playerDynasty.setStartingDiet(this.starterDiet != null ? this.starterDiet : GameConstants.DIET_FUNGIVOROUS);
+        playerDynasty.getStarterService().initializeDynasty(playerDynasty);
+
+        Colony startColony = new Colony(this.colonyIdCounter++, namingService.generateCapitalName(baseName), true);
+        playerDynasty.addColony(startColony);
+        playerDynasty.setCapital(startColony);
+        registerDynasty(playerDynasty);
+        ColonyStarterService.shared().initializeNewColony(startColony);
+
+        List<Hex> mainlandMatch = new ArrayList<>();
+        List<Hex> anyBiomeMatch = new ArrayList<>();
+        List<Hex> mainlandStarter = new ArrayList<>();
+        List<Hex> anyLand = new ArrayList<>();
+        for (Hex h : this.hexes) {
+            if (h == null || h.getColony() != null || !isLandHex(h)) {
+                continue;
+            }
+            if (h.getBiome() == startBiome) {
+                if (!h.isIsland()) {
+                    mainlandMatch.add(h);
+                } else {
+                    anyBiomeMatch.add(h);
+                }
+            }
+            if (!h.isIsland() && h.getBiome() != null && h.getBiome().canStart()) {
+                mainlandStarter.add(h);
+            }
+            anyLand.add(h);
+        }
+
+        Hex spawnHex = null;
+        if (!mainlandMatch.isEmpty()) {
+            spawnHex = mainlandMatch.get(GameRandom.nextInt(mainlandMatch.size()));
+        } else if (!anyBiomeMatch.isEmpty()) {
+            spawnHex = anyBiomeMatch.get(GameRandom.nextInt(anyBiomeMatch.size()));
+        } else if (!mainlandStarter.isEmpty()) {
+            spawnHex = mainlandStarter.get(GameRandom.nextInt(mainlandStarter.size()));
+            spawnHex.setBiome(startBiome);
+            spawnHex.setLocalWeather(getRandomWeather(startBiome));
+        } else if (!anyLand.isEmpty()) {
+            spawnHex = anyLand.get(GameRandom.nextInt(anyLand.size()));
+            spawnHex.setBiome(startBiome);
+            spawnHex.setLocalWeather(getRandomWeather(startBiome));
+        } else {
+            spawnHex = this.hexes.get(0);
+            spawnHex.setBiome(startBiome);
+            spawnHex.setLocalWeather(getRandomWeather(startBiome));
+        }
+
+        spawnHex.setColony(startColony);
+        playerDynasty.discoverHexAndAdjacent(spawnHex);
+        markColonizedHexIndexDirty();
+        startColony.setActive(true);
+        changeActiveHex(spawnHex);
+        historyService.record(WorldHistoryEventType.DYNASTY_FORMED, LanguageStrings.HISTORY_DYNASTY_FORMED_FMT,
+                playerDynasty.getId(), startColony.getId(), -1,
+                WorldHistoryEvent.dynastyArg(playerDynasty.getId()));
+        historyService.record(WorldHistoryEventType.COLONY_FOUNDED, LanguageStrings.HISTORY_COLONY_FOUNDED_FMT,
+                playerDynasty.getId(), startColony.getId(), -1,
+                WorldHistoryEvent.colonyArg(startColony.getId()),
+                WorldHistoryEvent.dynastyArg(playerDynasty.getId()));
+    }
+
     private void distributeRivalDynastiesAcrossContinents(Map<Integer, Set<Hex>> continentHexes) {
         List<AntSpecies> spawnableSpecies = GameConstants.getWorldSpawnableNpcSpecies();
-        int minRequired = spawnableSpecies.size() * 4;
-        int multiplier = Math.max(4, (this.worldHeight >= 30) ? 4 : 2);
-        int requiredNpcs = Math.max(minRequired, spawnableSpecies.size() * multiplier);
+        int multiplier = GameNumbers.npcDynastyMultiplierForHeight(this.worldHeight);
+        int requiredNpcs = (this.targetRivalDynastyCount >= 0)
+                ? this.targetRivalDynastyCount
+                : spawnableSpecies.size() * multiplier;
         List<AntSpecies> speciesList = assignNpcSpecies(requiredNpcs);
         List<Integer> continentIds = new ArrayList<>(continentHexes.keySet());
         Collections.shuffle(continentIds, GameRandom.getShuffleRandom());
 
         ColonyStarterService starterService = ColonyStarterService.shared();
-        List<Hex> placedCapitals = new ArrayList<>();
-        if (getActiveHex() != null && getActiveHex().getColony() != null) {
-            placedCapitals.add(getActiveHex());
-        }
-
         int dynastyLimit = (this.targetRivalDynastyCount >= 0)
                 ? Math.min(this.targetRivalDynastyCount, speciesList.size())
                 : speciesList.size();
-        Set<AntSpecies> spawnedInFavBiome = new HashSet<>();
+        int[] placedQ = new int[dynastyLimit + 2];
+        int[] placedR = new int[dynastyLimit + 2];
+        int placedCount = 0;
+        if (getActiveHex() != null && getActiveHex().getColony() != null) {
+            placedQ[0] = getActiveHex().getQ();
+            placedR[0] = getActiveHex().getR();
+            placedCount = 1;
+        }
+
+        Map<Integer, Map<Biome, List<Hex>>> continentByBiome = new HashMap<>(Math.max(8, continentHexes.size() * 2));
+        Map<Integer, List<Hex>> continentStartable = new HashMap<>(Math.max(8, continentHexes.size() * 2));
+        Map<Biome, List<Hex>> allContinentByBiome = new HashMap<>(32);
+        for (Map.Entry<Integer, Set<Hex>> entry : continentHexes.entrySet()) {
+            Integer cidKey = entry.getKey();
+            Map<Biome, List<Hex>> byBiome = new HashMap<>(24);
+            List<Hex> startable = new ArrayList<>();
+            for (Hex h : entry.getValue()) {
+                if (h == null || h.isIsland()) {
+                    continue;
+                }
+                Biome b = h.getBiome();
+                if (b != null) {
+                    byBiome.computeIfAbsent(b, k -> new ArrayList<>()).add(h);
+                    if (b.canStart()) {
+                        allContinentByBiome.computeIfAbsent(b, k -> new ArrayList<>()).add(h);
+                        startable.add(h);
+                    }
+                }
+            }
+            continentByBiome.put(cidKey, byBiome);
+            continentStartable.put(cidKey, startable);
+        }
+
+        Map<Biome, Integer> biomeCounts = new HashMap<>(32);
+        Map<Biome, List<Hex>> nonIslandLandByBiome = new HashMap<>(32);
+        List<Hex> nonIslandStartable = new ArrayList<>();
+        List<Hex> allStartableLand = new ArrayList<>();
+        for (Hex h : this.hexes) {
+            if (h == null) continue;
+            Biome b = h.getBiome();
+            if (b != null) {
+                biomeCounts.merge(b, 1, Integer::sum);
+            }
+            if (isLandHex(h) && b != null && b.canStart()) {
+                allStartableLand.add(h);
+                if (!h.isIsland()) {
+                    nonIslandStartable.add(h);
+                    nonIslandLandByBiome.computeIfAbsent(b, k -> new ArrayList<>()).add(h);
+                }
+            }
+        }
+
+        int minFavBiomeSpawns = (this.worldHeight >= GameNumbers.WORLD_HEIGHT_HUGE) ? 2 : 1;
+        Map<AntSpecies, Integer> spawnedInFavBiomeCount = new HashMap<>();
         for (int i = 0; i < dynastyLimit; i++) {
             AntSpecies npcSpecies = speciesList.get(i);
             Biome favBiome = (npcSpecies != null && npcSpecies.getPreferredBiome() != null && npcSpecies.getPreferredBiome().canStart())
                     ? npcSpecies.getPreferredBiome()
                     : null;
-            boolean needsFavBiome = (favBiome != null && !spawnedInFavBiome.contains(npcSpecies));
+            boolean needsFavBiome = (favBiome != null
+                    && spawnedInFavBiomeCount.getOrDefault(npcSpecies, 0) < minFavBiomeSpawns);
             int cid = !continentIds.isEmpty() ? continentIds.get(i % continentIds.size()) : 0;
-            Set<Hex> cSet = continentHexes.getOrDefault(cid, Set.of());
 
             Hex bestHex = null;
             int bestScore = Integer.MIN_VALUE;
 
             if (needsFavBiome) {
-                for (Hex h : cSet) {
-                    if (h.getColony() != null || h.isIsland() || h.getBiome() != favBiome) {
-                        continue;
-                    }
-                    int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies) + 200;
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestHex = h;
+                Map<Biome, List<Hex>> cBiomeMap = continentByBiome.get(cid);
+                List<Hex> cidFavList = cBiomeMap != null ? cBiomeMap.get(favBiome) : null;
+                if (cidFavList != null) {
+                    for (Hex h : cidFavList) {
+                        if (h.getColony() != null) continue;
+                        int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies) + 200;
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestHex = h;
+                        }
                     }
                 }
                 if (bestHex == null) {
-                    for (Set<Hex> otherSet : continentHexes.values()) {
-                        for (Hex h : otherSet) {
-                            if (h.getColony() != null || h.isIsland() || h.getBiome() != favBiome) {
-                                continue;
-                            }
-                            int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies) + 150;
+                    List<Hex> contFavList = allContinentByBiome.get(favBiome);
+                    if (contFavList != null) {
+                        for (Hex h : contFavList) {
+                            if (h.getColony() != null) continue;
+                            int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies) + 150;
                             if (score > bestScore) {
                                 bestScore = score;
                                 bestHex = h;
@@ -4686,9 +5024,11 @@ public class World {
                     }
                 }
                 if (bestHex == null) {
-                    for (Hex h : this.hexes) {
-                        if (h.getColony() == null && isLandHex(h) && !h.isIsland() && h.getBiome() == favBiome) {
-                            int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies) + 100;
+                    List<Hex> landFavList = nonIslandLandByBiome.get(favBiome);
+                    if (landFavList != null) {
+                        for (Hex h : landFavList) {
+                            if (h.getColony() != null) continue;
+                            int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies) + 100;
                             if (score > bestScore) {
                                 bestScore = score;
                                 bestHex = h;
@@ -4699,26 +5039,26 @@ public class World {
             }
 
             if (bestHex == null) {
-                for (Hex h : cSet) {
-                    if (h.getColony() != null || h.isIsland() || h.getBiome() == null || !h.getBiome().canStart()) {
-                        continue;
-                    }
-                    int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies);
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestHex = h;
+                List<Hex> cStart = continentStartable.get(cid);
+                if (cStart != null) {
+                    for (Hex h : cStart) {
+                        if (h.getColony() != null) continue;
+                        int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies);
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestHex = h;
+                        }
                     }
                 }
             }
 
             if (favBiome != null && (bestHex == null || bestHex.getBiome() != favBiome)) {
                 int favScore = bestHex != null ? bestScore : Integer.MIN_VALUE;
-                for (Set<Hex> otherSet : continentHexes.values()) {
-                    for (Hex h : otherSet) {
-                        if (h.getColony() != null || h.isIsland() || h.getBiome() != favBiome) {
-                            continue;
-                        }
-                        int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies);
+                List<Hex> contFavList = allContinentByBiome.get(favBiome);
+                if (contFavList != null) {
+                    for (Hex h : contFavList) {
+                        if (h.getColony() != null) continue;
+                        int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies);
                         if (score > favScore) {
                             favScore = score;
                             bestHex = h;
@@ -4729,24 +5069,22 @@ public class World {
             }
 
             if (bestHex == null) {
-                for (Hex h : this.hexes) {
-                    if (h.getColony() == null && isLandHex(h) && !h.isIsland() && h.getBiome() != null && h.getBiome().canStart()) {
-                        int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies);
-                        if (score > bestScore) {
-                            bestScore = score;
-                            bestHex = h;
-                        }
+                for (Hex h : nonIslandStartable) {
+                    if (h.getColony() != null) continue;
+                    int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestHex = h;
                     }
                 }
             }
             if (bestHex == null) {
-                for (Hex h : this.hexes) {
-                    if (h.getColony() == null && isLandHex(h) && h.getBiome() != null && h.getBiome().canStart()) {
-                        int score = scoreCapitalCandidate(h, placedCapitals, npcSpecies);
-                        if (score > bestScore) {
-                            bestScore = score;
-                            bestHex = h;
-                        }
+                for (Hex h : allStartableLand) {
+                    if (h.getColony() != null) continue;
+                    int score = scoreCapitalCandidateFast(h, placedQ, placedR, placedCount, npcSpecies);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestHex = h;
                     }
                 }
             }
@@ -4756,19 +5094,24 @@ public class World {
             }
 
             if (favBiome != null && bestHex.getBiome() != favBiome) {
+                Biome prevBiome = bestHex.getBiome();
                 if (needsFavBiome) {
+                    biomeCounts.put(prevBiome, Math.max(0, biomeCounts.getOrDefault(prevBiome, 0) - 1));
+                    biomeCounts.merge(favBiome, 1, Integer::sum);
                     bestHex.setBiome(favBiome);
                     bestHex.setLocalWeather(getRandomWeather(favBiome));
-                } else if (countBiomeHexes(bestHex.getBiome()) > 22) {
-                    if (bestHex.getBiome().getClimateZone() == favBiome.getClimateZone()
+                } else if (biomeCounts.getOrDefault(prevBiome, 0) > 22) {
+                    if (prevBiome.getClimateZone() == favBiome.getClimateZone()
                             || favBiome.getClimateZone() == ClimateZone.ANY) {
+                        biomeCounts.put(prevBiome, Math.max(0, biomeCounts.getOrDefault(prevBiome, 0) - 1));
+                        biomeCounts.merge(favBiome, 1, Integer::sum);
                         bestHex.setBiome(favBiome);
                         bestHex.setLocalWeather(getRandomWeather(favBiome));
                     }
                 }
             }
             if (favBiome != null && bestHex.getBiome() == favBiome) {
-                spawnedInFavBiome.add(npcSpecies);
+                spawnedInFavBiomeCount.merge(npcSpecies, 1, Integer::sum);
             }
 
             int dynastyId = this.dynastyIdCounter++;
@@ -4792,7 +5135,9 @@ public class World {
             }
             markColonizedHexIndexDirty();
             starterService.initializeNewColony(aiColony);
-            placedCapitals.add(bestHex);
+            placedQ[placedCount] = bestHex.getQ();
+            placedR[placedCount] = bestHex.getR();
+            placedCount++;
             historyService.record(WorldHistoryEventType.DYNASTY_FORMED, LanguageStrings.HISTORY_DYNASTY_FORMED_FMT,
                     npcDynasty.getId(), aiColony.getId(), -1,
                     WorldHistoryEvent.dynastyArg(npcDynasty.getId()));
@@ -4803,12 +5148,42 @@ public class World {
         }
     }
 
-    private int scoreCapitalCandidate(Hex h, List<Hex> placedCapitals, AntSpecies npcSpecies) {
+    private int scoreCapitalCandidateFast(Hex h, int[] placedQ, int[] placedR, int placedCount, AntSpecies npcSpecies) {
         int minCapDist = Integer.MAX_VALUE;
-        for (Hex cap : placedCapitals) {
-            int d = distanceBetweenHexes(h, cap);
-            if (d < minCapDist) {
-                minCapDist = d;
+        int q1 = h.getQ();
+        int r1 = h.getR();
+        if (this.worldWidth <= 0) {
+            for (int i = 0; i < placedCount; i++) {
+                int d = GameNumbers.axialHexDistance(q1, r1, placedQ[i], placedR[i]);
+                if (d < minCapDist) {
+                    minCapDist = d;
+                    if (minCapDist < 2) {
+                        break;
+                    }
+                }
+            }
+        } else {
+            int col1 = q1 + (r1 >> 1);
+            int halfW = this.worldWidth / 2;
+            for (int i = 0; i < placedCount; i++) {
+                int r2 = placedR[i];
+                int q2 = placedQ[i];
+                int col2 = q2 + (r2 >> 1);
+                int dCol = Math.abs(col1 - col2);
+                int d;
+                if (dCol > halfW) {
+                    dCol = this.worldWidth - dCol;
+                    int effQ2 = col2 + (col1 > col2 ? this.worldWidth : -this.worldWidth) - (r2 >> 1);
+                    d = GameNumbers.axialHexDistance(q1, r1, effQ2, r2);
+                } else {
+                    d = GameNumbers.axialHexDistance(q1, r1, q2, r2);
+                }
+                if (d < minCapDist) {
+                    minCapDist = d;
+                    if (minCapDist < 2) {
+                        break;
+                    }
+                }
             }
         }
 
@@ -4829,17 +5204,6 @@ public class World {
 
         score += GameRandom.nextInt(15);
         return score;
-    }
-
-    private int countBiomeHexes(Biome biome) {
-        if (biome == null || this.hexes == null) return 0;
-        int count = 0;
-        for (Hex h : this.hexes) {
-            if (h != null && h.getBiome() == biome) {
-                count++;
-            }
-        }
-        return count;
     }
 
     private void applyCoastalLandRings() {
@@ -5132,7 +5496,7 @@ public class World {
                         break;
                     }
                     List<Hex> donorHexes = byBiome.get(donor);
-                    Hex hex = pickBiomeRebalanceHex(donorHexes, target);
+                    Hex hex = pickBiomeRebalanceHex(donorHexes, donor, target);
                     if (hex == null && target == GameConstants.BIOME_LAKE) {
                         hex = forceCreateInlandLakeHex(donorHexes, counts, byBiome, donor);
                     }
@@ -5145,10 +5509,6 @@ public class World {
                         if (counts.getOrDefault(previous, 0) <= minPerBiome) {
                             skipDonors.add(previous);
                             continue;
-                        }
-                        List<Hex> previousList = byBiome.get(previous);
-                        if (previousList != null) {
-                            previousList.remove(hex);
                         }
                         counts.put(previous, Math.max(0, counts.getOrDefault(previous, 0) - 1));
                         hex.setBiome(target);
@@ -5284,7 +5644,7 @@ public class World {
         }
         if (target == GameConstants.BIOME_BEACH || target == GameConstants.BIOME_MANGROVE) {
             for (Hex h : donorHexes) {
-                if (h != null && h.getColony() == null && touchesOcean(h)) {
+                if (h != null && h.getBiome() == donor && h.getColony() == null && touchesOcean(h)) {
                     return h;
                 }
             }
@@ -5293,7 +5653,7 @@ public class World {
             Hex best = null;
             int maxLat = -1;
             for (Hex h : donorHexes) {
-                if (h != null && h.getColony() == null) {
+                if (h != null && h.getBiome() == donor && h.getColony() == null) {
                     int lat = Math.abs(h.getR());
                     if (lat > maxLat) {
                         maxLat = lat;
@@ -5304,7 +5664,7 @@ public class World {
             if (best != null) return best;
         }
         for (Hex h : donorHexes) {
-            if (h != null && h.getColony() == null) {
+            if (h != null && h.getBiome() == donor && h.getColony() == null) {
                 return h;
             }
         }
@@ -5330,8 +5690,8 @@ public class World {
         return best;
     }
 
-    private Hex pickBiomeRebalanceHex(List<Hex> donorHexes, Biome target) {
-        if (donorHexes == null || donorHexes.isEmpty() || target == null) {
+    private Hex pickBiomeRebalanceHex(List<Hex> donorHexes, Biome donor, Biome target) {
+        if (donorHexes == null || donorHexes.isEmpty() || donor == null || target == null) {
             return null;
         }
         int outerOceanDist = this.continentCoreRadius
@@ -5340,10 +5700,13 @@ public class World {
         List<Hex> preferred = new ArrayList<>();
         List<Hex> fallback = new ArrayList<>();
         for (Hex hex : donorHexes) {
-            if (this.worldWidth == 0 && (hex == null || hexDistanceFromOrigin(hex) >= outerOceanDist)) {
+            if (hex == null || hex.getBiome() != donor) {
                 continue;
             }
-            if (this.worldWidth > 0 && (hex == null || Math.abs(hex.getR()) >= (this.worldHeight / 2 - 2))) {
+            if (this.worldWidth == 0 && hexDistanceFromOrigin(hex) >= outerOceanDist) {
+                continue;
+            }
+            if (this.worldWidth > 0 && Math.abs(hex.getR()) >= (this.worldHeight / 2 - 2)) {
                 continue;
             }
             if (isOceanHex(hex)) {
@@ -5449,7 +5812,7 @@ public class World {
                 + GameNumbers.WORLD_OUTER_OCEAN_RING_COUNT;
         List<Hex> ranked = new ArrayList<>();
         for (Hex hex : donorHexes) {
-            if (hex == null || hex.getColony() != null || hex.isIsland()) {
+            if (hex == null || hex.getBiome() != donor || hex.getColony() != null || hex.isIsland()) {
                 continue;
             }
             if (this.worldWidth == 0 && hexDistanceFromOrigin(hex) >= outerOceanDist) {
@@ -5483,10 +5846,6 @@ public class World {
                     fillBiome = GameConstants.BIOME_PLAINS;
                 }
                 Biome oldOceanBiome = neighbor.getBiome();
-                List<Hex> oceanList = byBiome.get(oldOceanBiome);
-                if (oceanList != null) {
-                    oceanList.remove(neighbor);
-                }
                 counts.put(oldOceanBiome, Math.max(0, counts.getOrDefault(oldOceanBiome, 0) - 1));
                 neighbor.setBiome(fillBiome);
                 neighbor.setLocalWeather(getRandomWeather(fillBiome));
@@ -6055,7 +6414,7 @@ public class World {
             hex.setIsland(false);
         }
 
-        Set<Hex> visited = new HashSet<>();
+        Set<Hex> visited = new HashSet<>(Math.max(16, (int) (this.hexes.size() / 0.75f) + 1));
         for (Hex start : this.hexes) {
             if (!isLandHex(start) || visited.contains(start)) {
                 continue;
@@ -6072,7 +6431,8 @@ public class World {
                 if (hexDistanceFromOrigin(current) <= this.continentCoreRadius) {
                     touchesCore = true;
                 }
-                for (Hex neighbor : current.getAdjacentNeighbors()) {
+                for (int dir = 0; dir < 6; dir++) {
+                    Hex neighbor = current.getNeighbor(dir);
                     if (neighbor == null || !isLandHex(neighbor) || visited.contains(neighbor)) {
                         continue;
                     }
@@ -6367,30 +6727,18 @@ public class World {
 
     private List<AntSpecies> assignNpcSpecies(int colonyCount) {
         List<AntSpecies> pool = new ArrayList<>(GameConstants.getWorldSpawnableNpcSpecies());
-        if (colonyCount == 0 || pool.isEmpty()) {
+        if (colonyCount <= 0 || pool.isEmpty()) {
             return List.of();
         }
-        int targetCount = Math.max(colonyCount, pool.size() * 4);
-        List<AntSpecies> assignment = new ArrayList<>(targetCount);
-        for (int p = 0; p < 2; p++) {
+        List<AntSpecies> assignment = new ArrayList<>(colonyCount);
+        while (assignment.size() < colonyCount) {
             List<AntSpecies> pass = new ArrayList<>(pool);
             Collections.shuffle(pass, GameRandom.getShuffleRandom());
-            for (AntSpecies s : pass) {
-                assignment.add(s);
-                assignment.add(s);
-            }
-        }
-
-        while (assignment.size() < targetCount) {
-            Collections.shuffle(pool, GameRandom.getShuffleRandom());
-            for (AntSpecies species : pool) {
-                if (assignment.size() >= targetCount) {
+            for (AntSpecies species : pass) {
+                if (assignment.size() >= colonyCount) {
                     break;
                 }
                 assignment.add(species);
-                if (assignment.size() < targetCount) {
-                    assignment.add(species);
-                }
             }
         }
         return assignment;
@@ -6437,6 +6785,44 @@ public class World {
         }
         return hexMap.get((q + dq) + "," + nr);
     }
+
+    public void linkNeighborsFromCoordCache() {
+        if (this.hexes == null) {
+            return;
+        }
+        for (Hex hex : this.hexes) {
+            if (hex == null) {
+                continue;
+            }
+            int q = hex.getQ();
+            int r = hex.getR();
+            hex.setNorth(getNeighborFromCache(q, r, 0, -1));
+            hex.setNorthEast(getNeighborFromCache(q, r, 1, -1));
+            hex.setSouthEast(getNeighborFromCache(q, r, 1, 0));
+            hex.setSouth(getNeighborFromCache(q, r, 0, 1));
+            hex.setSouthWest(getNeighborFromCache(q, r, -1, 1));
+            hex.setNorthWest(getNeighborFromCache(q, r, -1, 0));
+        }
+    }
+
+    private Hex getNeighborFromCache(int q, int r, int dq, int dr) {
+        int nr = r + dr;
+        if (this.worldWidth > 0 && this.worldHeight > 0) {
+            int minR = -this.worldHeight / 2;
+            int maxR = this.worldHeight / 2 - 1;
+            if (nr < minR || nr > maxR) {
+                return null;
+            }
+            int ncol = (q + dq) + (nr >> 1);
+            int minCol = -this.worldWidth / 2;
+            int maxCol = this.worldWidth / 2 - 1;
+            while (ncol < minCol) ncol += this.worldWidth;
+            while (ncol > maxCol) ncol -= this.worldWidth;
+            int nq = ncol - (nr >> 1);
+            return this.hexCoordCache.get(hexCoordKey(nq, nr));
+        }
+        return this.hexCoordCache.get(hexCoordKey(q + dq, nr));
+    }
     
     private Biome getBiomeForRing(int ring) {
         List<Biome> options = new ArrayList<>();
@@ -6451,10 +6837,12 @@ public class World {
                 options.add(GameConstants.BIOME_FOREST);
                 options.add(GameConstants.BIOME_JUNGLE);
                 options.add(GameConstants.BIOME_SWAMP);
+                options.add(GameConstants.BIOME_SAVANNA);
                 break;
             case 3:
                 options.add(GameConstants.BIOME_JUNGLE);
                 options.add(GameConstants.BIOME_SWAMP);
+                options.add(GameConstants.BIOME_SAVANNA);
                 options.add(GameConstants.BIOME_DESERT);
                 break;
             case 4:
@@ -6573,10 +6961,12 @@ public class World {
     public void loadWorld(Savefile savefile) {
         this.minute = savefile.getMinute();
         this.hour = savefile.getHour();
+        this.timeOfDay = GameConstants.getTimeOfDayForHour(this.hour);
         this.day = savefile.getDay();
         this.month = savefile.getMonth();
         this.year = savefile.getYear();
         this.spectatorMode = savefile.isSpectatorMode();
+        this.globalOutcomeRecorded = savefile.isGlobalOutcomeRecorded();
         if (!savefile.allowsAchievements()) {
             disableAchievements();
         }
@@ -6609,14 +6999,18 @@ public class World {
         baseName = formatName(baseName);
 
         this.hexes.clear();
+        if (savefile.getWorldHexes() != null) {
+            this.hexes.ensureCapacity(savefile.getWorldHexes().size());
+        }
         this.hexCoordCache.clear();
         markColonizedHexIndexDirty();
         this.continents.clear();
         this.dynastys.clear();
+        this.tectonicPlates.clear();
+        this.faultLines.clear();
         this.historyService.clear();
         this.historyService.setRecordingEnabled(false);
-        Map<String, Hex> hexMap = new HashMap<>();
-        Map<String, Colony> loadedColonies = new HashMap<>();
+        Map<Long, Colony> loadedColonies = new HashMap<>();
         Map<Integer, Dynasty> loadedDynastys = new HashMap<>();
         
         int maxColId = 0;
@@ -6638,8 +7032,7 @@ public class World {
         if (savefile.getColonies() != null) {
             for (Savefile.SavedColony sc : savefile.getColonies()) {
                 Colony c = new Colony(sc);
-                String key = sc.q + "," + sc.r;
-                loadedColonies.put(key, c);
+                loadedColonies.put(hexCoordKey(sc.q, sc.r), c);
                 if (c.getId() > maxColId) maxColId = c.getId();
                 
                 if (loadedDynastys.containsKey(sc.dynastyId)) {
@@ -6677,18 +7070,12 @@ public class World {
                 hex.setQ(sh.q);
                 hex.setR(sh.r);
                 hex.setBiome(getBiomeById(sh.biomeId));
-                hex.setTimeOffset(GameNumbers.calculateTimeZoneOffset(sh.q + (sh.r >> 1), this.worldWidth));
+                hex.setTimeOffset(GameNumbers.calculateTimeZoneOffset(GameNumbers.hexColumn(sh.q, sh.r), this.worldWidth));
                 hex.setLocalWeather(getWeatherById(sh.weatherId));
                 hex.setActive(false); 
                 
-                String key = sh.q + "," + sh.r;
-                if (loadedColonies.containsKey(key)) {
-                    hex.setColony(loadedColonies.get(key));
-                } else if (sh.hasColony) {
-                    hex.setColony(null);
-                } else {
-                    hex.setColony(null);
-                }
+                Colony mappedColony = loadedColonies.get(hexCoordKey(sh.q, sh.r));
+                hex.setColony(mappedColony);
 
                 hex.setNonWaterResourceSourcesGenerated(sh.nonWaterResourceSourcesGenerated);
                 if (sh.riverEdges != null) {
@@ -6703,19 +7090,48 @@ public class World {
                 hex.setHydrology(sh.hydrology);
                 hex.setIsland(sh.island);
                 hex.setPlateId(sh.plateId);
+                if (sh.faultType != null && !sh.faultType.isBlank()) {
+                    try {
+                        hex.setFaultType(FaultLine.FaultType.valueOf(sh.faultType));
+                        hex.setFaultIntensity(sh.faultIntensity);
+                    } catch (IllegalArgumentException ignore) {
+                    }
+                }
                 hex.setDisasterType(GameConstants.getDisasterTypeById(sh.disasterTypeId));
                 hex.setDisasterAgeHours(sh.disasterAgeHours);
                 
-                hexMap.put(sh.q + "," + sh.r, hex);
                 this.hexCoordCache.put(hexCoordKey(sh.q, sh.r), hex);
                 this.hexes.add(hex);
             }
-            linkNeighbors(hexMap);
+            linkNeighborsFromCoordCache();
             classifyLandmasses();
             ensureFaultLinesReconstructed();
+            if (savefile.getGeographicFeatures() != null && !savefile.getGeographicFeatures().isEmpty()) {
+                clearGeographicFeatures();
+                for (Savefile.SavedGeographicFeature sgf : savefile.getGeographicFeatures()) {
+                    if (sgf == null || sgf.type == null) continue;
+                    try {
+                        GeographicFeature.FeatureType type = GeographicFeature.FeatureType.valueOf(sgf.type);
+                        GeographicFeature gf = new GeographicFeature(sgf.id, type, sgf.name, sgf.nameKey);
+                        if (sgf.hexCoords != null) {
+                            for (int[] coord : sgf.hexCoords) {
+                                if (coord != null && coord.length >= 2) {
+                                    Hex fh = getHexAt(coord[0], coord[1]);
+                                    if (fh != null) {
+                                        gf.addHex(fh);
+                                    }
+                                }
+                            }
+                        }
+                        addGeographicFeature(gf);
+                    } catch (Exception ignore) {}
+                }
+            }
             System.out.println("[World] Loaded world grid from savefile (" + this.hexes.size() + " hexes, " + loadedColonies.size() + " colonies).");
             System.out.println("[World] Landmasses: " + this.continentCount + " continent(s), "
                     + this.islandCount + " island(s).");
+            this.colonyIdCounter = Math.max(this.colonyIdCounter, maxColId + 1);
+            this.dynastyIdCounter = Math.max(this.dynastyIdCounter, maxDynastyId + 1);
             if (loadedColonies.isEmpty()) {
                 this.historyService.setRecordingEnabled(true);
                 Colony colony = null;
@@ -6727,6 +7143,21 @@ public class World {
                 Biome chosenBiome = getBiomeById(starterBiomeId);
                 if (chosenBiome == null) chosenBiome = GameConstants.BIOME_PLAINS;
                 populateDynasties(chosenBiome, colony, baseName, playerTitleKey);
+            } else if (!this.spectatorMode) {
+                boolean hasPlayerColony = false;
+                for (Colony c : loadedColonies.values()) {
+                    if (c != null && c.isPlayer()) {
+                        hasPlayerColony = true;
+                        break;
+                    }
+                }
+                if (!hasPlayerColony) {
+                    this.historyService.setRecordingEnabled(true);
+                    int starterBiomeId = savefile.getStarterBiomeId() > 0 ? savefile.getStarterBiomeId() : GameConstants.BIOME_PLAINS.getId();
+                    Biome chosenBiome = getBiomeById(starterBiomeId);
+                    if (chosenBiome == null) chosenBiome = GameConstants.BIOME_PLAINS;
+                    spawnPlayerIntoExistingWorld(chosenBiome, baseName, playerTitleKey);
+                }
             }
         } else {
             System.out.println("[World] No map data in save (or old save version). Generating fresh world map for existing colony.");
@@ -6753,7 +7184,15 @@ public class World {
                 chosenBiome = GameConstants.BIOME_PLAINS;
             }
             if (isRectangularSave) {
-                generateRectangularWorld(chosenBiome, colony, baseName, playerTitleKey);
+                if (savefile.hasCustomWorldGenParams()) {
+                    setTargetContinentCount(savefile.getGenTargetContinents());
+                    setMinIslandCount(savefile.getGenMinIslands());
+                    setContinentalLandPercentage(savefile.getGenContinentalLandPercentage());
+                    setHasIceCaps(savefile.isGenHasIceCaps());
+                    setIceCapPolarLimit(savefile.getGenIceCapPolarLimit());
+                    setTectonicPlateCount(savefile.getGenTectonicPlateCount());
+                }
+                generateRectangularWorld(chosenBiome, colony, baseName, playerTitleKey, this.worldWidth, this.worldHeight);
             } else {
                 int coreRadius = this.continentCoreRadius > 0
                         ? this.continentCoreRadius
@@ -6993,8 +7432,9 @@ public class World {
             calcHumid *= this.season.getHumidityMult();
         }
 
-        if (this.timeOfDay != null) {
-            calcTemp *= this.timeOfDay.getTempMult();
+        TimeOfDay activeTimeOfDay = getTimeOfDay(this.activeHex);
+        if (activeTimeOfDay != null) {
+            calcTemp *= activeTimeOfDay.getTempMult();
         }
 
         Weather localW = this.activeHex.getLocalWeather();
@@ -7044,34 +7484,71 @@ public class World {
         }
         
         WorldWeatherService.applyCoherentWeatherPatches(this);
+        if (this.activeHex != null && this.activeHex.getLocalWeather() != null) {
+            this.weather = this.activeHex.getLocalWeather();
+        }
+    }
+
+    public int randomizeAllWeather() {
+        int affected = WorldWeatherService.randomizeWorldWeather(this);
+        if (this.activeHex != null && this.activeHex.getLocalWeather() != null) {
+            this.weather = this.activeHex.getLocalWeather();
+        }
+        updateEnvironmentalConditions();
+        return affected;
+    }
+
+    private boolean isEngineStopping() {
+        return engine != null && engine.isKillSwitch();
     }
 
     public void runMinute() {
+        if (isEngineStopping()) {
+            return;
+        }
         try (SimulationDiagnostics.TimedSection section = SimulationDiagnostics.start(Scope.WORLD_MINUTE)) {
             this.minute++;
 
             if (!this.spectatorMode) {
-                int hexCount = colonizedHexesForTicks().size();
-                SimulationDiagnostics.addCounter(Counter.HEXES_SCANNED_MINUTE, hexCount);
-
-                long colonyNanos = 0L;
-                int colonies = 0;
                 boolean timingColonies = SimulationDiagnostics.isEnabled();
-                for (Hex hex : colonizedHexesForTicks()) {
-                    if (hex == null || hex.getColony() == null) {
-                        continue;
+                if (this.activeHex != null) {
+                    SimulationDiagnostics.addCounter(Counter.HEXES_SCANNED_MINUTE, 1);
+                    Colony activeColony = this.activeHex.getColony();
+                    if (activeColony != null) {
+                        long colonyStart = timingColonies ? System.nanoTime() : 0L;
+                        activeColony.runMinutelyJobs();
+                        long colonyNanos = timingColonies ? (System.nanoTime() - colonyStart) : 0L;
+                        SimulationDiagnostics.addCounter(Counter.COLONIES_MINUTE, 1);
+                        SimulationDiagnostics.record(Scope.COLONY_MINUTELY_TOTAL, colonyNanos);
                     }
-                    colonies++;
-                    long colonyStart = timingColonies ? System.nanoTime() : 0L;
-                    hex.getColony().runMinutelyJobs();
-                    if (timingColonies) {
-                        colonyNanos += System.nanoTime() - colonyStart;
+                } else {
+                    List<Hex> colonized = colonizedHexesForTicks();
+                    SimulationDiagnostics.addCounter(Counter.HEXES_SCANNED_MINUTE, colonized.size());
+
+                    long colonyNanos = 0L;
+                    int colonies = 0;
+                    for (Hex hex : colonized) {
+                        if (isEngineStopping()) {
+                            return;
+                        }
+                        if (hex == null || hex.getColony() == null) {
+                            continue;
+                        }
+                        colonies++;
+                        long colonyStart = timingColonies ? System.nanoTime() : 0L;
+                        hex.getColony().runMinutelyJobs();
+                        if (timingColonies) {
+                            colonyNanos += System.nanoTime() - colonyStart;
+                        }
                     }
+                    SimulationDiagnostics.addCounter(Counter.COLONIES_MINUTE, colonies);
+                    SimulationDiagnostics.record(Scope.COLONY_MINUTELY_TOTAL, colonyNanos);
                 }
-                SimulationDiagnostics.addCounter(Counter.COLONIES_MINUTE, colonies);
-                SimulationDiagnostics.record(Scope.COLONY_MINUTELY_TOTAL, colonyNanos);
             }
 
+            if (isEngineStopping()) {
+                return;
+            }
             if (this.minute > 59) {
                 this.minute = 0;
                 this.runHour();
@@ -7080,6 +7557,9 @@ public class World {
     }
 
     public void runHour() {
+        if (isEngineStopping()) {
+            return;
+        }
         try (SimulationDiagnostics.TimedSection section = SimulationDiagnostics.start(Scope.WORLD_HOUR)) {
             this.hour++;
 
@@ -7088,6 +7568,9 @@ public class World {
             SimulationDiagnostics.addCounter(Counter.HEXES_SCANNED_HOUR, hexCount);
 
             runContinentHourlyJobsParallel(activeColonized);
+            if (isEngineStopping()) {
+                return;
+            }
 
             boolean isEclipse = (this.timeOfDay == GameConstants.TIME_SOLAR_ECLIPSE ||
                                  this.timeOfDay == GameConstants.TIME_LUNAR_ECLIPSE);
@@ -7097,16 +7580,18 @@ public class World {
             }
 
             updateEnvironmentalConditions();
-            WorldWeatherService.tickWeatherDrift(this);
             disasterService.processHourly(this);
 
+            if (isEngineStopping()) {
+                return;
+            }
             if (engine != null) {
                 engine.notifyHourListeners();
             }
 
             warService.tickWarProgressHourly();
 
-            if (this.hour > 23) {
+            if (!isEngineStopping() && this.hour > 23) {
                 this.hour = 0;
                 this.runDay();
             }
@@ -7114,57 +7599,62 @@ public class World {
     }
 
     private void runContinentHourlyJobsParallel(List<Hex> hexList) {
-        List<Continent> activeLandmasses = new ArrayList<>();
-        for (Continent c : getAllLandmasses()) {
-            if (c != null && c.hasPopulatedHexes()) {
-                activeLandmasses.add(c);
-            }
+        if (hexList == null || hexList.isEmpty()) {
+            return;
         }
-        if (activeLandmasses.isEmpty()) {
-            if (hexList != null && !hexList.isEmpty()) {
-                boolean timingColonies = SimulationDiagnostics.isEnabled();
-                long colonyNanos = 0L;
-                int colonies = 0;
-                for (Hex hex : hexList) {
-                    if (hex != null && hex.getColony() != null) {
-                        colonies++;
-                        long colonyStart = timingColonies ? System.nanoTime() : 0L;
-                        hex.getColony().runHourlyJobs(hex.getBiome(), this.engine);
-                        if (timingColonies) {
-                            colonyNanos += System.nanoTime() - colonyStart;
-                        }
+        boolean timingColonies = SimulationDiagnostics.isEnabled();
+        if (hexList.size() < 16) {
+            long colonyNanos = 0L;
+            int colonies = 0;
+            for (Hex hex : hexList) {
+                if (isEngineStopping()) {
+                    return;
+                }
+                if (hex != null && hex.getColony() != null) {
+                    colonies++;
+                    long colonyStart = timingColonies ? System.nanoTime() : 0L;
+                    hex.getColony().runHourlyJobs(hex.getBiome(), this.engine);
+                    if (timingColonies) {
+                        colonyNanos += System.nanoTime() - colonyStart;
                     }
                 }
-                SimulationDiagnostics.addCounter(Counter.COLONIES_HOUR, colonies);
-                SimulationDiagnostics.record(Scope.COLONY_HOURLY_TOTAL, colonyNanos);
             }
+            SimulationDiagnostics.addCounter(Counter.COLONIES_HOUR, colonies);
+            SimulationDiagnostics.record(Scope.COLONY_HOURLY_TOTAL, colonyNanos);
             return;
         }
 
-        int groupCount = activeLandmasses.size();
+        List<Hex> mainThreadHexes = new ArrayList<>();
+        List<List<Hex>> workerBuckets = partitionHexesByDynastyBuckets(hexList, mainThreadHexes);
+
+        int bucketCount = workerBuckets.size();
         Semaphore semaphore = new Semaphore(0);
         AtomicReference<Throwable> firstError = new AtomicReference<>(null);
+        AtomicLong totalColonyNanos = new AtomicLong(0L);
+        int totalColonies = mainThreadHexes.size();
 
-        for (Continent landmass : activeLandmasses) {
-            List<Hex> populatedHexes = landmass.getPopulatedHexes();
+        for (List<Hex> bucket : workerBuckets) {
+            totalColonies += bucket.size();
             CONTINENT_EXECUTOR.execute(() -> {
                 try {
-                    boolean timingColonies = SimulationDiagnostics.isEnabled();
-                    long colonyNanos = 0L;
-                    int colonies = 0;
-                    for (Hex hex : populatedHexes) {
-                        if (hex == null || hex.getColony() == null) {
+                    long localNanos = 0L;
+                    for (Hex hex : bucket) {
+                        if (isEngineStopping()) {
+                            return;
+                        }
+                        Colony colony = hex.getColony();
+                        if (colony == null) {
                             continue;
                         }
-                        colonies++;
                         long colonyStart = timingColonies ? System.nanoTime() : 0L;
-                        hex.getColony().runHourlyJobs(hex.getBiome(), this.engine);
+                        colony.runHourlyJobs(hex.getBiome(), this.engine);
                         if (timingColonies) {
-                            colonyNanos += System.nanoTime() - colonyStart;
+                            localNanos += System.nanoTime() - colonyStart;
                         }
                     }
-                    SimulationDiagnostics.addCounter(Counter.COLONIES_HOUR, colonies);
-                    SimulationDiagnostics.record(Scope.COLONY_HOURLY_TOTAL, colonyNanos);
+                    if (timingColonies && localNanos > 0L) {
+                        totalColonyNanos.addAndGet(localNanos);
+                    }
                 } catch (Throwable t) {
                     firstError.compareAndSet(null, t);
                 } finally {
@@ -7173,7 +7663,28 @@ public class World {
             });
         }
 
-        semaphore.acquireUninterruptibly(groupCount);
+        long mainNanos = 0L;
+        for (Hex hex : mainThreadHexes) {
+            if (isEngineStopping()) {
+                break;
+            }
+            Colony colony = hex.getColony();
+            if (colony == null) {
+                continue;
+            }
+            long colonyStart = timingColonies ? System.nanoTime() : 0L;
+            colony.runHourlyJobs(hex.getBiome(), this.engine);
+            if (timingColonies) {
+                mainNanos += System.nanoTime() - colonyStart;
+            }
+        }
+        if (timingColonies && mainNanos > 0L) {
+            totalColonyNanos.addAndGet(mainNanos);
+        }
+
+        if (bucketCount > 0) {
+            semaphore.acquireUninterruptibly(bucketCount);
+        }
 
         Throwable error = firstError.get();
         if (error != null) {
@@ -7182,12 +7693,18 @@ public class World {
             } else if (error instanceof Error) {
                 throw (Error) error;
             } else {
-                throw new RuntimeException("Error during continent hourly jobs", error);
+                throw new RuntimeException("Error during colony hourly jobs", error);
             }
         }
+
+        SimulationDiagnostics.addCounter(Counter.COLONIES_HOUR, totalColonies);
+        SimulationDiagnostics.record(Scope.COLONY_HOURLY_TOTAL, totalColonyNanos.get());
     }
 
     public void runDay() {
+        if (isEngineStopping()) {
+            return;
+        }
         try (SimulationDiagnostics.TimedSection section = SimulationDiagnostics.start(Scope.WORLD_DAY)) {
             this.day++;
 
@@ -7197,6 +7714,9 @@ public class World {
             long dynastyNanos = 0L;
             boolean timingDynasties = SimulationDiagnostics.isEnabled();
             for (Dynasty dynasty : this.dynastys) {
+                if (isEngineStopping()) {
+                    return;
+                }
                 if (dynasty.isPlayer() || GameNumbers.runsNpcDailyWorkToday(this.day, dynasty.getId())) {
                     long dynastyStart = timingDynasties ? System.nanoTime() : 0L;
                     dynasty.runDailyJobs(this, engine != null ? engine.getTradeManager() : null);
@@ -7207,27 +7727,9 @@ public class World {
             }
             SimulationDiagnostics.record(Scope.DYNASTY_DAILY_TOTAL, dynastyNanos);
 
-            int hexCount = colonizedHexesForTicks().size();
-            SimulationDiagnostics.addCounter(Counter.HEXES_SCANNED_DAY, hexCount);
-
-            long colonyNanos = 0L;
-            int colonies = 0;
-            boolean timingColonies = SimulationDiagnostics.isEnabled();
-            for (Hex hex : colonizedHexesForTicks()) {
-                if (hex == null || hex.getColony() == null) {
-                    continue;
-                }
-                colonies++;
-                Colony colony = hex.getColony();
-                long colonyStart = timingColonies ? System.nanoTime() : 0L;
-                colony.runDailyJobs(this.getTemperatureIcon(), hex.getBiome(), hex);
-                tryQueenRecoveryNuptial(this, colony, hex);
-                if (timingColonies) {
-                    colonyNanos += System.nanoTime() - colonyStart;
-                }
-            }
-            SimulationDiagnostics.addCounter(Counter.COLONIES_DAY, colonies);
-            SimulationDiagnostics.record(Scope.COLONY_DAILY_TOTAL, colonyNanos);
+            List<Hex> colonized = colonizedHexesForTicks();
+            SimulationDiagnostics.addCounter(Counter.HEXES_SCANNED_DAY, colonized.size());
+            runColonyDailyJobsParallel(colonized);
 
             for (Dynasty dynasty : this.dynastys) {
                 ColonyMilitaryService.refreshDynastyMilitaryPower(dynasty);
@@ -7239,6 +7741,29 @@ public class World {
             DYNASTY_DEATH_SERVICE.processDynastyDeaths(this);
 
             randomizeWeather();
+
+            if (engine != null) {
+                engine.getGlossaryDiscoveryService().syncFromWorld(this);
+            }
+            if (tracksGlobalStats()) {
+                Dynasty playerDynasty = null;
+                if (this.dynastys != null) {
+                    for (Dynasty d : this.dynastys) {
+                        if (d != null && d.isPlayer()) {
+                            playerDynasty = d;
+                            break;
+                        }
+                    }
+                }
+                if (playerDynasty != null && !playerDynasty.isDefeated()) {
+                    engine.getGlobalStatsService().recordInGameDayPlayed();
+                }
+                boolean outcomeWasRecorded = this.globalOutcomeRecorded;
+                engine.getGlobalStatsService().syncFromWorld(this);
+                if (!outcomeWasRecorded && this.globalOutcomeRecorded) {
+                    engine.flushGlobalStats();
+                }
+            }
 
             this.setTimeOfDay(GameConstants.TIME_NIGHT);
 
@@ -7269,7 +7794,7 @@ public class World {
                 engine.notifyDayListeners();
             }
 
-            if (this.day > 30) {
+            if (!isEngineStopping() && this.day > 30) {
                 this.day = 1;
                 this.runMonth();
             }
@@ -7277,10 +7802,16 @@ public class World {
     }
 
     public void runMonth() {
+        if (isEngineStopping()) {
+            return;
+        }
         this.month++;
         Season monthSeason = GameConstants.seasonForMonth(this.month);
 
         for (Hex hex : colonizedHexesForTicks()) {
+            if (isEngineStopping()) {
+                return;
+            }
             if (hex == null) {
                 continue;
             }
@@ -7337,6 +7868,180 @@ public class World {
                 colony.runYearlyJobs(this, hex);
             }
         }
+    }
+
+    private void runColonyDailyJobsParallel(List<Hex> colonized) {
+        if (colonized == null || colonized.isEmpty()) {
+            return;
+        }
+        Temperature currentTemp = this.getTemperatureIcon();
+        boolean timingColonies = SimulationDiagnostics.isEnabled();
+
+        if (colonized.size() < 16) {
+            long colonyNanos = 0L;
+            int colonies = 0;
+            for (Hex hex : colonized) {
+                if (isEngineStopping()) {
+                    return;
+                }
+                if (hex == null || hex.getColony() == null) {
+                    continue;
+                }
+                colonies++;
+                Colony colony = hex.getColony();
+                long colonyStart = timingColonies ? System.nanoTime() : 0L;
+                colony.runDailyJobs(currentTemp, hex.getBiome(), hex);
+                tryQueenRecoveryNuptial(this, colony, hex);
+                if (timingColonies) {
+                    colonyNanos += System.nanoTime() - colonyStart;
+                }
+            }
+            SimulationDiagnostics.addCounter(Counter.COLONIES_DAY, colonies);
+            SimulationDiagnostics.record(Scope.COLONY_DAILY_TOTAL, colonyNanos);
+            return;
+        }
+
+        List<Hex> mainThreadHexes = new ArrayList<>();
+        List<List<Hex>> workerBuckets = partitionHexesByDynastyBuckets(colonized, mainThreadHexes);
+
+        int bucketCount = workerBuckets.size();
+        Semaphore semaphore = new Semaphore(0);
+        AtomicReference<Throwable> firstError = new AtomicReference<>(null);
+        AtomicLong totalColonyNanos = new AtomicLong(0L);
+        int totalColonies = mainThreadHexes.size();
+
+        for (List<Hex> bucket : workerBuckets) {
+            totalColonies += bucket.size();
+            CONTINENT_EXECUTOR.execute(() -> {
+                try {
+                    long localNanos = 0L;
+                    for (Hex hex : bucket) {
+                        if (isEngineStopping()) {
+                            return;
+                        }
+                        Colony colony = hex.getColony();
+                        if (colony == null) {
+                            continue;
+                        }
+                        long colonyStart = timingColonies ? System.nanoTime() : 0L;
+                        colony.runDailyJobs(currentTemp, hex.getBiome(), hex);
+                        if (timingColonies) {
+                            localNanos += System.nanoTime() - colonyStart;
+                        }
+                    }
+                    if (timingColonies && localNanos > 0L) {
+                        totalColonyNanos.addAndGet(localNanos);
+                    }
+                } catch (Throwable t) {
+                    firstError.compareAndSet(null, t);
+                } finally {
+                    semaphore.release();
+                }
+            });
+        }
+
+        long mainNanos = 0L;
+        for (Hex hex : mainThreadHexes) {
+            if (isEngineStopping()) {
+                break;
+            }
+            Colony colony = hex.getColony();
+            if (colony == null) {
+                continue;
+            }
+            long colonyStart = timingColonies ? System.nanoTime() : 0L;
+            colony.runDailyJobs(currentTemp, hex.getBiome(), hex);
+            if (timingColonies) {
+                mainNanos += System.nanoTime() - colonyStart;
+            }
+        }
+        if (timingColonies && mainNanos > 0L) {
+            totalColonyNanos.addAndGet(mainNanos);
+        }
+
+        if (bucketCount > 0) {
+            semaphore.acquireUninterruptibly(bucketCount);
+        }
+
+        Throwable error = firstError.get();
+        if (error != null) {
+            if (error instanceof RuntimeException) {
+                throw (RuntimeException) error;
+            } else if (error instanceof Error) {
+                throw (Error) error;
+            } else {
+                throw new RuntimeException("Error during colony daily jobs", error);
+            }
+        }
+
+        if (!isEngineStopping()) {
+            for (Hex hex : colonized) {
+                if (isEngineStopping()) {
+                    return;
+                }
+                if (hex == null) {
+                    continue;
+                }
+                Colony colony = hex.getColony();
+                if (colony != null && colony.getQueens().isEmpty() && colony.getDaysWithoutQueen() > 0) {
+                    tryQueenRecoveryNuptial(this, colony, hex);
+                }
+            }
+        }
+
+        SimulationDiagnostics.addCounter(Counter.COLONIES_DAY, totalColonies);
+        SimulationDiagnostics.record(Scope.COLONY_DAILY_TOTAL, totalColonyNanos.get());
+    }
+
+    private List<List<Hex>> partitionHexesByDynastyBuckets(List<Hex> colonized, List<Hex> mainThreadHexes) {
+        Map<Dynasty, List<Hex>> byDynasty = new IdentityHashMap<>();
+        Set<Dynasty> mainThreadDynasties = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        for (Hex hex : colonized) {
+            if (hex == null || hex.getColony() == null) {
+                continue;
+            }
+            Colony colony = hex.getColony();
+            Dynasty dyn = colony.getDynasty();
+            if (dyn == null) {
+                mainThreadHexes.add(hex);
+                continue;
+            }
+            if (colony.runsFullSimulation()) {
+                mainThreadDynasties.add(dyn);
+            }
+            byDynasty.computeIfAbsent(dyn, ignored -> new ArrayList<>()).add(hex);
+        }
+
+        List<List<Hex>> aiGroups = new ArrayList<>(byDynasty.size());
+        for (Map.Entry<Dynasty, List<Hex>> entry : byDynasty.entrySet()) {
+            if (mainThreadDynasties.contains(entry.getKey())) {
+                mainThreadHexes.addAll(entry.getValue());
+            } else {
+                aiGroups.add(entry.getValue());
+            }
+        }
+
+        int bucketCount = Math.min(aiGroups.size(), CONTINENT_POOL_SIZE);
+        List<List<Hex>> workerBuckets = new ArrayList<>(bucketCount);
+        for (int i = 0; i < bucketCount; i++) {
+            workerBuckets.add(new ArrayList<>());
+        }
+        if (bucketCount > 0) {
+            aiGroups.sort((a, b) -> Integer.compare(b.size(), a.size()));
+            int[] bucketSizes = new int[bucketCount];
+            for (List<Hex> group : aiGroups) {
+                int bestIdx = 0;
+                for (int i = 1; i < bucketCount; i++) {
+                    if (bucketSizes[i] < bucketSizes[bestIdx]) {
+                        bestIdx = i;
+                    }
+                }
+                workerBuckets.get(bestIdx).addAll(group);
+                bucketSizes[bestIdx] += group.size();
+            }
+        }
+        return workerBuckets;
     }
 
     private void tryQueenRecoveryNuptial(World world, Colony colony, Hex hex) {

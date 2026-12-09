@@ -6,8 +6,8 @@ import com.grimidk.formicempire.classes.constants.dynasty.Rank;
 import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.dynasty.Dynasty;
 import com.grimidk.formicempire.classes.entities.world.Hex;
-import com.grimidk.formicempire.classes.entities.world.ResourceSource;
 import com.grimidk.formicempire.classes.entities.services.colony.AntModService;
+import com.grimidk.formicempire.classes.entities.services.shared.TriggerProgressService;
 import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
@@ -22,7 +22,7 @@ import java.util.List;
 public class TriggerManager {
 
     private final World world;
-    private final Colony playerColony;
+    private Colony playerColony;
     private final Engine engine;
     
     private final List<TriggerListener> listeners = new ArrayList<>();
@@ -37,6 +37,41 @@ public class TriggerManager {
         this.world = world;
         this.playerColony = colony;
         this.engine = engine;
+    }
+
+    public void setPlayerColony(Colony colony) {
+        if (colony != null && (colony.isPlayer() || colony.belongsToPlayerDynasty())) {
+            this.playerColony = colony;
+        }
+    }
+
+    private Colony resolvePlayerColony() {
+        if (playerColony != null) {
+            boolean alive = !playerColony.hasUpgrade(GameUnlocks.TYPE_QUEEN)
+                    || playerColony.getQueens() == null
+                    || !playerColony.getQueens().isEmpty();
+            if (alive) {
+                return playerColony;
+            }
+            Dynasty dynasty = playerColony.getDynasty();
+            if (dynasty == null && world != null) {
+                dynasty = world.findPlayerDynasty();
+            }
+            if (dynasty != null && dynasty.getColonies() != null) {
+                Colony capital = dynasty.getCapital();
+                if (capital != null && capital.getQueens() != null && !capital.getQueens().isEmpty()) {
+                    playerColony = capital;
+                    return playerColony;
+                }
+                for (Colony candidate : dynasty.getColonies()) {
+                    if (candidate != null && candidate.getQueens() != null && !candidate.getQueens().isEmpty()) {
+                        playerColony = candidate;
+                        return playerColony;
+                    }
+                }
+            }
+        }
+        return playerColony;
     }
 
     public void registerListeners() {
@@ -60,6 +95,12 @@ public class TriggerManager {
 
     public interface TriggerListener {
         void onUpgradeTriggered(Upgrade unlockedUpgrade, String title, String message);
+        default void onUpgradeTriggered(Upgrade unlockedUpgrade, String title, String message, boolean newlyDiscovered) {
+            onUpgradeTriggered(unlockedUpgrade, title, message);
+        }
+        default void onSynergyTriggered(Synergy synergy, String title, String message, boolean newlyDiscovered) {
+            onUpgradeTriggered(synergy != null ? synergy.getReward() : null, title, message, newlyDiscovered);
+        }
         void onColonyDeath();
     }
     
@@ -68,8 +109,18 @@ public class TriggerManager {
     }
     
     private void fireTrigger(Upgrade upgrade, String title, String message) {
-        playerColony.unlockUpgrade(upgrade);
+        boolean newlyDiscovered = true;
+        GlossaryDiscoveryService glossary = engine != null ? engine.getGlossaryDiscoveryService() : null;
+        if (glossary != null && upgrade != null) {
+            newlyDiscovered = !glossary.isDiscovered(GlossaryDiscoveryService.Category.UPGRADE, upgrade.getId(), false);
+        }
 
+        Colony player = resolvePlayerColony();
+        if (player != null) {
+            player.unlockUpgrade(upgrade);
+        }
+
+        final boolean isNew = newlyDiscovered;
         int generation = listenerGeneration;
         List<TriggerListener> snapshot = new ArrayList<>(listeners);
         for (TriggerListener listener : snapshot) {
@@ -77,7 +128,7 @@ public class TriggerManager {
                 if (generation != listenerGeneration) {
                     return;
                 }
-                listener.onUpgradeTriggered(upgrade, title, message);
+                listener.onUpgradeTriggered(upgrade, title, message, isNew);
             });
         }
     }
@@ -101,7 +152,7 @@ public class TriggerManager {
                 if (generation != listenerGeneration) {
                     return;
                 }
-                listener.onUpgradeTriggered(null, title, message);
+                listener.onUpgradeTriggered(null, title, message, true);
             });
         }
     }
@@ -110,11 +161,18 @@ public class TriggerManager {
         if (synergy == null) {
             return;
         }
+        boolean newlyDiscovered = true;
+        GlossaryDiscoveryService glossary = engine != null ? engine.getGlossaryDiscoveryService() : null;
+        if (glossary != null) {
+            newlyDiscovered = !glossary.isDiscovered(GlossaryDiscoveryService.Category.SYNERGY, synergy.getId(), false);
+            glossary.discover(GlossaryDiscoveryService.Category.SYNERGY, synergy.getId());
+        }
         String title = LanguageStrings.get(synergy.getTriggerTitleKey());
         String message = LanguageStrings.format(
                 synergy.getTriggerMessageKey(),
                 synergy.getName(),
                 synergy.formatRequirementFlavorNames());
+        final boolean isNew = newlyDiscovered;
         int generation = listenerGeneration;
         List<TriggerListener> snapshot = new ArrayList<>(listeners);
         for (TriggerListener listener : snapshot) {
@@ -122,7 +180,7 @@ public class TriggerManager {
                 if (generation != listenerGeneration) {
                     return;
                 }
-                listener.onUpgradeTriggered(synergy.getReward(), title, message);
+                listener.onSynergyTriggered(synergy, title, message, isNew);
             });
         }
     }
@@ -143,12 +201,11 @@ public class TriggerManager {
     // --- Schedule Checks ---
     private void checkMonthlyTriggers() {
         checkResearchRoleUnlock();
-        checkParasiticMiteOutbreak();
     }
     
     private void checkDailyTriggers() {
         checkGraveKeeperUnlock();
-        checkColonyDeath();
+        checkParasiticMiteOutbreak();
         checkAllNPCTriggers();
         checkMassFlightUnlock();
         checkDynastyRankPopups();
@@ -158,6 +215,7 @@ public class TriggerManager {
     }
 
     private void checkHourlyTriggers() {
+        checkColonyDeath();
         checkResearchAbilityUnlock();
         checkBuildAbilityUnlock();
         checkSoldierRoleUnlocks();
@@ -178,7 +236,8 @@ public class TriggerManager {
     }
 
     private void checkSynergyUnlocks() {
-        Dynasty dynasty = playerColony.getDynasty();
+        Colony player = resolvePlayerColony();
+        Dynasty dynasty = player != null ? player.getDynasty() : null;
         if (dynasty == null) {
             return;
         }
@@ -253,7 +312,8 @@ public class TriggerManager {
     }
 
     private void checkDynastyRankPopups() {
-        Dynasty dynasty = playerColony.getDynasty();
+        Colony player = resolvePlayerColony();
+        Dynasty dynasty = player != null ? player.getDynasty() : null;
         if (dynasty == null || !dynasty.isPlayer() || dynasty.getRank() == null) {
             return;
         }
@@ -267,14 +327,14 @@ public class TriggerManager {
             }
 
             Upgrade unlock = rank.getUnlockOnAnnounce();
-            boolean needsUnlock = unlock != null && !playerColony.hasUpgrade(unlock);
+            boolean needsUnlock = unlock != null && !player.hasUpgrade(unlock);
             boolean needsAnnounce = !dynasty.hasAnnouncedRank(rank);
             if (!needsAnnounce && !needsUnlock) {
                 continue;
             }
             if (!rank.hasTriggerPopup()) {
                 if (needsUnlock) {
-                    playerColony.unlockUpgrade(unlock);
+                    player.unlockUpgrade(unlock);
                 }
                 dynasty.markRankAnnounced(rank);
                 continue;
@@ -330,8 +390,7 @@ public class TriggerManager {
         }
         Dynasty dynasty = npc.getDynasty();
         if (dynasty != null) {
-            int explored = Math.max(dynasty.getExploredHexCount(), Math.max(0, dynasty.getKnownHexCount() - 7));
-            if (explored >= GameNumbers.TRIGGER_EXPLORER_MIN_HEXES) {
+            if (TriggerProgressService.exploredHexProgress(dynasty) >= GameNumbers.TRIGGER_EXPLORER_MIN_HEXES) {
                 npc.unlockUpgrade(GameUnlocks.ROLE_EXPLORER);
             }
         }
@@ -339,8 +398,7 @@ public class TriggerManager {
 
     private static void checkNPCPolice(Colony npc) {
         if (npc.hasUpgrade(GameUnlocks.ROLE_POLICE)) return;
-        Rank rank = npc.getRank();
-        if (rank != null && rank.meetsOrExceeds(GameConstants.RANK_DUCHY)) {
+        if (TriggerProgressService.policeRankId(npc) >= GameConstants.RANK_DUCHY.getId()) {
             npc.unlockUpgrade(GameUnlocks.ROLE_POLICE);
         }
     }
@@ -371,6 +429,14 @@ public class TriggerManager {
         if (!npc.hasUpgrade(GameUnlocks.ROLE_BREEDER) && npc.hasUpgrade(GameUnlocks.TYPE_PRINCESS)) {
             npc.unlockUpgrade(GameUnlocks.ROLE_BREEDER);
         }
+        if (!npc.hasUpgrade(GameUnlocks.ROLE_COMMANDER)
+                && npc.getDynasty() != null
+                && npc.getDynasty().getOwningWorld() != null
+                && npc.getDynasty().getOwningWorld().getWarService() != null
+                && TriggerProgressService.commanderGateMet(npc)
+                && npc.getDynasty().getOwningWorld().getWarService().countWarsForDynasty(npc.getDynasty().getId()) >= GameNumbers.TRIGGER_COMMANDER_MIN_WARS) {
+            npc.unlockUpgrade(GameUnlocks.ROLE_COMMANDER);
+        }
         if (npc.hasUpgrade(GameUnlocks.TYPE_MAJOR)) {
             if (!npc.hasUpgrade(GameUnlocks.ROLE_BRUTE)) {
                 npc.unlockUpgrade(GameUnlocks.ROLE_BRUTE);
@@ -397,6 +463,12 @@ public class TriggerManager {
         if (!npc.hasUpgrade(GameUnlocks.ABILITY_SPREAD) && npc.hasUpgrade(GameUnlocks.ROLE_BREEDER)) {
             npc.unlockUpgrade(GameUnlocks.ABILITY_SPREAD);
         }
+        if (!npc.hasUpgrade(GameUnlocks.ROLE_BORER) && npc.hasUpgrade(GameUnlocks.ABILITY_TUNNELS)) {
+            npc.unlockUpgrade(GameUnlocks.ROLE_BORER);
+        }
+        if (!npc.hasUpgrade(GameUnlocks.ABILITY_SUBTYPE_HATCH) && AntModService.hasModAssimilation(npc)) {
+            npc.unlockUpgrade(GameUnlocks.ABILITY_SUBTYPE_HATCH);
+        }
         if (npc.getDynasty() != null) {
             Dynasty dynasty = npc.getDynasty();
             int colonies = dynasty.getColonies().size();
@@ -408,6 +480,35 @@ public class TriggerManager {
             }
             if (!npc.hasUpgrade(GameUnlocks.ROLE_COURIER) && npc.hasUpgrade(GameUnlocks.ABILITY_TRADE)) {
                 npc.unlockUpgrade(GameUnlocks.ROLE_COURIER);
+            }
+            if (!npc.hasUpgrade(GameUnlocks.ABILITY_MANAGEMENT) && colonies >= GameNumbers.TRIGGER_MANAGEMENT_MIN_COLONIES) {
+                npc.unlockUpgrade(GameUnlocks.ABILITY_MANAGEMENT);
+            }
+            if (!npc.hasUpgrade(GameUnlocks.ABILITY_SPREAD_2) && colonies >= GameNumbers.TRIGGER_SPREAD_2_MIN_COLONIES) {
+                npc.unlockUpgrade(GameUnlocks.ABILITY_SPREAD_2);
+            }
+            if (!npc.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION) && colonies >= GameNumbers.TRIGGER_AUTOMATION_MIN_COLONIES) {
+                npc.unlockUpgrade(GameUnlocks.ABILITY_AUTOMATION);
+            }
+            if (!npc.hasUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT)
+                    && dynasty.getTotalNuptialFlights() >= GameNumbers.TRIGGER_MASS_FLIGHT_MIN_NUPTIALS) {
+                npc.unlockUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT);
+            }
+            if (!npc.hasUpgrade(GameUnlocks.ABILITY_BILATERAL_TRADE)
+                    && dynasty.getTradeService() != null
+                    && dynasty.getTradeService().getDynastyTrades().size() >= GameNumbers.TRIGGER_BILATERAL_MIN_TRADES) {
+                npc.unlockUpgrade(GameUnlocks.ABILITY_BILATERAL_TRADE);
+            }
+            if (npc.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION)) {
+                if (!npc.hasUpgrade(GameUnlocks.ABILITY_AUTO_TUNNELS) && dynasty.meetsAutoTunnelsPrerequisites()) {
+                    npc.unlockUpgrade(GameUnlocks.ABILITY_AUTO_TUNNELS);
+                }
+                if (!npc.hasUpgrade(GameUnlocks.ABILITY_AUTO_DIPLOMACY) && dynasty.meetsAutoDiplomacyPrerequisites()) {
+                    npc.unlockUpgrade(GameUnlocks.ABILITY_AUTO_DIPLOMACY);
+                }
+                if (!npc.hasUpgrade(GameUnlocks.ABILITY_AUTO_LOGISTICS) && dynasty.meetsAutoLogisticsPrerequisites()) {
+                    npc.unlockUpgrade(GameUnlocks.ABILITY_AUTO_LOGISTICS);
+                }
             }
             if (!npc.hasUpgrade(GameUnlocks.ABILITY_ABILITY) && npc.getResearchPoints() >= GameNumbers.TRIGGER_NPC_ABILITY_MENU_MIN_RP) {
                 npc.unlockUpgrade(GameUnlocks.ABILITY_ABILITY);
@@ -434,7 +535,8 @@ public class TriggerManager {
     }
 
     private void checkResearchRoleUnlock() {
-        if (playerColony.hasUpgrade(GameUnlocks.ROLE_RESEARCHER)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.hasUpgrade(GameUnlocks.ROLE_RESEARCHER)) return;
 
         boolean timeMet = (world.getYear() * 12 + world.getMonth()) >= GameNumbers.TRIGGER_RESEARCHER_MIN_MONTHS;
         if (timeMet) {
@@ -445,9 +547,10 @@ public class TriggerManager {
     }
     
     private void checkGraveKeeperUnlock() {
-        if (playerColony.hasUpgrade(GameUnlocks.ROLE_GRAVER)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.hasUpgrade(GameUnlocks.ROLE_GRAVER)) return;
         
-        if (playerColony.getDeadAnts().size() >= GameNumbers.TRIGGER_GRAVER_DEAD_ANTS) { 
+        if (player.getDeadAnts().size() >= GameNumbers.TRIGGER_GRAVER_DEAD_ANTS) { 
             fireLocalizedTrigger(GameUnlocks.ROLE_GRAVER,
                 LanguageStrings.TRIGGER_GRAVER_ROLE_TITLE,
                 LanguageStrings.TRIGGER_GRAVER_ROLE_MSG);
@@ -455,9 +558,10 @@ public class TriggerManager {
     }
     
     private void checkResearchAbilityUnlock() {
-        if (playerColony.hasUpgrade(GameUnlocks.ABILITY_RESEARCH)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.hasUpgrade(GameUnlocks.ABILITY_RESEARCH)) return;
         
-        if (playerColony.getResearchPoints() >= GameNumbers.TRIGGER_RESEARCH_MIN_RP) {
+        if (player.getResearchPoints() >= GameNumbers.TRIGGER_RESEARCH_MIN_RP) {
             fireLocalizedTrigger(GameUnlocks.ABILITY_RESEARCH,
                 LanguageStrings.TRIGGER_RESEARCH_ABILITY_TITLE,
                 LanguageStrings.TRIGGER_RESEARCH_ABILITY_MSG);
@@ -465,9 +569,10 @@ public class TriggerManager {
     }
     
     private void checkBuildAbilityUnlock() {
-        if (playerColony.hasUpgrade(GameUnlocks.ABILITY_BUILD)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.hasUpgrade(GameUnlocks.ABILITY_BUILD)) return;
         
-        if (playerColony.hasUpgrade(GameUnlocks.ROLE_BUILDER)) {
+        if (player.hasUpgrade(GameUnlocks.ROLE_BUILDER)) {
             fireLocalizedTrigger(GameUnlocks.ABILITY_BUILD,
                 LanguageStrings.TRIGGER_BUILD_ABILITY_TITLE,
                 LanguageStrings.TRIGGER_BUILD_ABILITY_MSG);
@@ -475,20 +580,21 @@ public class TriggerManager {
     }
     
     private void checkSoldierRoleUnlocks() {
-        if (!playerColony.hasUpgrade(GameUnlocks.TYPE_SOLDIER)) {
+        Colony player = resolvePlayerColony();
+        if (player == null || !player.hasUpgrade(GameUnlocks.TYPE_SOLDIER)) {
             return;
         }
-        boolean needHunter = !playerColony.hasUpgrade(GameUnlocks.ROLE_HUNTER);
-        boolean needWarrior = !playerColony.hasUpgrade(GameUnlocks.ROLE_WARRIOR);
-        boolean needMilitia = !playerColony.hasUpgrade(GameUnlocks.ROLE_MILITIA);
+        boolean needHunter = !player.hasUpgrade(GameUnlocks.ROLE_HUNTER);
+        boolean needWarrior = !player.hasUpgrade(GameUnlocks.ROLE_WARRIOR);
+        boolean needMilitia = !player.hasUpgrade(GameUnlocks.ROLE_MILITIA);
         if (!needHunter && !needWarrior && !needMilitia) {
             return;
         }
         if (needWarrior) {
-            playerColony.unlockUpgrade(GameUnlocks.ROLE_WARRIOR);
+            player.unlockUpgrade(GameUnlocks.ROLE_WARRIOR);
         }
         if (needMilitia) {
-            playerColony.unlockUpgrade(GameUnlocks.ROLE_MILITIA);
+            player.unlockUpgrade(GameUnlocks.ROLE_MILITIA);
         }
         if (needHunter) {
             fireLocalizedTrigger(GameUnlocks.ROLE_HUNTER,
@@ -498,15 +604,19 @@ public class TriggerManager {
     }
     
     private void checkBreederAndSpreadUnlock() {
-        boolean needBreeder = !playerColony.hasUpgrade(GameUnlocks.ROLE_BREEDER)
-                && playerColony.hasUpgrade(GameUnlocks.TYPE_PRINCESS);
-        boolean needSpread = !playerColony.hasUpgrade(GameUnlocks.ABILITY_SPREAD)
-                && (playerColony.hasUpgrade(GameUnlocks.ROLE_BREEDER) || needBreeder);
+        Colony player = resolvePlayerColony();
+        if (player == null) {
+            return;
+        }
+        boolean needBreeder = !player.hasUpgrade(GameUnlocks.ROLE_BREEDER)
+                && player.hasUpgrade(GameUnlocks.TYPE_PRINCESS);
+        boolean needSpread = !player.hasUpgrade(GameUnlocks.ABILITY_SPREAD)
+                && (player.hasUpgrade(GameUnlocks.ROLE_BREEDER) || needBreeder);
         if (!needBreeder && !needSpread) {
             return;
         }
         if (needBreeder && needSpread) {
-            playerColony.unlockUpgrade(GameUnlocks.ROLE_BREEDER);
+            player.unlockUpgrade(GameUnlocks.ROLE_BREEDER);
             fireLocalizedTrigger(GameUnlocks.ABILITY_SPREAD,
                     LanguageStrings.TRIGGER_BREEDER_ROLE_TITLE,
                     LanguageStrings.TRIGGER_BREEDER_ROLE_MSG);
@@ -524,20 +634,21 @@ public class TriggerManager {
     }
     
     private void checkBruteRoleUnlock() {
-        if (!playerColony.hasUpgrade(GameUnlocks.TYPE_MAJOR)) {
+        Colony player = resolvePlayerColony();
+        if (player == null || !player.hasUpgrade(GameUnlocks.TYPE_MAJOR)) {
             return;
         }
-        boolean needBrute = !playerColony.hasUpgrade(GameUnlocks.ROLE_BRUTE);
-        boolean needCrane = !playerColony.hasUpgrade(GameUnlocks.ROLE_CRANE);
-        boolean needCarrier = !playerColony.hasUpgrade(GameUnlocks.ROLE_CARRIER);
+        boolean needBrute = !player.hasUpgrade(GameUnlocks.ROLE_BRUTE);
+        boolean needCrane = !player.hasUpgrade(GameUnlocks.ROLE_CRANE);
+        boolean needCarrier = !player.hasUpgrade(GameUnlocks.ROLE_CARRIER);
         if (!needBrute && !needCrane && !needCarrier) {
             return;
         }
         if (needCrane) {
-            playerColony.unlockUpgrade(GameUnlocks.ROLE_CRANE);
+            player.unlockUpgrade(GameUnlocks.ROLE_CRANE);
         }
         if (needCarrier) {
-            playerColony.unlockUpgrade(GameUnlocks.ROLE_CARRIER);
+            player.unlockUpgrade(GameUnlocks.ROLE_CARRIER);
         }
         if (needBrute) {
             fireLocalizedTrigger(GameUnlocks.ROLE_BRUTE,
@@ -547,14 +658,15 @@ public class TriggerManager {
     }
 
     private void checkCommanderRoleUnlock() {
-        if (playerColony.hasUpgrade(GameUnlocks.ROLE_COMMANDER)) {
+        Colony player = resolvePlayerColony();
+        if (player == null || player.hasUpgrade(GameUnlocks.ROLE_COMMANDER)) {
             return;
         }
-        Dynasty dynasty = playerColony.getDynasty();
+        Dynasty dynasty = player.getDynasty();
         if (dynasty == null || world == null || world.getWarService() == null) {
             return;
         }
-        if (dynasty.getStatService() == null || !dynasty.getStatService().hasMultiQueenColony(dynasty)) {
+        if (!TriggerProgressService.commanderGateMet(player)) {
             return;
         }
         int wars = world.getWarService().countWarsForDynasty(dynasty.getId());
@@ -566,10 +678,11 @@ public class TriggerManager {
     }
     
     private void checkScoutRoleUnlock() {
-        if (playerColony.hasUpgrade(GameUnlocks.ROLE_SCOUT)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.hasUpgrade(GameUnlocks.ROLE_SCOUT)) return;
         
-        if (plantHarvestProgress(playerColony) >= GameNumbers.TRIGGER_SCOUT_PLANT_COLLECTED) {
-            playerColony.unlockUpgrade(GameUnlocks.ABILITY_HUNTS);
+        if (TriggerProgressService.plantHarvestProgress(player) >= GameNumbers.TRIGGER_SCOUT_PLANT_COLLECTED) {
+            player.unlockUpgrade(GameUnlocks.ABILITY_HUNTS);
             fireLocalizedTrigger(GameUnlocks.ROLE_SCOUT,
                 LanguageStrings.TRIGGER_SCOUT_ROLE_TITLE,
                 LanguageStrings.TRIGGER_SCOUT_ROLE_MSG);
@@ -577,23 +690,25 @@ public class TriggerManager {
     }
 
     private void checkHuntsAbilityUnlock() {
-        if (!playerColony.hasUpgrade(GameUnlocks.ROLE_SCOUT)) {
+        Colony player = resolvePlayerColony();
+        if (player == null || !player.hasUpgrade(GameUnlocks.ROLE_SCOUT)) {
             return;
         }
-        if (playerColony.hasUpgrade(GameUnlocks.ABILITY_HUNTS)) {
+        if (player.hasUpgrade(GameUnlocks.ABILITY_HUNTS)) {
             return;
         }
-        playerColony.unlockUpgrade(GameUnlocks.ABILITY_HUNTS);
+        player.unlockUpgrade(GameUnlocks.ABILITY_HUNTS);
         fireLocalizedTrigger(GameUnlocks.ABILITY_HUNTS,
                 LanguageStrings.TRIGGER_HUNTS_ABILITY_TITLE,
                 LanguageStrings.TRIGGER_HUNTS_ABILITY_MSG);
     }
 
     private void checkMinerRoleUnlock() {
-        if (playerColony.hasUpgrade(GameUnlocks.ROLE_MINER)) return;
-        if (!playerColony.hasUpgrade(GameUnlocks.TYPE_SOLDIER)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.hasUpgrade(GameUnlocks.ROLE_MINER)) return;
+        if (!player.hasUpgrade(GameUnlocks.TYPE_SOLDIER)) return;
 
-        Dynasty dynasty = playerColony.getDynasty();
+        Dynasty dynasty = player.getDynasty();
         if (GameUnlocks.countDynastyBuildingsOfTier(dynasty, GameConstants.TIER_3)
                 >= GameNumbers.TRIGGER_MINER_TIER3_BUILDINGS) {
             fireLocalizedTrigger(GameUnlocks.ROLE_MINER,
@@ -603,44 +718,26 @@ public class TriggerManager {
     }
 
     private void checkExplorerRoleUnlock() {
-        if (!playerColony.hasUpgrade(GameUnlocks.TYPE_PRINCESS)) {
+        Colony player = resolvePlayerColony();
+        if (player == null || !player.hasUpgrade(GameUnlocks.TYPE_PRINCESS)) {
             return;
         }
-        if (playerColony.hasUpgrade(GameUnlocks.ROLE_EXPLORER)) {
+        if (player.hasUpgrade(GameUnlocks.ROLE_EXPLORER)) {
             return;
         }
-        Dynasty dynasty = playerColony.getDynasty();
+        Dynasty dynasty = player.getDynasty();
         if (dynasty == null) {
             return;
         }
-        int explored = Math.max(dynasty.getExploredHexCount(), Math.max(0, dynasty.getKnownHexCount() - 7));
-        if (explored >= GameNumbers.TRIGGER_EXPLORER_MIN_HEXES) {
+        if (TriggerProgressService.exploredHexProgress(dynasty) >= GameNumbers.TRIGGER_EXPLORER_MIN_HEXES) {
             fireLocalizedTrigger(GameUnlocks.ROLE_EXPLORER,
                 LanguageStrings.TRIGGER_EXPLORER_ROLE_TITLE,
                 LanguageStrings.TRIGGER_EXPLORER_ROLE_MSG);
         }
     }
 
-    private static int plantHarvestProgress(Colony colony) {
-        if (colony.getLocationService() == null || colony.getLocationService().getDiscoveredSources() == null) {
-            return 0;
-        }
-        int best = 0;
-        for (ResourceSource source : colony.getLocationService().getDiscoveredSources()) {
-            if (source.getResourceType() != GameConstants.RESOURCE_PLANT
-                    && source.getResourceType() != GameConstants.RESOURCE_MEAT) {
-                continue;
-            }
-            int collected = Math.max(0, source.getInitialQuantity() - source.getQuantity());
-            if (collected > best) {
-                best = collected;
-            }
-        }
-        return best;
-    }
-
     private void checkParasiticMiteOutbreak() {
-        applyParasiticMiteUnlockIfEligible(playerColony, true);
+        applyParasiticMiteUnlockIfEligible(resolvePlayerColony(), true);
     }
 
     private void applyParasiticMiteUnlockIfEligible(Colony colony, boolean notifyPlayer) {
@@ -693,10 +790,11 @@ public class TriggerManager {
     }
 
     private void checkMassFlightUnlock() {
-        if (playerColony.getDynasty() == null) return;
-        if (playerColony.hasUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.getDynasty() == null) return;
+        if (player.hasUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT)) return;
 
-        if (playerColony.getDynasty().getTotalNuptialFlights() >= GameNumbers.TRIGGER_MASS_FLIGHT_MIN_NUPTIALS) {
+        if (player.getDynasty().getTotalNuptialFlights() >= GameNumbers.TRIGGER_MASS_FLIGHT_MIN_NUPTIALS) {
             fireLocalizedTrigger(GameUnlocks.ABILITY_MASS_FLIGHT,
                 LanguageStrings.TRIGGER_MASS_FLIGHT_TITLE,
                 LanguageStrings.TRIGGER_MASS_FLIGHT_MSG);
@@ -704,11 +802,12 @@ public class TriggerManager {
     }
 
     private void checkAutoTunnelsUnlock() {
-        if (playerColony.getDynasty() == null) return;
-        if (!playerColony.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION)) return;
-        if (playerColony.hasUpgrade(GameUnlocks.ABILITY_AUTO_TUNNELS)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.getDynasty() == null) return;
+        if (!player.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION)) return;
+        if (player.hasUpgrade(GameUnlocks.ABILITY_AUTO_TUNNELS)) return;
 
-        Dynasty dynasty = playerColony.getDynasty();
+        Dynasty dynasty = player.getDynasty();
         if (!dynasty.meetsAutoTunnelsPrerequisites()) return;
 
         fireLocalizedTrigger(GameUnlocks.ABILITY_AUTO_TUNNELS,
@@ -718,11 +817,12 @@ public class TriggerManager {
     }
 
     private void checkAutoDiplomacyUnlock() {
-        if (playerColony.getDynasty() == null) return;
-        if (!playerColony.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION)) return;
-        if (playerColony.hasUpgrade(GameUnlocks.ABILITY_AUTO_DIPLOMACY)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.getDynasty() == null) return;
+        if (!player.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION)) return;
+        if (player.hasUpgrade(GameUnlocks.ABILITY_AUTO_DIPLOMACY)) return;
 
-        Dynasty dynasty = playerColony.getDynasty();
+        Dynasty dynasty = player.getDynasty();
         if (!dynasty.meetsAutoDiplomacyPrerequisites()) return;
 
         fireLocalizedTrigger(GameUnlocks.ABILITY_AUTO_DIPLOMACY,
@@ -732,11 +832,12 @@ public class TriggerManager {
     }
 
     private void checkAutoLogisticsUnlock() {
-        if (playerColony.getDynasty() == null) return;
-        if (!playerColony.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION)) return;
-        if (playerColony.hasUpgrade(GameUnlocks.ABILITY_AUTO_LOGISTICS)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.getDynasty() == null) return;
+        if (!player.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION)) return;
+        if (player.hasUpgrade(GameUnlocks.ABILITY_AUTO_LOGISTICS)) return;
 
-        Dynasty dynasty = playerColony.getDynasty();
+        Dynasty dynasty = player.getDynasty();
         dynasty.bindTradeManager(engine.getTradeManager());
         if (!dynasty.meetsAutoLogisticsPrerequisites()) return;
 
@@ -747,21 +848,22 @@ public class TriggerManager {
     }
     
     private void checkDynastyTriggers() {
-        if (playerColony.getDynasty() == null) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.getDynasty() == null) return;
         
-        int colonyCount = playerColony.getDynasty().getColonies().size();
+        int colonyCount = player.getDynasty().getColonies().size();
 
-        if (colonyCount >= GameNumbers.TRIGGER_DYNASTY_MIN_COLONIES && !playerColony.hasUpgrade(GameUnlocks.ABILITY_DYNASTY)) {
+        if (colonyCount >= GameNumbers.TRIGGER_DYNASTY_MIN_COLONIES && !player.hasUpgrade(GameUnlocks.ABILITY_DYNASTY)) {
             fireLocalizedTrigger(GameUnlocks.ABILITY_DYNASTY,
                 LanguageStrings.TRIGGER_DYNASTY_ABILITY_TITLE,
                 LanguageStrings.TRIGGER_DYNASTY_ABILITY_MSG);
         }
         
         if (colonyCount >= GameNumbers.TRIGGER_TRADE_MIN_COLONIES) {
-            boolean needTrade = !playerColony.hasUpgrade(GameUnlocks.ABILITY_TRADE);
-            boolean needCourier = !playerColony.hasUpgrade(GameUnlocks.ROLE_COURIER);
+            boolean needTrade = !player.hasUpgrade(GameUnlocks.ABILITY_TRADE);
+            boolean needCourier = !player.hasUpgrade(GameUnlocks.ROLE_COURIER);
             if (needTrade && needCourier) {
-                playerColony.unlockUpgrade(GameUnlocks.ROLE_COURIER);
+                player.unlockUpgrade(GameUnlocks.ROLE_COURIER);
                 fireLocalizedTrigger(GameUnlocks.ABILITY_TRADE,
                         LanguageStrings.TRIGGER_TRADE_ABILITY_TITLE,
                         LanguageStrings.TRIGGER_TRADE_ABILITY_MSG);
@@ -776,19 +878,19 @@ public class TriggerManager {
             }
         }
 
-        if (colonyCount >= GameNumbers.TRIGGER_MANAGEMENT_MIN_COLONIES && !playerColony.hasUpgrade(GameUnlocks.ABILITY_MANAGEMENT)) {
+        if (colonyCount >= GameNumbers.TRIGGER_MANAGEMENT_MIN_COLONIES && !player.hasUpgrade(GameUnlocks.ABILITY_MANAGEMENT)) {
             fireLocalizedTrigger(GameUnlocks.ABILITY_MANAGEMENT,
                 LanguageStrings.TRIGGER_MANAGEMENT_ABILITY_TITLE,
                 LanguageStrings.TRIGGER_MANAGEMENT_ABILITY_MSG);
         }
 
-        if (colonyCount >= GameNumbers.TRIGGER_SPREAD_2_MIN_COLONIES && !playerColony.hasUpgrade(GameUnlocks.ABILITY_SPREAD_2)) {
+        if (colonyCount >= GameNumbers.TRIGGER_SPREAD_2_MIN_COLONIES && !player.hasUpgrade(GameUnlocks.ABILITY_SPREAD_2)) {
             fireLocalizedTrigger(GameUnlocks.ABILITY_SPREAD_2,
                 LanguageStrings.TRIGGER_SPREAD_2_ABILITY_TITLE,
                 LanguageStrings.TRIGGER_SPREAD_2_ABILITY_MSG);
         }
         
-        if (colonyCount >= GameNumbers.TRIGGER_AUTOMATION_MIN_COLONIES && !playerColony.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION)) {
+        if (colonyCount >= GameNumbers.TRIGGER_AUTOMATION_MIN_COLONIES && !player.hasUpgrade(GameUnlocks.ABILITY_AUTOMATION)) {
             fireLocalizedTrigger(GameUnlocks.ABILITY_AUTOMATION,
                 LanguageStrings.TRIGGER_AUTOMATION_ABILITY_TITLE,
                 LanguageStrings.TRIGGER_AUTOMATION_ABILITY_MSG);
@@ -796,7 +898,7 @@ public class TriggerManager {
 
         if (engine.getTradeManager() != null
                 && engine.getTradeManager().getActiveTrades().size() >= GameNumbers.TRIGGER_BILATERAL_MIN_TRADES) {
-            if (!playerColony.hasUpgrade(GameUnlocks.ABILITY_BILATERAL_TRADE)) {
+            if (!player.hasUpgrade(GameUnlocks.ABILITY_BILATERAL_TRADE)) {
                 fireLocalizedTrigger(GameUnlocks.ABILITY_BILATERAL_TRADE,
                     LanguageStrings.TRIGGER_BILATERAL_TRADE_TITLE,
                     LanguageStrings.TRIGGER_BILATERAL_TRADE_MSG);
@@ -805,9 +907,10 @@ public class TriggerManager {
     }
 
     private void checkTunnelRoleUnlock() {
-        if (!playerColony.hasUpgrade(GameUnlocks.ABILITY_TUNNELS)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || !player.hasUpgrade(GameUnlocks.ABILITY_TUNNELS)) return;
 
-        if (!playerColony.hasUpgrade(GameUnlocks.ROLE_BORER)) {
+        if (!player.hasUpgrade(GameUnlocks.ROLE_BORER)) {
             fireLocalizedTrigger(GameUnlocks.ROLE_BORER,
                 LanguageStrings.TRIGGER_BORER_ROLE_TITLE,
                 LanguageStrings.TRIGGER_BORER_ROLE_MSG);
@@ -815,10 +918,11 @@ public class TriggerManager {
     }
 
     private void checkAssimilationAbilityUnlock() {
-        if (playerColony.getDynasty() == null) return;
-        if (playerColony.hasUpgrade(GameUnlocks.ABILITY_ASSIMILATION)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.getDynasty() == null) return;
+        if (player.hasUpgrade(GameUnlocks.ABILITY_ASSIMILATION)) return;
 
-        if (playerColony.getDynasty().getAbsorbedDynastyIds().size() >= GameNumbers.TRIGGER_ASSIMILATION_MIN_ABSORBED) {
+        if (player.getDynasty().getAbsorbedDynastyIds().size() >= GameNumbers.TRIGGER_ASSIMILATION_MIN_ABSORBED) {
             fireLocalizedTrigger(GameUnlocks.ABILITY_ASSIMILATION,
                 LanguageStrings.TRIGGER_ASSIMILATION_ABILITY_TITLE,
                 LanguageStrings.TRIGGER_ASSIMILATION_ABILITY_MSG);
@@ -826,10 +930,11 @@ public class TriggerManager {
     }
 
     private void checkOmnivoreUnlock() {
-        Dynasty dynasty = playerColony.getDynasty();
+        Colony player = resolvePlayerColony();
+        Dynasty dynasty = player != null ? player.getDynasty() : null;
         if (dynasty == null) return;
-        if (!playerColony.hasUpgrade(GameUnlocks.ABILITY_ASSIMILATION)) return;
-        if (playerColony.hasUpgrade(GameUnlocks.ABILITY_OMNIVORE)) return;
+        if (!player.hasUpgrade(GameUnlocks.ABILITY_ASSIMILATION)) return;
+        if (player.hasUpgrade(GameUnlocks.ABILITY_OMNIVORE)) return;
         if (!dynasty.meetsOmnivorePrerequisites()) return;
 
         for (Colony member : dynasty.getColonies()) {
@@ -844,10 +949,11 @@ public class TriggerManager {
     }
 
     private void checkSubtypeHatchUnlock() {
-        if (playerColony.hasUpgrade(GameUnlocks.ABILITY_SUBTYPE_HATCH)) {
+        Colony player = resolvePlayerColony();
+        if (player == null || player.hasUpgrade(GameUnlocks.ABILITY_SUBTYPE_HATCH)) {
             return;
         }
-        if (!AntModService.hasModAssimilation(playerColony)) {
+        if (!AntModService.hasModAssimilation(player)) {
             return;
         }
         fireLocalizedTrigger(GameUnlocks.ABILITY_SUBTYPE_HATCH,
@@ -856,12 +962,17 @@ public class TriggerManager {
     }
 
     private void checkAbilityMenuHint() {
-        if (playerColony.hasUpgrade(GameUnlocks.ABILITY_ABILITY)) return;
+        Colony player = resolvePlayerColony();
+        if (player == null || player.hasUpgrade(GameUnlocks.ABILITY_ABILITY)) return;
 
-        boolean hasActionAbilities = playerColony.hasUpgrade(GameUnlocks.ABILITY_FORCED_FLIGHT)
-                || playerColony.hasUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT);
+        boolean hasActionAbilities = player.hasUpgrade(GameUnlocks.ABILITY_FORCED_FLIGHT)
+                || player.hasUpgrade(GameUnlocks.ABILITY_MASS_FLIGHT)
+                || player.hasUpgrade(GameUnlocks.ABILITY_PHEROMONE_STORM)
+                || player.hasUpgrade(GameUnlocks.ABILITY_CREATINE_DIET);
+        boolean researchReady = player.hasUpgrade(GameUnlocks.ABILITY_RESEARCH)
+                && player.getResearchPoints() >= GameNumbers.TRIGGER_NPC_ABILITY_MENU_MIN_RP;
 
-        if (hasActionAbilities) {
+        if (hasActionAbilities || researchReady) {
             fireLocalizedTrigger(GameUnlocks.ABILITY_ABILITY,
                 LanguageStrings.TRIGGER_OPERATIONS_ABILITY_TITLE,
                 LanguageStrings.TRIGGER_OPERATIONS_ABILITY_MSG);
@@ -869,11 +980,24 @@ public class TriggerManager {
     }
     
     private void checkColonyDeath() {
-        if (colonyDeathFired || !playerColony.hasUpgrade(GameUnlocks.TYPE_QUEEN)) {
+        Colony player = resolvePlayerColony();
+        if (colonyDeathFired || player == null || !player.hasUpgrade(GameUnlocks.TYPE_QUEEN)) {
             return;
         }
-        
-        if (playerColony.getQueens() != null && playerColony.getQueens().size() <= 0) {
+
+        Dynasty dynasty = player.getDynasty();
+        if (dynasty != null && dynasty.getColonies() != null && !dynasty.getColonies().isEmpty()) {
+            for (Colony member : dynasty.getColonies()) {
+                if (member != null && member.getQueens() != null && !member.getQueens().isEmpty()) {
+                    return;
+                }
+            }
+            colonyDeathFired = true;
+            fireColonyDeath();
+            return;
+        }
+
+        if (player.getQueens() != null && player.getQueens().size() <= 0) {
             colonyDeathFired = true;
             fireColonyDeath();
         }

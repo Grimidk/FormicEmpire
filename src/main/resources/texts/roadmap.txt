@@ -2,15 +2,17 @@ Here is the current roadmap of features and fixes:
 
 To Fix (By decreasing priority): 
 	Game Breaking:
-		(none right now)
+		runs like shit in windows
 	High:
-	    (none right now)
+		mnake river dynamic with algoritmic generation
 	Mid:
 		(none right now)
 	Low:
 		(none right now)
 	Important not Urgent:
-		(none right now)
+		look into procedurally animated legs
+		sphere world by using 12 pentagons golberg icosahedron i think for spherical projection
+		LWJGL for gpu rendering
 	Can't reproduce:
 		(none right now)
 
@@ -29,33 +31,14 @@ To Draw (PascalCase filenames; under src/main/resources):
 	Room sprites (sprites/buildings/rooms/ — 48x48 blank placeholders):
 		L0–L5 and L3S for Royal, Egg, Mushroom, Plant, Water, Meat, Syrup, Rock, Resin
 		Passives: PassiveLab, PassiveAphid, PassiveNurse, PassiveFarm, PassiveGrave, PassiveComposter, PassiveWater, PassiveWeb
-	Disaster environment sprites (sprites/environment/ — 1:1 native pixel art placeholders; transparent background; top-down colony view):
-		Earthquake (128x64):
-			DisasterEarthquake.png — Primary jagged ground fissure / fault-line crack decal stamped on soil with depth shadow.
-			DisasterEarthquake2.png — Secondary branching ground crack decal variant for visual variation around the colony yard.
-		Tsunami (128x128):
-			DisasterTsunami.png — Frame 1 of incoming sea-water surge / wave crest with white churning foam. Sweeps horizontally across the overworld.
-			DisasterTsunami2.png — Frame 2 of crashing wave surge (alternating foam spray and water churn).
-		Tornado (128x128):
-			DisasterTornado.png, DisasterTornado2.png, DisasterTornado3.png, DisasterTornado4.png — 4-frame rotating funnel vortex with swirling dust and debris at base. Roams along a smooth path across the playfield.
-		Meteor (128x128):
-			DisasterMeteor.png — Static charred impact crater with scorched earth rim and glowing rock fragments.
-			DisasterMeteorSmoke1.png, DisasterMeteorSmoke2.png — 2-frame plume of billowy dark smoke, heat distortion, and rising sparks layered directly on top of the crater.
-		Volcano (128x128):
-			DisasterVolcano.png — Static magma fissure / caldera vent with cooled black crust and molten glow.
-			DisasterVolcanoEruption1.png, DisasterVolcanoEruption2.png — 2-frame eruption plume with spewing molten lava, dark volcanic ash, and embers layered over the fissure.
-		Wildfire (64x64):
-			DisasterWildfire.png, DisasterWildfire2.png, DisasterWildfire3.png, DisasterWildfire4.png — 4-frame looping ground flame animation with flickering orange/yellow fire tongues and smoke wisps. Stamped at scattered spots across the burning biome.
-		Ice Collapse (128x128):
-			DisasterIceCollapse.png, DisasterIceCollapse2.png — Fractured, shattered ice-shelf chasm decals showing deep dark water beneath broken ice slabs.
-		Ocean Freeze (128x128):
-			DisasterOceanFreeze.png, DisasterOceanFreeze2.png — Creeping jagged frost crystal sheets and ice crust spreading over the surface.
+	Map labels:
+		Redraw asset for map labels manually (path TBD) and the colony siege stage change label (change to another indicator)
 
 To Compose (.mp3 in resources/audio)
 	Songs:
 		Main menu
 	Sounds: 
-		(none right now)
+		Secret code
 
 Other assets:
 	Game Font
@@ -63,44 +46,41 @@ Other assets:
 To Feature (to be done in priority order by blocks): 
 Needed for launch (v1.0) (Launch Version):
 	Priority:
-		rework popups and dialogs to not be different windows and make mainframe borderless (setting default)
-		rework tutorial and help menus to clearer and obscure unlocks in menus, disable tutorial option and cheat code to unboscure all
-		rework abilities and alerts and triggers to be cleaner
-
-	Everything else :
-		critter system:
-			swarm vs swarm system
-			launch creatures (single battle or swarm; needs battle system):
-				Bugs: Bombardier(B), Ant lion(I), CommonFly(H)
-				Arachnids: Spider(I), Tarantula(H)
-			(other bugs (soldier and exploding aphids, termites, bees, hornets, dragonfly, dung beetle, goliath beetle, cricket moles, locust swarms, scalopendra, giant cockroach))
-			(other arachnids (catapult ants, vinegaroons, horsehoecrabs))
-			Anphibians (Salamander, frog, toad)
-			Reptiles (Gecko, Snake, Tortiose)
-			Birds (Crow, Finch, Chicken)
-			Mammals (Rats, Possum, Anteater)
-			Zombie ant colonies (Cordiceps)
-			uncolonizable terrain with boss enemies (system; non-ant assimilation reward, unique bosses)
+		more proper start animation and roadmap and credits design
+		register Grim Games or Grimidk in steam as dev team amd re do personal icon 
 		rethink hatching to other types taking more time so its balanced to not just spam a type (and class methamorphosis diagram)
 		reserve ants to ant exauhstion and punishing 100% worker capacity
+		critter system:
+		swarm vs swarm system
+		lithodotes lyneatus frog as pet critter inside the nest with assimilation that gives big defense boost and critter auxiliary in battles
+		launch creatures (single battle or swarm; needs battle system):
+			Bugs: Bombardier(B), Ant lion(I), CommonFly(H)
+			Arachnids: Spider(I), Tarantula(H)
+		(other bugs (soldier and exploding aphids, termites, bees, hornets, dragonfly, dung beetle, goliath beetle, cricket moles, locust swarms, scalopendra, giant cockroach))
+		(other arachnids (catapult ants, vinegaroons, horsehoecrabs))
+		Anphibians (Salamander, frog, toad)
+		Reptiles (Gecko, Snake, Tortiose)
+		Birds (Crow, Finch, Chicken)
+		Mammals (Rats, Possum, Anteater)
+		Zombie ant colonies (Cordiceps)
+		uncolonizable terrain with boss enemies (system; non-ant assimilation reward, unique bosses)
 		non-ant assimilation ( Winged workers (Bees), Spiked larvae, Chemical throwing (Bombardier), Chirping (Grass hopper), Diving, Mineralized exoskeletons and dense armor (diabolical ironclad beetles), Rock mining, Bioluminescence (Fireflies), Static electricity generation, Pollination (Flies) )
+
+	Everything else :
 		revamp story and lore and maybe intro screen
 		more hive rooms, specially more twisty (research room after royal chamber, barrack room before royal chamber)
 		rework completely in-room sprites (overlay disabled in GameAreaPanel for now, can turn off in settings)
 			saved for later: RoomDecorationRenderer (storage/farm/nursery/royal two-band overlays, interior clip, door-aware padding)
 			saved for later: sprites/buildings/rooms/*.png wired on GameUnlocks Building.getSprite()
 			saved for later: GameConstantsRoomSpritesTest + RoomDecorationRendererTest
-		promo video and images 
-		recheck langs
-		more proper start animation and roadmap and credits design
-		global stats such as total playtime, games started, games finished, games won, maps created etc
-		register Grim Games or Grimidk in steam as dev team
+		promo video and images with proper quality
+		recheck langs for mistranlations MANUALLY
 		steam upload and demo version and make sure saves are not overwritten by updates
 			TODO code (optional for listing; needed for Steam-native features): Steamworks init + App ID; cloud saves; achievements/stats API; demo build flavor (separate App ID/depot)
 			TODO ops: partner page, depots/builds, caps/trailers, wishlist, pricing
 			wishlist button
-		versioning to go back to previous stable patches
-		cleanup code (no placeholders) and refactor inefficiencies with inheritance and stuff, hexagonal architecture, async functions and clean comments tests and audits, avoid monolithic classes no hardcoded pseudo constant, remove code related to retrofit saves and oneoff use code, no vibe code or bloated code, no assets made by someone other than me
+		versioning to go back to previous stable patches (only major)
+		cleanup code (no placeholders) and refactor inefficiencies with inheritance and stuff, proper and consistent architecture, async functions and clean comments tests and audits, avoid monolithic classes no hardcoded pseudo constant, remove code related to retrofit saves and oneoff use code, no vibe code or bloated code, no assets made by someone other than me
 
 Post launch (v1.1) (Improvements Update):
 	animated tile textures
@@ -113,8 +93,9 @@ Post launch (v1.1) (Improvements Update):
 		deeper air battle resolution (not just passive air support)
 		paratroopers — attacker skips border clash → hex siege (paid drop, landing debuff; not instant capture)
 	editable stat panel 
+	more species
 	more stats (kills, historic productions, graphs?)
-	further dynasty editing like color species and starting upgrades and species assimilation
+	further dynasty editing like color species and starting upgrades and species assimilation, and nest type like tree, burrow or mound
 	console and commands for debugging (to include in core)
 	native universal modding support (to include in core)
 	custom key bind settings for all keys (to include in core)
@@ -129,7 +110,24 @@ Post launch (v1.1) (Improvements Update):
 	sound board
 
 Post launch (v1.2) (Civilization Update):
-	(Secret for now)
+	S T O N E	A G E
+	B O N E S	A N D	B O N E S M I T H 
+	E Q U I P M E N T (with qualities by rarity)
+	P R O D U C T I O N	L I N E S  (of equipment)
+	M A N Y 		U P G R A D E S
+	dynastic ideologies (balanced (neutral) militarist (boost to attack and health nerf to diplomacy and research) unionist (boost to diplomacy and assimilation nerf to attack and building) technologist (boost to research and and building nerf to diplomacy and health) 
+	radioactive bunker queenless canibal ants (special class)
+	new classes cant be hatchet, just evolve from legacy types, needs age and uses molt class
+	(introduce the industrious class, same as worker but bigger and better in every way)
+	(introduce the aerial class, same as princess but bigger and better, cant become queen
+	Fungal vaccines
+	Butterfly bombarments
 
 Post launch (v1.3) (Globalization Update):
 	(Secret for now)
+
+Post launch (v1.4) (Solar Empire Update):
+	(Secret for now)
+
+Post launch (v1.5) (Multiplayer Update):
+	P2P Multiplayer
