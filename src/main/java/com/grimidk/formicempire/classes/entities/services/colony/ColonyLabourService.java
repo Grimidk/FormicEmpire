@@ -580,6 +580,9 @@ public class ColonyLabourService {
                             dynasty.getId(), satellite.getId(), -1,
                             WorldHistoryEvent.colonyArg(satellite.getId()),
                             WorldHistoryEvent.dynastyArg(dynasty.getId()));
+                    if (dynasty.isPlayer() && world.tracksGlobalStats()) {
+                        world.getEngine().getGlobalStatsService().recordColonyFounded();
+                    }
                 }
             }
         }

@@ -157,6 +157,20 @@ public class WarService {
             applyPeaceTreatyWasAtWarModifier(war);
         }
         colonizeCapturedColoniesFromCapital(war, winnerDynastyId, conclusionKey);
+        if (world != null && world.tracksGlobalStats() && winnerDynastyId > 0) {
+            Dynasty dynastyA = world.findDynastyById(war.getDynastyIdA());
+            Dynasty dynastyB = world.findDynastyById(war.getDynastyIdB());
+            Dynasty playerDynasty = (dynastyA != null && dynastyA.isPlayer())
+                    ? dynastyA
+                    : ((dynastyB != null && dynastyB.isPlayer()) ? dynastyB : null);
+            if (playerDynasty != null) {
+                if (winnerDynastyId == playerDynasty.getId()) {
+                    world.getEngine().getGlobalStatsService().recordWarWon();
+                } else {
+                    world.getEngine().getGlobalStatsService().recordWarLost();
+                }
+            }
+        }
     }
 
     private void transferRemainingLoserColonies(War war, int winnerDynastyId, String conclusionKey) {

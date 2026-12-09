@@ -121,6 +121,8 @@ public class World {
     private Engine engine;
     private boolean allowsAchievements = true;
     private boolean spectatorMode = false;
+    private boolean globalOutcomeRecorded = false;
+    private transient boolean simulationOnly = false;
     private SpeciesDiet starterDiet = GameConstants.DIET_FUNGIVOROUS;
     private int worldRadius = GameNumbers.worldRadiusForContinentCore(
             GameNumbers.WORLD_DEFAULT_CONTINENT_CORE_RADIUS);
@@ -245,6 +247,26 @@ public class World {
 
     public void setSpectatorMode(boolean spectatorMode) {
         this.spectatorMode = spectatorMode;
+    }
+
+    public boolean isGlobalOutcomeRecorded() {
+        return globalOutcomeRecorded;
+    }
+
+    public void setGlobalOutcomeRecorded(boolean globalOutcomeRecorded) {
+        this.globalOutcomeRecorded = globalOutcomeRecorded;
+    }
+
+    public boolean isSimulationOnly() {
+        return simulationOnly;
+    }
+
+    public void setSimulationOnly(boolean simulationOnly) {
+        this.simulationOnly = simulationOnly;
+    }
+
+    public boolean tracksGlobalStats() {
+        return !spectatorMode && !simulationOnly && engine != null;
     }
 
     public int getSaveSlotId() {
@@ -6944,6 +6966,7 @@ public class World {
         this.month = savefile.getMonth();
         this.year = savefile.getYear();
         this.spectatorMode = savefile.isSpectatorMode();
+        this.globalOutcomeRecorded = savefile.isGlobalOutcomeRecorded();
         if (!savefile.allowsAchievements()) {
             disableAchievements();
         }
@@ -7721,6 +7744,25 @@ public class World {
 
             if (engine != null) {
                 engine.getGlossaryDiscoveryService().syncFromWorld(this);
+            }
+            if (tracksGlobalStats()) {
+                Dynasty playerDynasty = null;
+                if (this.dynastys != null) {
+                    for (Dynasty d : this.dynastys) {
+                        if (d != null && d.isPlayer()) {
+                            playerDynasty = d;
+                            break;
+                        }
+                    }
+                }
+                if (playerDynasty != null && !playerDynasty.isDefeated()) {
+                    engine.getGlobalStatsService().recordInGameDayPlayed();
+                }
+                boolean outcomeWasRecorded = this.globalOutcomeRecorded;
+                engine.getGlobalStatsService().syncFromWorld(this);
+                if (!outcomeWasRecorded && this.globalOutcomeRecorded) {
+                    engine.flushGlobalStats();
+                }
             }
 
             this.setTimeOfDay(GameConstants.TIME_NIGHT);

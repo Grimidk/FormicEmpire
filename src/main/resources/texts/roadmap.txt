@@ -2,16 +2,16 @@ Here is the current roadmap of features and fixes:
 
 To Fix (By decreasing priority): 
 	Game Breaking:
-		(none right now)
+		runs like shit in windows
 	High:
-		(none right now)
+		mnake river dynamic with algoritmic generation
 	Mid:
 		(none right now)
 	Low:
 		(none right now)
 	Important not Urgent:
 		look into procedurally animated legs
-		sphere world by using 12 pentagons 
+		sphere world by using 12 pentagons golberg icosahedron i think for spherical projection
 		LWJGL for gpu rendering
 	Can't reproduce:
 		(none right now)
@@ -47,7 +47,6 @@ To Feature (to be done in priority order by blocks):
 Needed for launch (v1.0) (Launch Version):
 	Priority:
 		more proper start animation and roadmap and credits design
-		global stats such as total playtime, games started, games finished, games won, maps created etc
 		register Grim Games or Grimidk in steam as dev team amd re do personal icon 
 		rethink hatching to other types taking more time so its balanced to not just spam a type (and class methamorphosis diagram)
 		reserve ants to ant exauhstion and punishing 100% worker capacity
@@ -81,7 +80,7 @@ Needed for launch (v1.0) (Launch Version):
 			TODO ops: partner page, depots/builds, caps/trailers, wishlist, pricing
 			wishlist button
 		versioning to go back to previous stable patches (only major)
-		cleanup code (no placeholders) and refactor inefficiencies with inheritance and stuff, hexagonal architecture, async functions and clean comments tests and audits, avoid monolithic classes no hardcoded pseudo constant, remove code related to retrofit saves and oneoff use code, no vibe code or bloated code, no assets made by someone other than me
+		cleanup code (no placeholders) and refactor inefficiencies with inheritance and stuff, proper and consistent architecture, async functions and clean comments tests and audits, avoid monolithic classes no hardcoded pseudo constant, remove code related to retrofit saves and oneoff use code, no vibe code or bloated code, no assets made by someone other than me
 
 Post launch (v1.1) (Improvements Update):
 	animated tile textures

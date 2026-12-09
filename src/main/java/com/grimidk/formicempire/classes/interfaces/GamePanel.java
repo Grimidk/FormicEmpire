@@ -1761,6 +1761,8 @@ public class GamePanel extends ZeroGamePanel {
         if (eng != null) {
             eng.pauseEngine();
             eng.flushGlossaryDiscoveries();
+            eng.getGlobalStatsService().stopSessionClock();
+            eng.flushGlobalStats();
             eng.setCheatRevealMap(false);
             eng.setWorld(null);
         }
@@ -1976,6 +1978,9 @@ public class GamePanel extends ZeroGamePanel {
                     if (!spectator) {
                         engine.getGlossaryDiscoveryService().syncFromWorld(world);
                         engine.flushGlossaryDiscoveries();
+                        engine.getGlobalStatsService().syncFromWorld(world);
+                        engine.getGlobalStatsService().startSessionClock();
+                        engine.flushGlobalStats();
                     }
                     if (spectator) {
                         SwingUtilities.invokeLater(() -> openMapDialog(world));

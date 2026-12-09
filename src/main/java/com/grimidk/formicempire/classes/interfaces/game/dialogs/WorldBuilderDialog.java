@@ -1766,6 +1766,10 @@ public class WorldBuilderDialog extends InWindowDialog {
         this.mapName = name;
         try {
             File savedFile = SavedMapService.saveMap(world, name, currentStage);
+            if (mainFrame != null && mainFrame.getEngine() != null) {
+                mainFrame.getEngine().getGlobalStatsService().recordMapCreated();
+                mainFrame.getEngine().flushGlobalStats();
+            }
             statusMessageLabel.setText(LanguageStrings.format(
                     LanguageStrings.WORLD_BUILDER_STATUS_SAVED_FMT, savedFile.getName()));
             if (showDialog) {
@@ -1814,6 +1818,10 @@ public class WorldBuilderDialog extends InWindowDialog {
             save.setVersion(SaveManager.getAppVersion());
             SavedMapService.populateSavefileFromMapData(save, data);
             dispose();
+            if (mainFrame != null && mainFrame.getEngine() != null) {
+                mainFrame.getEngine().getGlobalStatsService().recordGameStarted();
+                mainFrame.getEngine().flushGlobalStats();
+            }
             mainFrame.openGameWithSave(save);
         } catch (Exception ex) {
             UiOptionPane.showMessageDialog(this,

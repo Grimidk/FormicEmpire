@@ -122,7 +122,7 @@ class AbilitiesDialogTest {
         SwingUtilities.invokeAndWait(() -> {
             StatsDialog dialog = new StatsDialog(null, colony, engine);
             dialog.selectTab(StatsDialog.TAB_COLONY_LOG);
-            assertEquals(9, dialog.getTabCountForTest());
+            assertEquals(StatsDialog.TAB_GLOBAL + 1, dialog.getTabCountForTest());
             assertEquals(StatsDialog.TAB_COLONY_LOG, dialog.getSelectedTabIndexForTest());
             assertEquals(2, dialog.getColonyLogRowCountForTest());
             assertEquals("Routine convoy", dialog.getColonyLogCellForTest(0, 3));

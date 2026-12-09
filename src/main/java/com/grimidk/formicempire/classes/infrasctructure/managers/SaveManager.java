@@ -120,6 +120,10 @@ public class SaveManager {
         return new File(savesDir, "glossary.json");
     }
 
+    private File getGlobalStatsFile() {
+        return new File(savesDir, "global_stats.json");
+    }
+
     public static String getAppVersion() {
         return ClasspathTextFiles.load(AssetStyles.META_VERSION, LanguageStrings.VERSION_UNAVAILABLE).trim();
     }
@@ -180,6 +184,7 @@ public class SaveManager {
                     writeSaveToFile(save, autosaveFile);
                     if (flushEngine != null) {
                         flushEngine.flushGlossaryDiscoveries();
+                        flushEngine.flushGlobalStats();
                     }
                     System.out.println("[SaveManager] Autosaved world to " + autosaveFile.getAbsolutePath());
                 } catch (Exception ex) {
@@ -536,6 +541,7 @@ public class SaveManager {
             save.setAllowsAchievements(true);
         }
         save.setSpectatorMode(w.isSpectatorMode());
+        save.setGlobalOutcomeRecorded(w.isGlobalOutcomeRecorded());
         Hex spawnHex = w.getSpawnHex();
         if (spawnHex != null && spawnHex.getBiome() != null) {
             save.setStarterBiomeId(spawnHex.getBiome().getId());
@@ -1500,6 +1506,109 @@ public class SaveManager {
         } catch (Exception e) {
             e.printStackTrace();
         }
+    }
+
+    public void saveGlobalStats(GlobalStatsService service) {
+        if (service == null || savesDir == null) {
+            return;
+        }
+        if (!savesDir.exists()) {
+            savesDir.mkdirs();
+        }
+        service.checkpointSessionClock();
+        GlobalStatsService.Snapshot snap = service.snapshot();
+        JsonObject payload = new JsonObject();
+        payload.addProperty("totalPlaytimeSeconds", snap.totalPlaytimeSeconds());
+        payload.addProperty("totalInGameDaysPlayed", snap.totalInGameDaysPlayed());
+        payload.addProperty("gamesStarted", snap.gamesStarted());
+        payload.addProperty("gamesFinished", snap.gamesFinished());
+        payload.addProperty("gamesWon", snap.gamesWon());
+        payload.addProperty("gamesLost", snap.gamesLost());
+        payload.addProperty("mapsCreated", snap.mapsCreated());
+        payload.addProperty("coloniesFounded", snap.coloniesFounded());
+        payload.addProperty("warsWon", snap.warsWon());
+        payload.addProperty("warsLost", snap.warsLost());
+        payload.addProperty("huntsWon", snap.huntsWon());
+        payload.addProperty("invasionsDefended", snap.invasionsDefended());
+        payload.addProperty("simulatorBattlesRun", snap.simulatorBattlesRun());
+        payload.addProperty("highestDynastyPopulation", snap.highestDynastyPopulation());
+        payload.addProperty("mostColoniesHeld", snap.mostColoniesHeld());
+
+        File f = getGlobalStatsFile();
+        File tmp = new File(f.getAbsolutePath() + ".tmp");
+        Gson gson = new GsonBuilder().setPrettyPrinting().create();
+        try (BufferedWriter w = Files.newBufferedWriter(tmp.toPath(), StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
+            gson.toJson(payload, w);
+            w.flush();
+        } catch (IOException e) {
+            try { if (tmp.exists()) tmp.delete(); } catch (Exception ignore) {}
+            e.printStackTrace();
+            return;
+        }
+
+        try {
+            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            service.clearDirty();
+        } catch (AtomicMoveNotSupportedException amnse) {
+            try {
+                Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                service.clearDirty();
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+        } catch (IOException e) {
+            try { if (tmp.exists()) tmp.delete(); } catch (Exception ignore) {}
+            e.printStackTrace();
+        }
+    }
+
+    public void loadGlobalStats(GlobalStatsService service) {
+        if (service == null || savesDir == null) {
+            return;
+        }
+        File f = getGlobalStatsFile();
+        if (!f.exists() || f.length() == 0) {
+            return;
+        }
+        try (BufferedReader r = Files.newBufferedReader(f.toPath(), StandardCharsets.UTF_8)) {
+            JsonObject raw = new Gson().fromJson(r, JsonObject.class);
+            if (raw == null) {
+                return;
+            }
+            service.replaceAll(new GlobalStatsService.Snapshot(
+                    readNonNegativeLong(raw, "totalPlaytimeSeconds"),
+                    readNonNegativeLong(raw, "totalInGameDaysPlayed"),
+                    readNonNegativeLong(raw, "gamesStarted"),
+                    readNonNegativeLong(raw, "gamesFinished"),
+                    readNonNegativeLong(raw, "gamesWon"),
+                    readNonNegativeLong(raw, "gamesLost"),
+                    readNonNegativeLong(raw, "mapsCreated"),
+                    readNonNegativeLong(raw, "coloniesFounded"),
+                    readNonNegativeLong(raw, "warsWon"),
+                    readNonNegativeLong(raw, "warsLost"),
+                    readNonNegativeLong(raw, "huntsWon"),
+                    readNonNegativeLong(raw, "invasionsDefended"),
+                    readNonNegativeLong(raw, "simulatorBattlesRun"),
+                    readNonNegativeLong(raw, "highestDynastyPopulation"),
+                    readNonNegativeLong(raw, "mostColoniesHeld")));
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static long readNonNegativeLong(JsonObject raw, String key) {
+        if (raw == null || key == null || !raw.has(key)) {
+            return 0L;
+        }
+        try {
+            JsonElement elem = raw.get(key);
+            if (elem != null && elem.isJsonPrimitive()) {
+                return Math.max(0L, elem.getAsLong());
+            }
+        } catch (Exception ignore) {
+        }
+        return 0L;
     }
 
 }

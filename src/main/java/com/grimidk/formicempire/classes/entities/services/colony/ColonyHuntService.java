@@ -397,6 +397,12 @@ public final class ColonyHuntService {
         String bugName = species != null ? species.getName() : LanguageStrings.get(LanguageStrings.BUG_COCKROACH);
         colony.logEvent(ColonyLogPrefixes.HUNT_SUCCESS + " "
                 + LanguageStrings.format(LanguageStrings.LOG_HUNT_VICTORY_FMT, bugName));
+        if (colony.isPlayer() && colony.getDynasty() != null) {
+            World world = colony.getDynasty().getOwningWorld();
+            if (world != null && world.tracksGlobalStats()) {
+                world.getEngine().getGlobalStatsService().recordHuntWon();
+            }
+        }
     }
 
     private static void resolveHuntLoss(Colony colony, HuntExpedition expedition) {

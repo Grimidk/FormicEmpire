@@ -581,6 +581,10 @@ public class SaveSelectPanel extends JPanel {
                             JOptionPane.ERROR_MESSAGE);
                     return;
                 }
+                if (!save.isSpectatorMode() && frame.getEngine() != null) {
+                    frame.getEngine().getGlobalStatsService().recordGameStarted();
+                    frame.getEngine().flushGlobalStats();
+                }
                 refreshSlots();
                 frame.openGameWithSave(save);
             });

@@ -3323,3 +3323,23 @@ PANEL_CHEAT_HEX_ENV,Hex Environment (Cheat),Entorno del Hex (Truco),Ambiente do 
 CHEAT_WEATHER_LABEL,Weather:,Clima:,Clima:,Météo :
 CHEAT_DISASTER_LABEL,Disaster:,Desastre:,Desastre:,Catastrophe :
 CHEAT_DISASTER_NONE,None,Ninguno,Nenhum,Aucun
+STATS_TAB_GLOBAL,Global,Global,Global,Global
+STAT_GLOBAL_CAT_TIME,Time,Tiempo,Tempo,Temps
+STAT_GLOBAL_CAT_GAMES,Games & Worlds,Partidas y Mundos,Partidas e Mundos,Parties et Mondes
+STAT_GLOBAL_CAT_COMBAT,Empire & Combat,Imperio y Combate,Império e Combate,Empire et Combat
+STAT_GLOBAL_CAT_RECORDS,Records,Récords,Recordes,Records
+STAT_GLOBAL_PLAYTIME,Total Playtime,Tiempo Total Jugado,Tempo Total Jogado,Temps de Jeu Total
+STAT_GLOBAL_DAYS_PLAYED,In-Game Days Played,Días Jugados en Partida,Dias Jogados no Jogo,Jours Joués en Partie
+STAT_GLOBAL_GAMES_STARTED,Games Started,Partidas Iniciadas,Partidas Iniciadas,Parties Lancées
+STAT_GLOBAL_GAMES_FINISHED,Games Finished,Partidas Terminadas,Partidas Concluídas,Parties Terminées
+STAT_GLOBAL_GAMES_WON,Games Won,Partidas Ganadas,Partidas Vencidas,Parties Gagnées
+STAT_GLOBAL_GAMES_LOST,Games Lost,Partidas Perdidas,Partidas Perdidas,Parties Perdues
+STAT_GLOBAL_MAPS_CREATED,Maps Created,Mapas Creados,Mapas Criados,Cartes Créées
+STAT_GLOBAL_COLONIES_FOUNDED,Colonies Founded,Colonias Fundadas,Colônias Fundadas,Colonies Fondées
+STAT_GLOBAL_WARS_WON,Wars Won,Guerras Ganadas,Guerras Vencidas,Guerres Gagnées
+STAT_GLOBAL_WARS_LOST,Wars Lost,Guerras Perdidas,Guerras Perdidas,Guerres Perdues
+STAT_GLOBAL_HUNTS_WON,Hunts Won,Cacerías Ganadas,Caçadas Vencidas,Chasses Gagnées
+STAT_GLOBAL_INVASIONS_DEFENDED,Invasions Defended,Invasiones Defendidas,Invasões Defendidas,Invasions Repoussées
+STAT_GLOBAL_SIM_BATTLES,Simulator Battles Run,Batallas en Simulador,Batalhas no Simulador,Batailles en Simulateur
+STAT_GLOBAL_HIGHEST_POP,Highest Dynasty Population,Mayor Población de Dinastía,Maior População de Dinastia,Population de Dynastie Maximale
+STAT_GLOBAL_MOST_COLONIES,Most Colonies Held,Máximo de Colonias,Máximo de Colônias,Maximum de Colonies

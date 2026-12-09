@@ -3762,4 +3762,24 @@ public final class LanguageStrings {
     public static final String CHEAT_WEATHER_LABEL = "CHEAT_WEATHER_LABEL";
     public static final String CHEAT_DISASTER_LABEL = "CHEAT_DISASTER_LABEL";
     public static final String CHEAT_DISASTER_NONE = "CHEAT_DISASTER_NONE";
+    public static final String STATS_TAB_GLOBAL = "STATS_TAB_GLOBAL";
+    public static final String STAT_GLOBAL_CAT_TIME = "STAT_GLOBAL_CAT_TIME";
+    public static final String STAT_GLOBAL_CAT_GAMES = "STAT_GLOBAL_CAT_GAMES";
+    public static final String STAT_GLOBAL_CAT_COMBAT = "STAT_GLOBAL_CAT_COMBAT";
+    public static final String STAT_GLOBAL_CAT_RECORDS = "STAT_GLOBAL_CAT_RECORDS";
+    public static final String STAT_GLOBAL_PLAYTIME = "STAT_GLOBAL_PLAYTIME";
+    public static final String STAT_GLOBAL_DAYS_PLAYED = "STAT_GLOBAL_DAYS_PLAYED";
+    public static final String STAT_GLOBAL_GAMES_STARTED = "STAT_GLOBAL_GAMES_STARTED";
+    public static final String STAT_GLOBAL_GAMES_FINISHED = "STAT_GLOBAL_GAMES_FINISHED";
+    public static final String STAT_GLOBAL_GAMES_WON = "STAT_GLOBAL_GAMES_WON";
+    public static final String STAT_GLOBAL_GAMES_LOST = "STAT_GLOBAL_GAMES_LOST";
+    public static final String STAT_GLOBAL_MAPS_CREATED = "STAT_GLOBAL_MAPS_CREATED";
+    public static final String STAT_GLOBAL_COLONIES_FOUNDED = "STAT_GLOBAL_COLONIES_FOUNDED";
+    public static final String STAT_GLOBAL_WARS_WON = "STAT_GLOBAL_WARS_WON";
+    public static final String STAT_GLOBAL_WARS_LOST = "STAT_GLOBAL_WARS_LOST";
+    public static final String STAT_GLOBAL_HUNTS_WON = "STAT_GLOBAL_HUNTS_WON";
+    public static final String STAT_GLOBAL_INVASIONS_DEFENDED = "STAT_GLOBAL_INVASIONS_DEFENDED";
+    public static final String STAT_GLOBAL_SIM_BATTLES = "STAT_GLOBAL_SIM_BATTLES";
+    public static final String STAT_GLOBAL_HIGHEST_POP = "STAT_GLOBAL_HIGHEST_POP";
+    public static final String STAT_GLOBAL_MOST_COLONIES = "STAT_GLOBAL_MOST_COLONIES";
 }

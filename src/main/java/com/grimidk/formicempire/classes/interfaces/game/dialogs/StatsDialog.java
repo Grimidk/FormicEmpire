@@ -23,10 +23,11 @@ import com.grimidk.formicempire.classes.infrasctructure.Engine;
 import com.grimidk.formicempire.classes.infrasctructure.World;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogPrefixes;
 import com.grimidk.formicempire.classes.infrasctructure.i18n.ColonyLogTexts;
+import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlobalStatsService;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameConstants;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameNumbers;
 import com.grimidk.formicempire.classes.infrasctructure.registries.GameUnlocks;
-import com.grimidk.formicempire.classes.infrasctructure.i18n.LanguageStrings;
 import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog;
 import com.grimidk.formicempire.classes.interfaces.game.DialogTutorialCatalog.DialogTutorialPage;
 import com.grimidk.formicempire.classes.interfaces.ui.AssetStyles;
@@ -49,6 +50,7 @@ import javax.swing.table.TableColumnModel;
 public class StatsDialog extends ZeroDialog {
 
     public static final int TAB_COLONY_LOG = 8;
+    public static final int TAB_GLOBAL = 9;
 
     private final Colony colony;
     private final Engine engine;
@@ -67,6 +69,7 @@ public class StatsDialog extends ZeroDialog {
     private JTable deathTable;
     private JTable worldHistoryTable;
     private JTable colonyLogTable;
+    private JTable globalTable;
     private JComboBox<HistoryFilterOption> worldHistoryFilter;
     private JCheckBox worldHistoryOwnOnly;
 
@@ -79,6 +82,7 @@ public class StatsDialog extends ZeroDialog {
     private JScrollPane ratesScrollPane;
     private JScrollPane deathScrollPane;
     private JScrollPane colonyLogScrollPane;
+    private JScrollPane globalScrollPane;
 
     public StatsDialog(JFrame owner, Colony colony, Engine engine) {
         super(owner, LanguageStrings.DIALOG_STATS_TITLE, AssetStyles.DEFAULT_DIALOG_SIZE);
@@ -115,6 +119,7 @@ public class StatsDialog extends ZeroDialog {
         initRatesTab();
         initDeathTab();
         initColonyLogTab();
+        initGlobalTab();
         
         updateTabTitles();
         refreshDialog();
@@ -168,6 +173,9 @@ public class StatsDialog extends ZeroDialog {
         tabbedPane.setTitleAt(7, LanguageStrings.get(LanguageStrings.STATS_TAB_MORTALITY));
         if (tabbedPane.getTabCount() > TAB_COLONY_LOG) {
             tabbedPane.setTitleAt(TAB_COLONY_LOG, LanguageStrings.get(LanguageStrings.STATS_TAB_COLONY_LOG));
+        }
+        if (tabbedPane.getTabCount() > TAB_GLOBAL) {
+            tabbedPane.setTitleAt(TAB_GLOBAL, LanguageStrings.get(LanguageStrings.STATS_TAB_GLOBAL));
         }
         if (worldHistoryFilter != null) {
             refreshWorldHistoryFilterLabels();
@@ -242,6 +250,11 @@ public class StatsDialog extends ZeroDialog {
                 LanguageStrings.get(LanguageStrings.COLONY_LOG_COL_COLONY),
                 LanguageStrings.get(LanguageStrings.HISTORY_COL_CATEGORY),
                 LanguageStrings.get(LanguageStrings.HISTORY_COL_EVENT)
+        });
+        setTableHeaders(globalTable, new String[]{
+                LanguageStrings.get(LanguageStrings.COL_CATEGORY),
+                LanguageStrings.get(LanguageStrings.COL_METRIC),
+                LanguageStrings.get(LanguageStrings.COL_VALUE)
         });
     }
 
@@ -494,6 +507,10 @@ public class StatsDialog extends ZeroDialog {
             AssetStyles.layoutTableColumnsForViewport(colonyLogTable, viewportWidth(colonyLogScrollPane),
                     new boolean[]{false, false, false, true});
         }
+        if (globalTable != null) {
+            AssetStyles.layoutTableColumnsForViewport(globalTable, viewportWidth(globalScrollPane),
+                    new boolean[]{false, true, true});
+        }
     }
 
     // --- Tab Initialization ---
@@ -656,6 +673,20 @@ public class StatsDialog extends ZeroDialog {
         tabbedPane.addTab(LanguageStrings.get(LanguageStrings.STATS_TAB_COLONY_LOG), colonyLogScrollPane);
     }
 
+    private void initGlobalTab() {
+        String[] columns = {
+                LanguageStrings.get(LanguageStrings.COL_CATEGORY),
+                LanguageStrings.get(LanguageStrings.COL_METRIC),
+                LanguageStrings.get(LanguageStrings.COL_VALUE)
+        };
+        globalTable = new JTable(createIconModel(columns));
+        applyTextColumnRenderer(globalTable, 0, SwingConstants.LEFT);
+        applyTextColumnRenderer(globalTable, 1, SwingConstants.LEFT);
+        applyFormattedValueColumnRenderer(globalTable, 2, SwingConstants.LEFT);
+        globalScrollPane = createTablePane(globalTable);
+        tabbedPane.addTab(LanguageStrings.get(LanguageStrings.STATS_TAB_GLOBAL), globalScrollPane);
+    }
+
     // --- Data Updates ---
 
     @Override
@@ -669,6 +700,7 @@ public class StatsDialog extends ZeroDialog {
         updateRatesData();
         updateDeathData();
         updateColonyLogData();
+        updateGlobalData();
         layoutAllTables();
     }
 
@@ -1685,11 +1717,48 @@ public class StatsDialog extends ZeroDialog {
         return LanguageStrings.get(key);
     }
 
-    int getTabCountForTest() {
+    private void updateGlobalData() {
+        if (globalTable == null) {
+            return;
+        }
+        DefaultTableModel model = (DefaultTableModel) globalTable.getModel();
+        model.setRowCount(0);
+
+        GlobalStatsService stats = engine != null ? engine.getGlobalStatsService() : null;
+        GlobalStatsService.Snapshot snap = stats != null
+                ? stats.snapshot()
+                : new GlobalStatsService.Snapshot(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
+
+        String catTime = LanguageStrings.get(LanguageStrings.STAT_GLOBAL_CAT_TIME);
+        String catGames = LanguageStrings.get(LanguageStrings.STAT_GLOBAL_CAT_GAMES);
+        String catCombat = LanguageStrings.get(LanguageStrings.STAT_GLOBAL_CAT_COMBAT);
+        String catRecords = LanguageStrings.get(LanguageStrings.STAT_GLOBAL_CAT_RECORDS);
+
+        model.addRow(new Object[]{catTime, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_PLAYTIME), GlobalStatsService.formatPlaytime(snap.totalPlaytimeSeconds())});
+        model.addRow(new Object[]{catTime, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_DAYS_PLAYED), snap.totalInGameDaysPlayed()});
+
+        model.addRow(new Object[]{catGames, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_GAMES_STARTED), snap.gamesStarted()});
+        model.addRow(new Object[]{catGames, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_GAMES_FINISHED), snap.gamesFinished()});
+        model.addRow(new Object[]{catGames, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_GAMES_WON), snap.gamesWon()});
+        model.addRow(new Object[]{catGames, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_GAMES_LOST), snap.gamesLost()});
+        model.addRow(new Object[]{catGames, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_MAPS_CREATED), snap.mapsCreated()});
+
+        model.addRow(new Object[]{catCombat, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_COLONIES_FOUNDED), snap.coloniesFounded()});
+        model.addRow(new Object[]{catCombat, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_WARS_WON), snap.warsWon()});
+        model.addRow(new Object[]{catCombat, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_WARS_LOST), snap.warsLost()});
+        model.addRow(new Object[]{catCombat, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_HUNTS_WON), snap.huntsWon()});
+        model.addRow(new Object[]{catCombat, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_INVASIONS_DEFENDED), snap.invasionsDefended()});
+        model.addRow(new Object[]{catCombat, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_SIM_BATTLES), snap.simulatorBattlesRun()});
+
+        model.addRow(new Object[]{catRecords, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_HIGHEST_POP), snap.highestDynastyPopulation()});
+        model.addRow(new Object[]{catRecords, LanguageStrings.get(LanguageStrings.STAT_GLOBAL_MOST_COLONIES), snap.mostColoniesHeld()});
+    }
+
+    public int getTabCountForTest() {
         return tabbedPane.getTabCount();
     }
 
-    int getSelectedTabIndexForTest() {
+    public int getSelectedTabIndexForTest() {
         return tabbedPane.getSelectedIndex();
     }
 
@@ -1699,5 +1768,21 @@ public class StatsDialog extends ZeroDialog {
 
     Object getColonyLogCellForTest(int row, int col) {
         return colonyLogTable.getValueAt(row, col);
+    }
+
+    public int getGlobalRowCountForTest() {
+        return globalTable != null ? globalTable.getRowCount() : 0;
+    }
+
+    public Object getGlobalCellForTest(int row, int col) {
+        return globalTable.getValueAt(row, col);
+    }
+
+    public String getTabTitleForTest(int tabIndex) {
+        return tabbedPane.getTitleAt(tabIndex);
+    }
+
+    public Object getGlobalHeaderForTest(int col) {
+        return globalTable.getColumnModel().getColumn(col).getHeaderValue();
     }
 }

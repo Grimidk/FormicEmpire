@@ -13,6 +13,7 @@ import com.grimidk.formicempire.classes.entities.dynasty.Colony;
 import com.grimidk.formicempire.classes.entities.services.shared.SandboxCheatService;
 import com.grimidk.formicempire.classes.infrasctructure.audio.MusicService;
 import com.grimidk.formicempire.classes.infrasctructure.audio.SfxService;
+import com.grimidk.formicempire.classes.infrasctructure.managers.GlobalStatsService;
 import com.grimidk.formicempire.classes.infrasctructure.managers.GlossaryDiscoveryService;
 import com.grimidk.formicempire.classes.infrasctructure.managers.SaveManager;
 import com.grimidk.formicempire.classes.infrasctructure.managers.TradeManager;
@@ -69,6 +70,7 @@ public class Engine extends Thread {
     private boolean skipTutorials = false;
     private boolean cheatRevealGlossary = false;
     private final GlossaryDiscoveryService glossaryDiscoveryService = new GlossaryDiscoveryService();
+    private final GlobalStatsService globalStatsService = new GlobalStatsService();
     
     private boolean fuzzParasiteAnts = true;
     private boolean autoSaveGeneratedMaps = true;
@@ -162,20 +164,33 @@ public class Engine extends Thread {
     public void loadGlobalSettings() {
         this.settingsSaveManager.loadSettings(this);
         this.settingsSaveManager.loadGlossaryDiscoveries(this.glossaryDiscoveryService);
+        this.settingsSaveManager.loadGlobalStats(this.globalStatsService);
     }
 
     public void saveGlobalSettings() {
         this.settingsSaveManager.saveSettings(this);
         flushGlossaryDiscoveries();
+        flushGlobalStats();
     }
 
     public GlossaryDiscoveryService getGlossaryDiscoveryService() {
         return glossaryDiscoveryService;
     }
 
+    public GlobalStatsService getGlobalStatsService() {
+        return globalStatsService;
+    }
+
     public void flushGlossaryDiscoveries() {
         if (this.glossaryDiscoveryService.isDirty()) {
             this.settingsSaveManager.saveGlossaryDiscoveries(this.glossaryDiscoveryService);
+        }
+    }
+
+    public void flushGlobalStats() {
+        this.globalStatsService.checkpointSessionClock();
+        if (this.globalStatsService.isDirty()) {
+            this.settingsSaveManager.saveGlobalStats(this.globalStatsService);
         }
     }
 
@@ -311,6 +326,8 @@ public class Engine extends Thread {
     }
 
     public void shutdown() {
+        this.globalStatsService.stopSessionClock();
+        flushGlobalStats();
         this.paused = true;
         this.killSwitch = true;
         interrupt();

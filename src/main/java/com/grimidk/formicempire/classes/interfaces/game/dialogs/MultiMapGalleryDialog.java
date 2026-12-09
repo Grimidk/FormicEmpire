@@ -534,6 +534,12 @@ public class MultiMapGalleryDialog extends InWindowDialog {
         JButton btn = copyButtons.get(index);
         try {
             SavedMapService.saveMap(targetWorld, mapName);
+            MainFrame mf = getMainFrame();
+            Engine eng = this.engine != null ? this.engine : (mf != null ? mf.getEngine() : null);
+            if (eng != null) {
+                eng.getGlobalStatsService().recordMapCreated();
+                eng.flushGlobalStats();
+            }
             btn.setText(LanguageStrings.get(LanguageStrings.MULTI_MAP_COPIED));
             btn.setEnabled(false);
             UiOptionPane.showMessageDialog(this,

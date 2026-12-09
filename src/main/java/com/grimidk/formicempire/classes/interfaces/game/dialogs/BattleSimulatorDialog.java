@@ -894,6 +894,8 @@ public class BattleSimulatorDialog extends ZeroDialog {
         GameSpeed endingSpeed = startingSpeed != null ? startingSpeed : previousSpeed;
 
         if (engine != null) {
+            engine.getGlobalStatsService().recordSimulatorBattleRun();
+            engine.flushGlobalStats();
             engine.pauseEngine();
             engine.getSema().acquireUninterruptibly();
             try {
@@ -1026,6 +1028,8 @@ public class BattleSimulatorDialog extends ZeroDialog {
         GameSpeed endingSpeed = startingSpeed != null ? startingSpeed : previousSpeed;
 
         if (engine != null) {
+            engine.getGlobalStatsService().recordSimulatorBattleRun();
+            engine.flushGlobalStats();
             engine.pauseEngine();
             engine.getSema().acquireUninterruptibly();
             try {
@@ -1557,6 +1561,7 @@ public class BattleSimulatorDialog extends ZeroDialog {
         World simWorld = new World();
         simWorld.initializeBlankGrid(4, 4, false, 1.0);
         simWorld.setSpectatorMode(true);
+        simWorld.setSimulationOnly(true);
 
         Hex hex = simWorld.getHexAt(0, 0);
         if (hex == null) {
@@ -1645,6 +1650,7 @@ public class BattleSimulatorDialog extends ZeroDialog {
         World simWorld = new World();
         simWorld.initializeBlankGrid(4, 4, false, 1.0);
         simWorld.setSpectatorMode(true);
+        simWorld.setSimulationOnly(true);
 
         Hex attackerHex = simWorld.getHexAt(0, 0);
         Hex defenderHex = simWorld.getHexAt(1, 0);

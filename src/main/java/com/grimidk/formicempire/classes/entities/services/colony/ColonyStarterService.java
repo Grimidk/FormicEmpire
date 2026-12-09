@@ -208,6 +208,9 @@ public class ColonyStarterService {
                     WorldHistoryEvent.colonyArg(colony.getId()),
                     WorldHistoryEvent.dynastyArg(dynasty.getId()));
         }
+        if (dynasty.isPlayer() && world.tracksGlobalStats()) {
+            world.getEngine().getGlobalStatsService().recordColonyFounded();
+        }
         return colony;
     }
 

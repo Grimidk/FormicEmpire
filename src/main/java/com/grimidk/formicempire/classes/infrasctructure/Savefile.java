@@ -66,6 +66,7 @@ public class Savefile implements Serializable {
     private List<SavedGeographicFeature> geographicFeatures;
     private boolean allowsAchievements = true;
     private boolean spectatorMode = false;
+    private boolean globalOutcomeRecorded = false;
     private boolean customWorldGenParams;
     private int genTargetContinents = 3;
     private int genMinIslands = 10;
@@ -633,6 +634,14 @@ public class Savefile implements Serializable {
 
     public void setSpectatorMode(boolean spectatorMode) {
         this.spectatorMode = spectatorMode;
+    }
+
+    public boolean isGlobalOutcomeRecorded() {
+        return globalOutcomeRecorded;
+    }
+
+    public void setGlobalOutcomeRecorded(boolean globalOutcomeRecorded) {
+        this.globalOutcomeRecorded = globalOutcomeRecorded;
     }
 
     public int getStarterBiomeId() {
